@@ -51,7 +51,7 @@ with TemporaryDirectory() as directory:
     path = Path(directory) / "data.h5"
     save_v4(path, container)
     time = load_v4(path).vars["Time"].values
-    metadata = read_doc(path, "metadata", major=4)
+    metadata = read_doc(path, "metadata")
 ```
 
 ### 陣列、維度與單位
@@ -66,7 +66,7 @@ with TemporaryDirectory() as directory:
 
 `DataArray.attrs` 可放 `str`、`int`、`float`、`bool` 或由其中一種型別組成的一維序列。序列在 Python 中正規化為 tuple；空序列存成長度 0 的 `uint8` 向量，讀回 `()`。例如 `attrs={"unit": "annotation"}` 寫成 `attrs.unit`，不會覆蓋表示資料單位的 `unit`。讀回只去掉一層 `attrs.` 前綴。合併屬性的呼叫端須在建立 mapping 時拒絕重複 key。巢狀內容放 `/docs/<name>` 的有限 JSON object。
 
-根屬性、文件和 opaque 子樹沿用[下節的表示法](#container)。`save_v4` 預設不覆蓋。`replace=True` 在同目錄寫畢後原子替換。`load_v4` 驗證 major 4、已知節點、陣列型別和維度長度。錯誤指向來源檔或出錯的資料。只想取得文件時，用 `read_doc` 或 `read_docs` 並指定 `major=4`。檔頭版本不符會報錯。
+根屬性、文件和 opaque 子樹沿用[下節的表示法](#container)。`save_v4` 預設不覆蓋。`replace=True` 在同目錄寫畢後原子替換。`load_v4` 驗證 major 4、已知節點、陣列型別和維度長度。錯誤指向來源檔或出錯的資料。只想取得文件時，用 `read_doc` 或 `read_docs`。檔頭版本不符會報錯。
 
 ## Container
 
@@ -95,8 +95,8 @@ with TemporaryDirectory() as directory:
 
 | 要取得 | [`container.py`](container.py) 的入口 |
 | --- | --- |
-| 一份文件 | `read_doc` 只驗檔頭與指定文件；壞 vars 不阻擋。預設 major 3，可明示 `major=4`。 |
-| 多份文件 | `read_docs` 一次開檔，逐文件回值或錯誤；檔頭或 docs group 等共同問題直接拋錯。預設 major 3，可明示 `major=4`。 |
+| 一份文件 | `read_doc` 只驗檔頭與指定文件；壞 vars 不阻擋。只接受 major 4。 |
+| 多份文件 | `read_docs` 一次開檔，逐文件回值或錯誤；檔頭或 docs group 等共同問題直接拋錯。只接受 major 4。 |
 | 一個變數 | `read_variable` 只驗檔頭、vars group 和指定變數，不讀其他變數或 docs/groups。 |
 | 結構 | `inspect` 回檔頭、schema 與 doc/group 名稱，不讀文件內容或陣列值。 |
 

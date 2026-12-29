@@ -8,7 +8,6 @@ import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
 
 import h5py as h5
 
@@ -105,7 +104,7 @@ def _write_contents(file: h5.File, container: Container, image: bytes) -> None:
     # Editing the detached graph keeps references attached to canonical objects.
     for key in tuple(file.attrs):
         del file.attrs[key]
-    write_attrs(file, container.attrs)
+    write_attrs(file, container.attrs, major=3)
     variables = file.require_group("vars")
     documents = file.require_group("docs")
     opaque = file.require_group("groups")
@@ -186,7 +185,7 @@ def load(path: Path) -> Container:
     """
     with h5.File(path, "r") as file:
         try:
-            attrs = root_attrs(file)
+            attrs = root_attrs(file, major=3)
             return read_container_v3(file, attrs)
         except ValueError as error:
             raise FormatError(f"{path}: {error}") from error
@@ -227,7 +226,7 @@ def read_variable(path: Path, name: str) -> Variable:
     name_segment(name)
     with h5.File(path, "r") as file:
         try:
-            root_attrs(file)
+            root_attrs(file, major=3)
             variables = known_group(file, "vars")
             if variables.get(name, getlink=True) is None:
                 raise KeyError(f"{path}: variable {name!r} not found")
@@ -236,33 +235,29 @@ def read_variable(path: Path, name: str) -> Variable:
             raise FormatError(f"{path}: /vars/{name}: {error}") from error
 
 
-def read_doc(
-    path: Path, name: str, *, major: Literal[3, 4, "3-or-4"] = 3
-) -> JsonObject:
+def read_doc(path: Path, name: str) -> JsonObject:
     """Read one detached finite JSON object without loading vars or other docs.
 
-    path is the exact container path. Its major must match major (3 by default).
-    Pass "3-or-4" to accept either supported layout.
+    path is the exact path of a Native major-4 container.
     name is a nonempty path segment excluding '.', '..', slash and NUL.
     Only the header and requested document's nodes are validated. Invalid vars
-    do not prevent document reads, and success does not promise load will work.
+    do not prevent document reads, and success does not promise load_v4 will work.
     Missing documents raise KeyError naming path and name. Invalid names raise
     ValueError; malformed headers/documents or external links raise path-qualified
     FormatError. File I/O errors propagate. The file is closed before returning.
     """
     name_segment(name)
     with h5.File(path, "r") as file:
-        return _read_selected_doc(path, _document_group(path, file, major), name)
+        return _read_selected_doc(path, _document_group(path, file), name)
 
 
 # ADR-0080: Read selected documents without loading variables or opaque groups.
 def read_docs(
-    path: Path, names: tuple[str, ...], *, major: Literal[3, 4, "3-or-4"] = 3
+    path: Path, names: tuple[str, ...]
 ) -> dict[str, JsonObject | KeyError | FormatError | OSError]:
     """Read selected finite JSON objects from one opening of a container.
 
-    path is the exact container path. Its major must match major (3 by default).
-    Pass "3-or-4" to accept either supported layout.
+    path is the exact path of a Native major-4 container.
     Each name follows read_doc's path segment rules; invalid names raise
     ValueError before I/O. Duplicate names are read
     once. Only the header, docs group and selected documents are validated.
@@ -277,7 +272,7 @@ def read_docs(
         name_segment(name)
     results: dict[str, JsonObject | KeyError | FormatError | OSError] = {}
     with h5.File(path, "r") as file:
-        documents = _document_group(path, file, major)
+        documents = _document_group(path, file)
         for name in dict.fromkeys(names):
             try:
                 results[name] = _read_selected_doc(path, documents, name)
@@ -286,13 +281,9 @@ def read_docs(
     return results
 
 
-def _document_group(
-    path: Path, file: h5.File, major: Literal[3, 4, "3-or-4"]
-) -> h5.Group:
+def _document_group(path: Path, file: h5.File) -> h5.Group:
     try:
-        if major not in (3, 4, "3-or-4"):
-            raise FormatError(f"unsupported container major: {major}")
-        root_attrs(file, major=major)
+        root_attrs(file, major=4)
         return known_group(file, "docs")
     except ValueError as error:
         raise FormatError(f"{path}: {error}") from error
@@ -319,7 +310,7 @@ def inspect(path: Path) -> ContainerInfo:
     """
     with h5.File(path, "r") as file:
         try:
-            attrs = root_attrs(file)
+            attrs = root_attrs(file, major=3)
             variables = known_group(file, "vars")
             documents = known_group(file, "docs")
             groups = known_group(file, "groups")

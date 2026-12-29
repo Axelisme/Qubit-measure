@@ -147,10 +147,8 @@ def test_v4_doc_selection_does_not_read_variables(tmp_path: Path) -> None:
         file.create_dataset("docs/metadata", data='{"tag":"test/example"}')
         file.create_dataset("docs/bad", data="not JSON")
 
-    with pytest.raises(datafile.FormatError, match="expected major 3"):
-        datafile.read_doc(path, "metadata")
-    assert datafile.read_doc(path, "metadata", major=4) == {"tag": "test/example"}
-    docs = datafile.read_docs(path, ("metadata", "bad", "missing"), major=4)
+    assert datafile.read_doc(path, "metadata") == {"tag": "test/example"}
+    docs = datafile.read_docs(path, ("metadata", "bad", "missing"))
     assert docs["metadata"] == {"tag": "test/example"}
     assert isinstance(docs["bad"], datafile.FormatError)
     assert isinstance(docs["missing"], KeyError)

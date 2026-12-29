@@ -14,7 +14,7 @@ def document_file(tmp_path: Path) -> Path:
     path = tmp_path / "documents.h5"
     with h5py.File(path, "w") as file:
         file.attrs.update(
-            format="zcu.container", format_version="3.9", producer="synthetic"
+            format="zcu.container", format_version="4.9", producer="synthetic"
         )
         file.create_group("vars").create_group("broken")
         file.create_group("groups")
@@ -29,7 +29,7 @@ def test_read_doc_returns_one_detached_object_without_loading_vars(
     document_file: Path,
 ) -> None:
     with pytest.raises(datafile.FormatError):
-        datafile.load(document_file)
+        datafile.load_v4(document_file)
     actual = datafile.read_doc(document_file, "cfg")
     document_file.unlink()
     assert actual["values"] == {"label": "保留"}
@@ -67,7 +67,7 @@ def test_read_docs_bad_header_raises_same_path_qualified_error_as_read_doc(
     document_file: Path,
 ) -> None:
     with h5py.File(document_file, "r+") as file:
-        file.attrs["format_version"] = "4.0"
+        file.attrs["format_version"] = "3.0"
     with pytest.raises(datafile.FormatError) as single:
         datafile.read_doc(document_file, "cfg")
     with pytest.raises(datafile.FormatError) as batch:
@@ -113,7 +113,7 @@ def test_read_doc_rejects_nonobject_or_nonfinite_json(
     assert "cfg" in str(caught.value)
 
 
-@pytest.mark.parametrize("version", ["1.0", "4.0", "invalid"])
+@pytest.mark.parametrize("version", ["1.0", "3.0", "invalid"])
 def test_read_doc_rejects_unsupported_container_version(
     tmp_path: Path, version: str
 ) -> None:
@@ -134,7 +134,7 @@ def test_read_doc_rejects_external_document_link(tmp_path: Path) -> None:
         file.create_dataset("note", data='{"label":"external"}')
     source = tmp_path / "source.h5"
     with h5py.File(source, "w") as file:
-        file.attrs.update(format="zcu.container", format_version="3.0", producer="test")
+        file.attrs.update(format="zcu.container", format_version="4.0", producer="test")
         file.create_group("docs")["note"] = h5py.ExternalLink(str(target), "/note")
     with pytest.raises(datafile.FormatError, match="external") as caught:
         datafile.read_doc(source, "note")

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Literal
 from uuid import uuid4
 
 import h5py as h5
@@ -34,11 +33,10 @@ def name_segment(name: str) -> None:
         raise ValueError(f"invalid name: {name!r}")
 
 
-def version_minor(version: str, major: int | Literal["3-or-4"] = 3) -> int:
+def version_minor(version: str, major: int) -> int:
     """Validate major.minor and return its minor, raising FormatError otherwise."""
     match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version)
-    allowed = (3, 4) if major == "3-or-4" else (major,)
-    if match is None or int(match[1]) not in allowed:
+    if match is None or int(match[1]) != major:
         raise FormatError(
             f"unsupported format_version {version!r}; expected major {major}"
         )
@@ -110,7 +108,7 @@ def text_attr(node: h5.Group | h5.Dataset, name: str) -> str:
     return value
 
 
-def root_attrs(file: h5.File, *, major: int | Literal["3-or-4"] = 3) -> ContainerAttrs:
+def root_attrs(file: h5.File, *, major: int) -> ContainerAttrs:
     """Read a header of the selected major and finite scalar extensions."""
     if text_attr(file, "format") != "zcu.container":
         raise FormatError("expected format zcu.container")
@@ -139,7 +137,7 @@ def root_attrs(file: h5.File, *, major: int | Literal["3-or-4"] = 3) -> Containe
     )
 
 
-def write_attrs(file: h5.File, attrs: ContainerAttrs, *, major: int = 3) -> None:
+def write_attrs(file: h5.File, attrs: ContainerAttrs, *, major: int) -> None:
     """Write a header of the selected major, refusing reserved extra keys."""
     version_minor(attrs.format_version, major)
     file.attrs.update(

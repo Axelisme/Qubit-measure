@@ -219,7 +219,7 @@ def test_future_extensions_survive_detached_edit_and_rewrite(
     source.unlink()
     destination = tmp_path / "edited.h5"
     datafile.save(destination, replace(loaded, docs={"note": {"value": 2}}))
-    assert datafile.read_doc(destination, "note") == {"value": 2}
+    assert datafile.load(destination).docs["note"] == {"value": 2}
     with h5py.File(destination, "r") as file:
         assert file.attrs["format_version"] == "3.7"
         assert file["docs"].attrs.get("future_namespace") == "documents"

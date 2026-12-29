@@ -470,7 +470,7 @@ def read_run_metadata(path: Path) -> RunMetadata:
     raise path-qualified KeyError and I/O errors propagate. No full-load fallback,
     live capture, registry lookup or filename-derived identity is used.
     """
-    doc = read_doc(path, "metadata", major=4)
+    doc = read_doc(path, "metadata")
     try:
         return _validate_metadata_doc(doc)
     except ValueError as error:
