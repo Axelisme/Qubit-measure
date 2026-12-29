@@ -1,7 +1,6 @@
 """STIRAP Pump-by-Stokes gain hardware sweep with independent envelopes."""
 
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
@@ -9,14 +8,8 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.analysis.singleshot import Centroid3Summary
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import DataMeta, Experiment, RunSpec
-from zcu_tools.experiment.axes_spec import (
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
@@ -38,7 +31,6 @@ from ..._centroid3_counts import (
     STATE_LABELS,
     Centroid3Counts,
     Centroid3Result,
-    centroid3_labber_variables,
     centroid3_run_classes,
 )
 from .._population_peak import first_finite_peak
@@ -158,52 +150,24 @@ class StirapAmplitudeCfg(ConfigBase):
         return self
 
 
-def restore_result(data: GroupedLoadData[StirapAmplitudeCfg]) -> StirapAmplitudeResult:
-    """Restore both gain axes and g/e/f counts from the native counts variable."""
-    counts = data.variable("counts")
-    return StirapAmplitudeResult(
-        pump_gains=counts.axes[2],
-        stokes_gains=counts.axes[1],
-        stats=Centroid3Counts.from_native_v3(counts.z),
+def _labber_variables(result: StirapAmplitudeResult) -> dict[str, Variable]:
+    axes = (
+        Axis("Pump gain", "a.u.", result.pump_gains),
+        Axis("Stokes gain", "a.u.", result.stokes_gains),
+        Axis("State", "None", np.arange(len(STATE_LABELS))),
     )
-
-
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            "counts",
-            (
-                VariableAxisSpec.generated_arange(label="State", unit="None"),
-                VariableAxisSpec(
-                    label="Stokes gain", unit="a.u.", field_name="stokes_gains"
-                ),
-                VariableAxisSpec(
-                    label="Pump gain", unit="a.u.", field_name="pump_gains"
-                ),
-            ),
-            VariableZSpec(
-                "stats.sums", label="Shot count", unit="None", dtype=np.float64
-            ),
-        ),
-    ),
-    result_type=StirapAmplitudeResult,
-    cfg_type=StirapAmplitudeCfg,
-    result_builder=restore_result,
-    cfg_schema_version="3.0",
-    tag="twotone/stirap/amplitude",
-)
+    return {"counts": Variable(result.counts, axes, "None")}
 
 
 class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
     """Sweep Pump and Stokes gains independently, then analyze saved counts."""
 
     RUN_SPEC: ClassVar[RunSpec[StirapAmplitudeResult, StirapAmplitudeCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="twotone/stirap/amplitude",
         result_type=StirapAmplitudeResult,
         cfg_type=StirapAmplitudeCfg,
         cfg_schema_version="3.0",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(centroid3_labber_variables, _NATIVE_V3),
+        labber_builder=_labber_variables,
     )
 
     def run(

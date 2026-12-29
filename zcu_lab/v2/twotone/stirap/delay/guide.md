@@ -23,7 +23,7 @@ Live shows measured g/e/f fractions versus requested Stokes lead in µs; unfinis
 
 If the saved cfg lacks a classifier, Analyze only shows **classified populations**. A singular matrix or a nonfinite solve at a valid point logs one warning and uses that same view.
 
-New Native files keep the calibration matrix with the g/e/f counts. [Historical Native files](../../../../../docs/storage-format-history/2026-12-29-raman-stirap-native-v4.md#舊檔怎麼讀) still use their saved cfg for correction.
+Load requires [Native major 4](../../../../../docs/storage-format-history/2026-12-29-raman-stirap-native-v4.md#舊檔怎麼讀). Analyze uses only the calibration matrix saved with the g/e/f counts. It never substitutes the current calibration.
 
 One bar is one shot SEM. For measured fraction p from N > 1 retained shots, SEM is √[p(1−p)/(N−1)]. The corrected panel propagates the retained shots' three-label count covariance with the saved calibration matrix treated as known. The bars do not show fit errors or shot or round spread. Missing, empty or single-shot points have no bar.
 

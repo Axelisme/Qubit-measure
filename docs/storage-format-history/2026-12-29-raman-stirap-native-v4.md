@@ -19,6 +19,6 @@
 
 ## 舊檔怎麼讀
 
-Native major 3 按原宣告讀取。`counts`（Raman、STIRAP amplitude 和 detuning）或 `data`（STIRAP delay）原本就約定固定 g/e/f 順序，不從欄寬猜類別。這些檔案的校正仍讀取 saved cfg；具體 cfg 不相容時保留 Result，但不能 Analyze。Raman 的 3.x cfg 版本仍不能還原為 5.0 cfg，較早的 raw-shot 檔仍不接納。
+一般 Load 只接受 Native major 4。舊計數和原始 shot 檔保留原狀。需要讀取時，使用當時支援該版面的版本。校正矩陣缺席時，不用 cfg 或目前的校準代替。
 
-不批次轉檔。明示另存舊 Run 時，若矩陣仍只在 saved cfg，Native major 4 的 `/vars/Class counts` 用 `attrs.calibration_in_legacy_cfg = true` 保留來源。不為舊計數補造一份矩陣。Labber 繼續輸出原本的數字 `State` 軸及掃描通道，不匯出 Native 的文字標籤或校正矩陣。
+Labber 繼續輸出原本的數字 `State` 軸及掃描通道，不匯出 Native 的文字標籤或校正矩陣。

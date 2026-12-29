@@ -24,7 +24,7 @@ Run shows measured g/e/f fractions, with requested Pump detuning on x and Stokes
 
 The f cross marks the largest finite value on the displayed basis. Ties go to the first acquired point. Without correction, the recipe reports `classified_f_peak` with the f label fraction and both offsets from the carriers. The corrected peak and its offsets are null.
 
-New Native files keep the calibration matrix with the g/e/f counts. [Historical Native files](../../../../../docs/storage-format-history/2026-12-29-raman-stirap-native-v4.md#舊檔怎麼讀) still use their saved cfg for correction.
+Load requires [Native major 4](../../../../../docs/storage-format-history/2026-12-29-raman-stirap-native-v4.md#舊檔怎麼讀). Analyze uses only the calibration matrix saved with the g/e/f counts. It never substitutes the current calibration.
 
 ## Next step
 

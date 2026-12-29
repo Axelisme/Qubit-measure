@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar, Literal
 
 import numpy as np
@@ -15,14 +14,8 @@ from pydantic import Field
 from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import Centroid3Summary
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import DataMeta, Experiment, RunSpec
-from zcu_tools.experiment.axes_spec import (
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
@@ -47,7 +40,6 @@ from .._centroid3_counts import (
     STATE_LABELS,
     Centroid3Counts,
     Centroid3Result,
-    centroid3_labber_variables,
     centroid3_run_classes,
 )
 
@@ -121,59 +113,25 @@ class RamanGFCfg(ConfigBase):
     )
 
 
-def restore_result(data: GroupedLoadData[RamanGFCfg]) -> RamanGFResult:
-    """Restore g/e/f counts and actual coordinates; missing counts raises ValueError."""
-    return RamanGFResult(
-        stats=Centroid3Counts.from_native_v3(data.variable("counts").z),
-        detunings=np.asarray(data.variable("detuning").z, dtype=np.float64),
-        gains=np.asarray(data.variable("gain").z, dtype=np.float64),
-    )
-
-
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            "counts",
-            (
-                VariableAxisSpec.generated_arange(label="State", unit="None"),
-                VariableAxisSpec.generated_arange(label="Point", unit="None"),
-            ),
-            VariableZSpec(
-                "stats.sums", label="Shot count", unit="None", dtype=np.float64
-            ),
-        ),
-        *(
-            VariableSpec(
-                name,
-                (VariableAxisSpec.generated_arange(label="Point", unit="None"),),
-                VariableZSpec(field, label=label, unit=unit, dtype=np.float64),
-            )
-            for name, field, label, unit in (
-                ("detuning", "detunings", "Two-photon detuning", "MHz"),
-                ("gain", "gains", "Drive gain", "a.u."),
-            )
-        ),
-    ),
-    result_type=RamanGFResult,
-    cfg_type=RamanGFCfg,
-    result_builder=restore_result,
-    tag="twotone/raman_gf",
-    # ADR-0063: Removing persisted initial_delay requires a new cfg major.
-    cfg_schema_version="5.0",
-    labber_layout="independent",
-)
+def _labber_variables(result: RamanGFResult) -> dict[str, Variable]:
+    point = Axis("Point", "None", np.arange(len(result.counts)))
+    state = Axis("State", "None", np.arange(len(STATE_LABELS)))
+    return {
+        "counts": Variable(result.counts, (point, state), "None"),
+        "detuning": Variable(result.detunings, (point,), "MHz"),
+        "gain": Variable(result.gains, (point,), "a.u."),
+    }
 
 
 class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
     """Scan a single-tone two-photon g/f drive and retain g/e/f counts."""
 
     RUN_SPEC: ClassVar[RunSpec[RamanGFResult, RamanGFCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="twotone/raman_gf",
         result_type=RamanGFResult,
         cfg_type=RamanGFCfg,
         cfg_schema_version="5.0",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(centroid3_labber_variables, _NATIVE_V3),
+        labber_builder=_labber_variables,
         labber_layout="independent",
     )
 

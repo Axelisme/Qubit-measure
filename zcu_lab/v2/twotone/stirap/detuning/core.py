@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
@@ -11,14 +10,8 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.analysis.singleshot import Centroid3Summary
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import DataMeta, Experiment, RunSpec
-from zcu_tools.experiment.axes_spec import (
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
@@ -41,7 +34,6 @@ from ..._centroid3_counts import (
     STATE_LABELS,
     Centroid3Counts,
     Centroid3Result,
-    centroid3_labber_variables,
     centroid3_run_classes,
 )
 from .._population_peak import first_finite_peak
@@ -178,58 +170,24 @@ class StirapDetuningCfg(ConfigBase):
         return self
 
 
-def restore_result(data: GroupedLoadData[StirapDetuningCfg]) -> StirapDetuningResult:
-    """Restore coordinates and g/e/f counts; missing counts raises ValueError."""
-    counts = data.variable("counts")
-    return StirapDetuningResult(
-        x_values=np.asarray(counts.axes[1], dtype=np.float64),
-        y_values=np.asarray(counts.axes[2], dtype=np.float64),
-        stats=Centroid3Counts.from_native_v3(counts.z),
+def _labber_variables(result: StirapDetuningResult) -> dict[str, Variable]:
+    axes = (
+        Axis("Stokes detuning", "Hz", result.y_values * 1e6),
+        Axis("Pump detuning", "Hz", result.x_values * 1e6),
+        Axis("State", "None", np.arange(len(STATE_LABELS))),
     )
-
-
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            "counts",
-            (
-                VariableAxisSpec.generated_arange(label="State", unit="None"),
-                VariableAxisSpec(
-                    label="Pump detuning",
-                    unit="Hz",
-                    field_name="x_values",
-                    scale=1e6,
-                ),
-                VariableAxisSpec(
-                    label="Stokes detuning",
-                    unit="Hz",
-                    field_name="y_values",
-                    scale=1e6,
-                ),
-            ),
-            VariableZSpec(
-                "stats.sums", label="Shot count", unit="None", dtype=np.float64
-            ),
-        ),
-    ),
-    result_type=StirapDetuningResult,
-    cfg_type=StirapDetuningCfg,
-    result_builder=restore_result,
-    cfg_schema_version="3.0",
-    tag="twotone/stirap/detuning",
-)
+    return {"counts": Variable(result.counts, axes, "None")}
 
 
 class StirapDetuningExp(Experiment[StirapDetuningResult, StirapDetuningCfg]):
     """Sweep Stokes outside Pump in hardware and count g/e/f after overlapping drives."""
 
     RUN_SPEC: ClassVar[RunSpec[StirapDetuningResult, StirapDetuningCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="twotone/stirap/detuning",
         result_type=StirapDetuningResult,
         cfg_type=StirapDetuningCfg,
         cfg_schema_version="3.0",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(centroid3_labber_variables, _NATIVE_V3),
+        labber_builder=_labber_variables,
     )
 
     def run(

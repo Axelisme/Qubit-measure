@@ -1,7 +1,6 @@
 """STIRAP transfer versus software-swept Stokes lead."""
 
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
@@ -10,14 +9,8 @@ from pydantic import Field, model_validator
 from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import Centroid3Summary
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import DataMeta, Experiment, RunRecord, RunSpec
-from zcu_tools.experiment.axes_spec import (
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.v2.runtime import (
     RunOptions,
@@ -46,7 +39,6 @@ from ..._centroid3_counts import (
     STATE_LABELS,
     Centroid3Counts,
     Centroid3Result,
-    centroid3_labber_variables,
     centroid3_run_classes,
 )
 from .._population_peak import first_finite_peak
@@ -156,48 +148,23 @@ def _population_title(confusion: Centroid3Summary) -> str:
     )
 
 
-def restore_result(data: GroupedLoadData[StirapDelayCfg]) -> StirapDelayResult:
-    """Restore the historical lead axis and its fixed-order g/e/f counts."""
-    counts = data.variable("data")
-    return StirapDelayResult(
-        stokes_leads=counts.axes[1],
-        stats=Centroid3Counts.from_native_v3(counts.z),
+def _labber_variables(result: StirapDelayResult) -> dict[str, Variable]:
+    axes = (
+        Axis("Stokes lead", "s", result.stokes_leads * 1e-6),
+        Axis("State", "", np.arange(len(STATE_LABELS), dtype=np.float64)),
     )
-
-
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            "data",
-            (
-                VariableAxisSpec(
-                    values=(0, 1, 2), label="State", unit="", dtype=np.int64
-                ),
-                VariableAxisSpec(
-                    label="Stokes lead", unit="s", field_name="stokes_leads", scale=1e-6
-                ),
-            ),
-            VariableZSpec("stats.sums", label="Counts", unit="", dtype=np.float64),
-        ),
-    ),
-    result_type=StirapDelayResult,
-    cfg_type=StirapDelayCfg,
-    result_builder=restore_result,
-    cfg_schema_version="3.0",
-    tag="twotone/stirap/delay",
-)
+    return {"data": Variable(result.counts, axes, "")}
 
 
 class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
     """Acquire and analyze an independent STIRAP lead scan."""
 
     RUN_SPEC: ClassVar[RunSpec[StirapDelayResult, StirapDelayCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="twotone/stirap/delay",
         result_type=StirapDelayResult,
         cfg_type=StirapDelayCfg,
         cfg_schema_version="3.0",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(centroid3_labber_variables, _NATIVE_V3),
+        labber_builder=_labber_variables,
     )
 
     def run(self, cfg: StirapDelayCfg, *, context: RunContext) -> StirapDelayResult:
