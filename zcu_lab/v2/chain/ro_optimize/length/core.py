@@ -10,11 +10,12 @@ from matplotlib.ticker import LogLocator
 from numpy.typing import NDArray
 from pydantic import Field, field_validator
 from zcu_tools.analysis.readout_tuning import (
+    FIVE_READ_STATISTICS,
     ReadoutTuningAnalysis,
     analyze_readout_tuning,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -32,7 +33,6 @@ from zcu_tools.program.v2 import (
     TimelineProgramV2,
 )
 
-from zcu_lab.v2.chain.ro_optimize.storage import FiveReadResult
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     TuningSelection,
@@ -45,7 +45,7 @@ from zcu_lab.v2.support.readout_tuning import (
 
 
 @dataclass(frozen=True)
-class ReadoutTuneLengthResult(FiveReadResult):
+class ReadoutTuneLengthResult(BaseResult):
     """Configured ADC window lengths in µs (cells,) and IQ sums (cells, 56).
 
     Both arrays are float64. Sums of normalized IQ follow readout_tuning_sums
@@ -53,7 +53,12 @@ class ReadoutTuneLengthResult(FiveReadResult):
     """
 
     lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="µs")]
-    sums: Annotated[NDArray[np.float64], DataMeta("sums", dims=("Length", "Statistic"))]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "sums", dims=("Length", Dim("Statistic", labels=FIVE_READ_STATISTICS))
+        ),
+    ]
 
 
 @dataclass(frozen=True)

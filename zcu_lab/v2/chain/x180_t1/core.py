@@ -7,10 +7,15 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_x180_t1
-from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.stats import (
+    READOUT_CHAIN_LABELS,
+    ReadoutChainSums,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -31,19 +36,19 @@ from zcu_lab.v2.chain.report import (
     FittedValueReport,
     PulsedChainAnalysis,
 )
-from zcu_lab.v2.chain.storage import (
-    ChainTimeResult,
-)
 from zcu_lab.v2.chain.t1_wait import T1Sampling, add_t1_wait_sweep
 
 
 @dataclass(frozen=True)
-class ReadoutChainX180T1Result(ChainTimeResult):
+class ReadoutChainX180T1Result(BaseResult):
     """Actual delays (points,), sums (points, 49), and integer counts (points,)."""
 
     times: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
     """Swept wait after the X180 module, after hardware rounding, in µs."""
-    sums: Annotated[NDArray[np.float64], DataMeta("sums", dims=("Time", "Statistic"))]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta("sums", dims=("Time", Dim("Statistic", labels=READOUT_CHAIN_LABELS))),
+    ]
     """Normalized IQ statistic sums, or NaNs at points without a completed round."""
     block_counts: Annotated[
         NDArray[np.int64], DataMeta("block_counts", dims=("Time",), unit="count")

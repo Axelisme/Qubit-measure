@@ -7,10 +7,15 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_len_rabi
-from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.stats import (
+    READOUT_CHAIN_LABELS,
+    ReadoutChainSums,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -32,18 +37,20 @@ from zcu_lab.v2.chain.report import (
     FittedValueReport,
     PulsedChainAnalysis,
 )
-from zcu_lab.v2.chain.storage import (
-    ChainTimeResult,
-)
 
 
 @dataclass(frozen=True)
-class ReadoutChainLenRabiResult(ChainTimeResult):
+class ReadoutChainLenRabiResult(BaseResult):
     """Actual lengths (points,), sums (points, 49), and integer counts (points,)."""
 
     lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="us")]
     """Total drive duration in µs after hardware rounding."""
-    sums: Annotated[NDArray[np.float64], DataMeta("sums", dims=("Length", "Statistic"))]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "sums", dims=("Length", Dim("Statistic", labels=READOUT_CHAIN_LABELS))
+        ),
+    ]
     """Normalized IQ statistics, or NaNs at points without a completed round."""
     block_counts: Annotated[
         NDArray[np.int64], DataMeta("block_counts", dims=("Length",), unit="count")

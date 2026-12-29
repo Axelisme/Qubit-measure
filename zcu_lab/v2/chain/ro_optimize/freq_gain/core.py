@@ -16,13 +16,14 @@ from matplotlib.ticker import (
 from numpy.typing import NDArray
 from pydantic import Field, field_validator
 from zcu_tools.analysis.readout_tuning import (
+    FIVE_READ_STATISTICS,
     ReadoutTuningMapAnalysis,
     ReadoutTuningScores,
     analyze_readout_tuning_map,
     score_readout_tuning,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
@@ -35,7 +36,6 @@ from zcu_tools.program.v2 import (
     TimelineBuilder,
 )
 
-from zcu_lab.v2.chain.ro_optimize.storage import FiveReadResult
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     require_tuning_gain_sweep,
@@ -46,7 +46,7 @@ from zcu_lab.v2.support.readout_tuning import (
 
 
 @dataclass(frozen=True)
-class ReadoutTuneFreqGainResult(FiveReadResult):
+class ReadoutTuneFreqGainResult(BaseResult):
     """Compiled frequencies (MHz), signed gains (a.u.), and pooled IQ sums.
 
     All arrays are float64. Sums have shape (freqs, gains, 56) in
@@ -56,7 +56,11 @@ class ReadoutTuneFreqGainResult(FiveReadResult):
     freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
     gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
     sums: Annotated[
-        NDArray[np.float64], DataMeta("sums", dims=("Frequency", "Gain", "Statistic"))
+        NDArray[np.float64],
+        DataMeta(
+            "sums",
+            dims=("Frequency", "Gain", Dim("Statistic", labels=FIVE_READ_STATISTICS)),
+        ),
     ]
 
 

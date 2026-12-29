@@ -35,21 +35,23 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 ## 統計欄名的存讀
 
-**規則。** 欄數相同不代表每一欄的意思相同。[`ReadoutChainResult`](storage.py) 存檔時把欄名另存成 `Statistic labels`，讓 Labber 的步進軸保留數值。讀回時逐欄核對，欄名缺漏、名稱不符或順序不同就拒讀。
+**規則。** 欄數相同不代表每一欄的意思相同，所以 `sums` 的最後一維用 [`Dim`](../../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result) 宣告欄名。Rabi 與時域實驗用 [`READOUT_CHAIN_LABELS`](../../../lib/zcu_tools/analysis/readout_chain/stats.py) 的 49 個欄名，讀出調參用 [`FIVE_READ_STATISTICS`](../../../lib/zcu_tools/analysis/readout_tuning.py) 的 56 個。兩份欄名各自跟決定加總順序的程式放在一起。
 
-[`ChainTimeResult`](storage.py) 和 [`FiveReadResult`](ro_optimize/storage.py) 只提供各自的欄名。實驗繼承對應的類別，不用覆寫 `save()` 或 `load()`。
+檔案把欄名存在 `sums` 的 `attrs["labels.Statistic"]`，Auto 的 `confirm_sums` 也有一份。欄數不符，或檔案的欄名內容、順序不同就拒讀。檔案沒有欄名時只核對欄數，無法證明欄序。Labber 的步進軸仍是數字。
 
-**依據。** 使用者 2026-12-29 裁定。
+實驗直接繼承 `BaseResult`，不覆寫 `save()` 或 `load()`。
+
+**依據。** 使用者 2026-12-30 裁定。
 
 ## Rabi 與時域實驗的保存
 
-六個 `chain/` Rabi 與時域入口新寫 Native major 4。`sums` 保留原本的 49 個總和；`Statistic labels` 指明各欄內容。`block_counts` 和 `pair_counts` 分別是區塊數和相鄰區塊配對數。兩種 T1 分別保留無脈衝的 `Delay` 與 X180 後的 `Time`，不共用 tag 或分析模型。
+六個 `chain/` Rabi 與時域入口新寫 Native major 4。`sums` 保留原本的 49 個總和，每欄都有[欄名](#統計欄名的存讀)。`block_counts` 和 `pair_counts` 分別是區塊數和相鄰區塊配對數。兩種 T1 分別保留無脈衝的 `Delay` 與 X180 後的 `Time`，不共用 tag 或分析模型。
 
 Load 只接受 Native major 4。[格式紀錄](../../../docs/storage-format-history/2026-12-29-native-chain-time.md)列出各入口的座標、實際 detune 與 Labber 選集。
 
 ## 讀出調參的保存
 
-五個 `readout_tune_*` 實驗只讀寫 Native major 4，tag 和 cfg 版號不變。`sums` 最內層的 `Statistic` 對應 `Statistic labels` 的 56 個具名欄位。欄位是五讀區塊數、各次讀出的 IQ 和二階矩總和，以及同區塊的讀出對總和。這不是單發分類計數或 g/e 分離 SNR。未量測的格保留 NaN。
+五個 `readout_tune_*` 實驗只讀寫 Native major 4，tag 和 cfg 版號不變。`sums` 最內層的 `Statistic` 有 56 個[具名欄位](#統計欄名的存讀)，依序是五讀區塊數、各次讀出的 IQ 和二階矩總和，以及同區塊的讀出對總和。這不是單發分類計數或 g/e 分離 SNR。未量測的格保留 NaN。
 
 單軸掃描保留 Frequency、Gain 或 Length 座標；雙軸固定先 Frequency、後 Gain。Auto 的 `result.points` 每列是一個搜尋點，依序為頻率（MHz）、帶正負號的 gain、ADC 窗長（µs）。用同一個列索引從 `result.iterations` 取輪次，從 `result.sums` 取該點的總和。同一輪可以有多個搜尋點。終點可能不在已測點上。`result.confirm_point` 另存這三個值，順序和單位與 `result.points` 的一列相同。兩份陣列各自用 [`labels.Parameter`](../../../docs/storage-format-history/2026-12-30-native-fixed-dimensions.md) 標示欄序。
 

@@ -11,10 +11,11 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic import Field, field_validator, model_validator
 from zcu_tools.analysis.readout_search import ReadoutSearch
-from zcu_tools.analysis.readout_tuning import score_readout_tuning
+from zcu_tools.analysis.readout_tuning import FIVE_READ_STATISTICS, score_readout_tuning
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
+    BaseResult,
     DataMeta,
     Dim,
     Experiment,
@@ -37,7 +38,6 @@ from zcu_tools.program.v2 import (
     TimelineProgramV2,
 )
 
-from zcu_lab.v2.chain.ro_optimize.storage import FiveReadResult
 from zcu_lab.v2.support.auto_search import (
     AutoSearchAnalysis,
     AutoSearchAxes,
@@ -59,7 +59,7 @@ from zcu_lab.v2.support.readout_tuning import (
 
 
 @dataclass(frozen=True)
-class ReadoutTuneAutoResult(FiveReadResult):
+class ReadoutTuneAutoResult(BaseResult):
     """Completed length programs and search decisions, followed by confirmation.
 
     points: (n, 3) float64 rows of frequency (MHz), signed gain and ADC
@@ -88,7 +88,10 @@ class ReadoutTuneAutoResult(FiveReadResult):
         NDArray[np.int64], DataMeta("iterations", dims=("Search point",))
     ]
     sums: Annotated[
-        NDArray[np.float64], DataMeta("sums", dims=("Search point", "Statistic"))
+        NDArray[np.float64],
+        DataMeta(
+            "sums", dims=("Search point", Dim("Statistic", labels=FIVE_READ_STATISTICS))
+        ),
     ]
     confirm_point: Annotated[
         NDArray[np.float64] | None,

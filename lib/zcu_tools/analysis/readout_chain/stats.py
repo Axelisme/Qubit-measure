@@ -6,7 +6,46 @@ from typing import Final
 import numpy as np
 from numpy.typing import NDArray
 
-READOUT_CHAIN_STATISTICS: Final = 49
+
+def _product_labels(left: str, right: str) -> tuple[str, ...]:
+    return (
+        f"Re({left}*conj({right}))",
+        f"Im({left}*conj({right}))",
+        f"Re({left}*{right})",
+        f"Im({left}*{right})",
+    )
+
+
+def _transfer_labels(left: str, right: str) -> tuple[str, ...]:
+    return (
+        *_product_labels(left, right),
+        *_product_labels(left, f"{right}^2"),
+        *_product_labels(f"{left}^2", right),
+        *_product_labels(f"{left}^2", f"{right}^2"),
+    )
+
+
+# Column order of ReadoutChainSums.sums: a and b are the reads of one block,
+# m is their mean, and n is the mean of the next block in the same round.
+READOUT_CHAIN_LABELS: Final = (
+    "Re(m^3)",
+    "Im(m^3)",
+    "Re(m^4)",
+    "Im(m^4)",
+    *_transfer_labels("m", "n"),
+    *_transfer_labels("a", "b"),
+    "Re(a)",
+    "Im(a)",
+    "Re(a^2)",
+    "Im(a^2)",
+    "Re(b)",
+    "Im(b)",
+    "Re(b^2)",
+    "Im(b^2)",
+    "abs(a-b)^2",
+    *_product_labels("m", "n^3"),
+)
+READOUT_CHAIN_STATISTICS: Final = len(READOUT_CHAIN_LABELS)
 
 
 @dataclass(frozen=True)

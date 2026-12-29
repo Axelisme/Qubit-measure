@@ -12,7 +12,7 @@
 | `readout_tune_freq_gain` | 3.1 | Frequency × Gain × Statistic | Frequency：Hz；Gain：a.u. |
 | `readout_tune_auto` | 3.0 | Search point × Statistic | `points`：`(MHz, a.u., us)` |
 
-`/vars/sums` 保留 float64，未測格保留 NaN。`/vars/Statistic labels` 沿 `Statistic` 依序列出區塊數、各讀出的 IQ 總和、各讀出的二階矩總和，以及按讀出對 `(i, j)` 字典序排列的 `Iᵢ Iⱼ`、`(Iᵢ Qⱼ + Qᵢ Iⱼ)/2` 和 `Qᵢ Qⱼ` 總和。名稱中的讀出號從 1 開始。Load 核對完整欄序，不從寬度猜順序。不加取數，不保存平均、分數或正規化參考值。選點仍使用[五發重複性分析](../../lib/zcu_tools/analysis/README.md#五發讀出調參)。
+`/vars/sums` 保留 float64，未測格保留 NaN。`sums` 的 HDF5 屬性 `attrs.labels.Statistic` 依序列出區塊數、各讀出的 IQ 總和、各讀出的二階矩總和，以及按讀出對 `(i, j)` 字典序排列的 `Iᵢ Iⱼ`、`(Iᵢ Qⱼ + Qᵢ Iⱼ)/2` 和 `Qᵢ Qⱼ` 總和。名稱中的讀出號從 1 開始。Load 核對欄數和屬性中的完整欄序。早期的開發版把欄名另存成 `Statistic labels` dataset，見[讀出鏈欄名改存為屬性](2026-12-30-native-fixed-dimensions.md#讀出鏈欄名改存為屬性)。不加取數，不保存平均、分數或正規化參考值。選點仍使用[五發重複性分析](../../lib/zcu_tools/analysis/README.md#五發讀出調參)。
 
 ## Auto 的搜尋點與確認點
 
@@ -20,7 +20,7 @@
 
 `coarse` 的 `Coarse column` 有 6 欄。`rounds` 用 `Round × Round column` 保存完成的輪次，每輪有 24 欄。這兩份紀錄在原計算單位下保存，[CoarseLook 和 SearchRound](../../lib/zcu_tools/analysis/readout_search.py) 說明欄位順序。
 
-`confirm_point` 是沿 `Parameter` 的 float64 向量，三個值的順序和單位與 `points` 的一列相同。`confirm_sums` 沿 `Statistic` 保存獨立補量的總和。沒有終點時兩者一起省略。在補量時停止則保留終點並將補量填滿 NaN。只存其中一份時拒讀。
+`confirm_point` 是沿 `Parameter` 的 float64 向量，三個值的順序和單位與 `points` 的一列相同。`confirm_sums` 沿 `Statistic` 保存獨立補量的總和，並帶同一份欄名屬性。沒有終點時兩者一起省略。在補量時停止則保留終點並將補量填滿 NaN。只存其中一份時拒讀。
 
 ## Labber 匯出與舊檔
 

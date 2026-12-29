@@ -60,7 +60,7 @@ Load 一律核對長度。宣告和檔案都有固定標籤時，內容或順序
 
 **驗證。** 直接呼叫 [`result.validate()`](result_data.py) 會核對型別、形狀、同名維度長度、固定維度和統計欄位。它不換算單位、不開檔，成功回傳 `None`，違規拋出 `ValueError`。建構 Result 時不檢查。`save()` 在轉換前呼叫一次 `validate()`。`load()` 先核對檔案的維度順序、dtype、單位和欄序，還原後再呼叫一次。
 
-實驗直接繼承存讀方法。只有宣告無法表達的規則才覆寫 `validate(self) -> None`。先呼叫 `super().validate()`，再檢查實驗規則，例如[讀出鏈 Auto 的確認點和補量](../../../zcu_lab/v2/chain/README.md#讀出調參的保存)必須一起出現。讀出鏈另由共用的 [`ReadoutChainResult`](../../../zcu_lab/v2/chain/README.md#統計欄名的存讀) 存讀必填的統計欄名。
+實驗直接繼承存讀方法。只有宣告無法表達的規則才覆寫 `validate(self) -> None`。先呼叫 `super().validate()`，再檢查實驗規則，例如[讀出鏈 Auto 的確認點和補量](../../../zcu_lab/v2/chain/README.md#讀出調參的保存)必須一起出現。
 
 **依據。** 使用者 2026-12-30 裁定。固定索引由實驗宣告，框架按宣告驗證。[通用容器](../datafile/README.md#陣列維度與單位)不推斷實驗步數。
 

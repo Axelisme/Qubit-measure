@@ -11,14 +11,19 @@ from matplotlib.figure import Figure
 from matplotlib.transforms import BboxBase, ScaledTranslation
 from numpy.typing import NDArray
 from pydantic import Field
-from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.stats import (
+    READOUT_CHAIN_LABELS,
+    ReadoutChainSums,
+)
 from zcu_tools.analysis.readout_chain.t1 import (
     ReadoutChainT1PlotData,
     fit_readout_chain_t1,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -32,9 +37,6 @@ from zcu_lab.v2.chain.cycle import (
     append_readout_chain_cycle,
 )
 from zcu_lab.v2.chain.figures import draw_chain_transitions
-from zcu_lab.v2.chain.storage import (
-    ChainTimeResult,
-)
 from zcu_lab.v2.chain.t1_wait import T1Sampling, add_t1_wait_sweep
 
 from ._report import ReadoutChainT1Analysis as ReadoutChainT1Analysis
@@ -86,7 +88,7 @@ class ReadoutChainT1Cfg(ConfigBase):
 
 
 @dataclass(frozen=True)
-class ReadoutChainT1Result(ChainTimeResult):
+class ReadoutChainT1Result(BaseResult):
     """Delays and measured sums from completed rounds.
 
     delays is float64 (points,), in µs. sums is float64 (points, 49),
@@ -96,7 +98,10 @@ class ReadoutChainT1Result(ChainTimeResult):
     """
 
     delays: Annotated[NDArray[np.float64], DataMeta("Delay", unit="us")]
-    sums: Annotated[NDArray[np.float64], DataMeta("sums", dims=("Delay", "Statistic"))]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta("sums", dims=("Delay", Dim("Statistic", labels=READOUT_CHAIN_LABELS))),
+    ]
     block_counts: Annotated[
         NDArray[np.int64], DataMeta("block_counts", dims=("Delay",), unit="count")
     ]
