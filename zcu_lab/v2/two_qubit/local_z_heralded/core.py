@@ -15,6 +15,7 @@ from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
     DataMeta,
     Experiment,
     RunSpec,
@@ -55,7 +56,6 @@ from .._local_z import (
 from .._phase_persistence import count_variables
 from .._readout import (
     HeraldedPairStats,
-    PairCountsResult,
     heralded_fractions,
     merged_start_statistics,
     select_pair_tones,
@@ -63,7 +63,7 @@ from .._readout import (
 
 
 @dataclass(frozen=True)
-class LocalZHeraldedResult(PairCountsResult):
+class LocalZHeraldedResult(BaseResult):
     """Unnormalized float64 counts (2, 2, N, 4, C1, C2, C1, C2) and their N numbers of CZs.
 
     The first sums axis is the target Qubit1/Qubit2, then the projection X/Y, the

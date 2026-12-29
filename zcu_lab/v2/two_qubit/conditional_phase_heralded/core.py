@@ -15,6 +15,7 @@ from numpy.typing import NDArray
 from qick import QickConfig
 from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
     DataMeta,
     Experiment,
     RunSpec,
@@ -56,7 +57,6 @@ from .._conditional_phase import (
 from .._phase_persistence import count_variables
 from .._readout import (
     HeraldedPairStats,
-    PairCountsResult,
     heralded_fractions,
     merged_start_statistics,
     select_pair_tones,
@@ -65,7 +65,7 @@ from .config import ConditionalPhaseHeraldedCfg
 
 
 @dataclass(frozen=True)
-class ConditionalPhaseHeraldedResult(PairCountsResult):
+class ConditionalPhaseHeraldedResult(BaseResult):
     """Unnormalized float64 counts (2, N, F, 4, C1, C2, C1, C2) and their scan axes.
 
     The first sums axis is the projection X/Y, then the N numbers of CZs, the F

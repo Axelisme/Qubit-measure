@@ -15,6 +15,7 @@ from zcu_tools.analysis.fitting.spectrum import SpectrumFit
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
     DataMeta,
     Experiment,
     RunSpec,
@@ -51,11 +52,11 @@ from .._conditional_spectra import (
     summarize_dips,
 )
 from .._phase_persistence import count_variables
-from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
+from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
-class SpectroscopyResult(PairCountsResult):
+class SpectroscopyResult(BaseResult):
     """Unnormalized float64 counts (2, 2, F, C1, C2) and their F probe RFs in MHz.
 
     The first two stats axes are the prepared Qubit1 and Qubit2 state (g, e);

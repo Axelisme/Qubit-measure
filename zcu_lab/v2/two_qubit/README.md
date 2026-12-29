@@ -59,6 +59,14 @@
 - **校準來源。** `aliases.yaml` 把 point 的位置綁到實際元件。CZ gate 的 library key 與 slot 由 [Measure 支援的 CZ gate](../support/measure/cz-gate.md#寫回提案)產生。手動保存與重測 Local Z 見 [Two-qubit guide](guide.md#save-the-coupler-gate-and-remeasure-local-z)。
 - **Native 軸和變數。** Chevron、Constructive phase、CZ amplitude、Conditional phase 和 Local Z（含兩個 Heralded 版）用 `RunSpec` 保存具名 `Class counts`，每條分類軸各存標籤和當次可用的讀錯機率表。座標和維度順序見[相位與 CZ 的存檔變更](../../../docs/storage-format-history/2026-12-29-pair-phase-native-v4.md)。Conditional spectroscopy 與 Idle ZZ（含 bias 掃描和 Heralded 頻譜）也用 `RunSpec` 保存 `Class counts`。實際量化的 Delay、Probe frequency、bias 單位及歷史 Labber 版面見[條件頻譜與 Idle ZZ 的存檔變更](../../../docs/storage-format-history/2026-12-29-pair-spectra-native-v4.md)。Native tag 和 registry key 同名。以 `heralded/local_z` 存的檔案見[改名紀錄](../../../docs/storage-format-history/2026-12-21-heralded-local-z-tag.md)。
 
+### 固定步數的檢查
+
+**規則。** Conditional phase、Local Z、Conditional spectroscopy、Idle ZZ 和 RB（含各自的 Heralded 版與 bias 掃描）在分析時核對聯合計數的固定步數。這些步數由實驗流程決定，沒有獨立的座標陣列。Native 存讀只按欄位宣告和共用維度檢查資料，不從維度名稱推斷步數。
+
+例如 `X mask` 應有 II、IX、XI、XX 四格。少一格或多一格的計數仍能存讀，但 `analyze()` 會拋出 `ValueError`。四格都在而部分值為 NaN，表示有未量測的資料，不是步數錯誤。
+
+**依據。** 使用者 2026-12-29 裁定。
+
 ## 表單與讀出修正
 
 下列取捨限於[普通入口](#two-qubit-實驗清單)和[多類 herald 入口](#保留多類-herald-的實驗)中的 Idle ZZ、Conditional spectroscopy（兩者都含 coupler bias 掃描）、Constructive phase、Chevron、CZ amplitude、Conditional phase、Local Z、Paired RB／IRB 及其表列 Heralded 版。Single-shot GE 共用精簡表單，但只產生校準，不修正自己的讀出。

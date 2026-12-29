@@ -15,6 +15,7 @@ from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
     DataMeta,
     Experiment,
     RunSpec,
@@ -54,11 +55,11 @@ from .._local_z import (
     validate_sequence,
 )
 from .._phase_persistence import count_variables
-from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
+from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
-class LocalZResult(PairCountsResult):
+class LocalZResult(BaseResult):
     """Summed counts with target × quadrature × n leading axes.
 
     Fixed targets [0,1] denote Qubit1/Qubit2; quadratures [0,1] denote X/Y.

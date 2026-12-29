@@ -26,6 +26,7 @@ from zcu_tools.analysis.fitting import (
 from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
     DataMeta,
     Experiment,
     RunSpec,
@@ -65,7 +66,6 @@ from .._phase_persistence import count_variables
 from .._rb import ArmDecay, SequenceReturns, mean_returns
 from .._readout import (
     HeraldedPairStats,
-    PairCountsResult,
     merged_start_statistics,
     select_pair_tones,
     unplayed_classes,
@@ -83,7 +83,7 @@ RepsPerMask: TypeAlias = Annotated[
 
 
 @dataclass(frozen=True)
-class RBHeraldedResult(PairCountsResult):
+class RBHeraldedResult(BaseResult):
     """Raw float64 sums (seed, arm, depth, 4, C1, C2, C1, C2), NaN when unacquired.
 
     depths counts random Cliffords, seeds stores RNG identities, and arm 0/1 is

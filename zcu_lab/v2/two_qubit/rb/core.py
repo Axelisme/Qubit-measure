@@ -19,6 +19,7 @@ from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import FitQuality, IRBFitResult, analyze_irb
 from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
     DataMeta,
     Experiment,
     RunSpec,
@@ -54,7 +55,6 @@ from .._phase_persistence import count_variables
 from .._rb import ArmDecay, SequenceReturns, mean_returns
 from .._readout import (
     MuxResetCfg,
-    PairCountsResult,
     PairStats,
     select_pair_tones,
     unplayed_classes,
@@ -62,7 +62,7 @@ from .._readout import (
 
 
 @dataclass(frozen=True)
-class RBResult(PairCountsResult):
+class RBResult(BaseResult):
     """Float64 class counts with axes (seed, arm, depth, Qubit1, Qubit2).
 
     depths counts random Cliffords; seeds retains exact random.Random identities.
