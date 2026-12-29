@@ -171,7 +171,7 @@ Recipe 的欄位操作見[讀寫草稿](recipe-authoring.md#讀寫草稿)，傳�
 
 [Workflow 工具](tools_workflow.py)在同一 measure MCP session，透過 `workflow_answer` 回答 workflow 的問題。
 所有命令都不以 GUI toggle 或目前選中的 tab 作為 target，沒有 workflow 模式切換 RPC。
-名稱必須明填，不預選實驗室 workflow。GUI 掛載新開的 owner 時會選中新 tab，並切到 Workflow 模式。改草稿、Start、`workflow.refresh_sources` 和 `workflow.reset_cfg` 也會切畫面，規則見 [Measure RPC〈草稿讀寫〉](../../gui/app/measure/remote/README.md#草稿讀寫)與[〈Workflow namespace〉](../../gui/app/measure/remote/README.md#workflow-namespace)。
+名稱必須明填，不預選實驗室 workflow。GUI 掛載新開的 owner 時會選中新 tab，並切到 Workflow 模式。改草稿、Start、`workflow.tunables`、`workflow.refresh_sources` 和 `workflow.reset_cfg` 也會切畫面，規則見 [Measure RPC〈草稿讀寫〉](../../gui/app/measure/remote/README.md#草稿讀寫)與[〈Workflow namespace〉](../../gui/app/measure/remote/README.md#workflow-namespace)。
 
 | 工具 | 輸入與結果 |
 | --- | --- |
