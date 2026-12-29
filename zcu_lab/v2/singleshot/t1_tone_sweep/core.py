@@ -16,16 +16,12 @@ from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import CircleClassifier, ConfigBase, FieldMeta
-from zcu_tools.datafile import Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
 )
 from zcu_tools.experiment.base import persistence_spec
 from zcu_tools.experiment.context import RunContext
@@ -53,11 +49,7 @@ from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 from zcu_tools.progress_bar import make_pbar
 
 from zcu_lab.v2.singleshot._t1_persistence import (
-    COUNTS_V3,
-    PREPARATION_V3,
-    TIME_V3,
     require_two_preparations,
-    validate_legacy_preparations,
 )
 from zcu_lab.v2.support import live_errorbar
 
@@ -318,54 +310,30 @@ def tone_sweep_run_spec[ResultT: T1WithToneSweepResult, CfgT: T1WithToneSweepCom
     cfg_type: type[CfgT],
     *,
     tag: str,
-    outer_axis: VariableAxisSpec,
+    sweep_unit: str,
+    sweep_scale: float,
 ) -> RunSpec[ResultT, CfgT]:
-    """Keep the common v3/Labber grid and the new variant-specific Result."""
-    population_indices = (0, 1, 2)
-    counts_v3 = VariableSpec(
-        variable="counts",
-        axes=(
-            VariableAxisSpec(
-                values=population_indices,
-                label="Population",
-                unit="None",
-                dtype=np.int64,
-            ),
-            TIME_V3,
-            PREPARATION_V3,
-            outer_axis,
-        ),
-        z=COUNTS_V3,
-    )
-
-    def restore_v3(data: GroupedLoadData[CfgT]) -> ResultT:
-        counts = data.variable("counts")
-        indices, lengths, preparations, xs = counts.axes
-        validate_legacy_preparations(preparations)
-        if not np.array_equal(indices, population_indices):
-            raise ValueError(
-                "Native v3 T1 tone sweep requires g/e/Other indices [0, 1, 2]"
-            )
-        # This v3 tag always meant circle counts. Any calibration stays in cfg.
-        classes = (ReadoutClasses(CircleClassifier.labels, None),)
-        return result_type(xs, lengths, T1WithToneSweepStats(counts.z, classes=classes))
+    """Keep the count grid and the variant's sweep units in Labber."""
 
     def labber_counts(result: ResultT) -> dict[str, Variable]:
-        return {"counts": counts_v3.variable_from_result(result, context=tag)}
+        return {
+            "counts": Variable(
+                result.stats.sums,
+                (
+                    Axis("Sweep Value", sweep_unit, result.xs * sweep_scale),
+                    Axis("Initial State", "None", np.arange(2, dtype=np.float64)),
+                    Axis("Time", "s", result.lengths * 1e-6),
+                    Axis("Population", "None", np.arange(3, dtype=np.float64)),
+                ),
+                "count",
+            )
+        }
 
     return RunSpec(
         tag=tag,
         result_type=result_type,
         cfg_type=cfg_type,
         cfg_schema_version="6.0",
-        native_v3=GroupedAxesSpec(
-            variables=(counts_v3,),
-            result_type=result_type,
-            cfg_type=cfg_type,
-            cfg_schema_version="6.0",
-            tag=tag,
-            result_builder=restore_v3,
-        ),
         labber_builder=labber_counts,
     )
 

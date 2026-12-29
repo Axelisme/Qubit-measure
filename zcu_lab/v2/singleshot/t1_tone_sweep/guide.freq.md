@@ -31,6 +31,6 @@ Both the maps and the rate plot show **Probe frequency (MHz)** using the recorde
 
 If the populations have not approached a plateau, extend **Probe length** and keep enough early points to resolve the slope. Compare rates only where both preparations constrain the fit. No calibration is written. Older files without class counts cannot be converted on Load.
 
-Save writes Native major 4 with tag `singleshot/t1_tone_sweep/freq`. Files with this tag and the supported major 3 count layout can still load. The Native file stores the scan coordinates in Hz; Run and Analyze plots use MHz. Load does not accept the old shared tag.
+Save writes Native major 4 with tag `singleshot/t1_tone_sweep/freq`. Load requires Native major 4. The Native file stores the scan coordinates in Hz; Run and Analyze plots use MHz. Load does not accept the old shared tag.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

@@ -18,7 +18,7 @@ from zcu_tools.analysis.fitting import (
 from zcu_tools.analysis.fitting import RBAnalysis as ReferenceRBAnalysis
 from zcu_tools.analysis.fitting.base import expfunc
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -157,23 +157,6 @@ class RB_Exp(Experiment[RB_Result, RBCfg]):
         cfg_schema_version="5.0",
         tag="twotone/ge/rb",
         labber_variables=("data",),
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("depths", label="Depth", unit="a.u.", dtype=np.int64),
-                AxesSpec.Axis(
-                    "arms",
-                    label="Arm (0=reference, 1=interleaved)",
-                    unit="",
-                    dtype=np.int64,
-                ),
-                AxesSpec.Axis("sub_seeds", label="Seed", unit="", dtype=np.int64),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=RB_Result,
-            cfg_type=RBCfg,
-            cfg_schema_version="5.0",
-            tag="twotone/ge/rb",
-        ),
     )
 
     def run(self, cfg: RBCfg, *, context: RunContext) -> RB_Result:

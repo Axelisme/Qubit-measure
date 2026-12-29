@@ -31,7 +31,7 @@ Mux drive scan 用 [`RangeCfg`](../../../lib/zcu_tools/program/v2/sweep.py) 表�
 
 ## 頻譜的保存與讀回
 
-One-tone、two-tone 頻譜與四種 flux map 都寫 Native major 4，原 tag 與 cfg 版本不變。僅對照本次 Run 的 tone 索引，不依 ADC、頻率或目前的表單重排。連同未完成點的 NaN 保存平均 IQ，不新增 shot sums。已支援的 major 3 檔案仍可 Load，不改寫原檔。完整欄位、單位與 Labber 匯出格點見 [Mux 頻譜的格式變更](../../../docs/storage-format-history/native-v4-mux-spectra.md)。
+One-tone、two-tone 頻譜與四種 flux map 都寫 Native major 4，原 tag 與 cfg 版本不變。僅對照本次 Run 的 tone 索引，不依 ADC、頻率或目前的表單重排。連同未完成點的 NaN 保存平均 IQ，不新增 shot sums。四種 flux map 只接受 major 4。完整欄位、單位與 Labber 匯出格點見 [Mux 頻譜的格式變更](../../../docs/storage-format-history/native-v4-mux-spectra.md)。
 
 ## Mux OneTone
 

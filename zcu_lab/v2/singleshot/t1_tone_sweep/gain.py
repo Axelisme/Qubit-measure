@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass
 from zcu_tools.cfg_model import FieldMeta
-from zcu_tools.experiment import DataMeta, RunSpec, VariableAxisSpec
+from zcu_tools.experiment import DataMeta, RunSpec
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import SweepCfg
@@ -80,9 +80,8 @@ class T1WithToneSweepGainExp(
             T1WithToneSweepGainResult,
             T1WithToneSweepGainCfg,
             tag="singleshot/t1_tone_sweep/gain",
-            outer_axis=VariableAxisSpec(
-                field_name="xs", label="Sweep Value", unit="a.u."
-            ),
+            sweep_unit="a.u.",
+            sweep_scale=1.0,
         )
     )
 

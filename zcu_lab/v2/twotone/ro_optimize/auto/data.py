@@ -9,16 +9,10 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.program.v2 import Pulse, PulseReadout, RangeCfg, Reset
 
@@ -251,121 +245,10 @@ class AutoOptResult(BaseResult):
         )
 
 
-_POINT_AXIS = VariableAxisSpec.generated_arange(label="Search point", unit="")
-_GE_AXIS = VariableAxisSpec(label="Preparation (0 = g, 1 = e)", unit="", values=(0, 1))
-_SUM_AXIS = VariableAxisSpec(
-    label="Cubic IQ sum index", unit="", values=tuple(range(10))
-)
-_COORDINATES = (
-    ("freq", "Readout frequency", "Hz", 1e6),
-    ("gain", "Readout gain", "a.u.", 1.0),
-    ("length", "Readout length", "s", 1e-6),
-)
-
-
-_LABBER_CHANNELS = ("point_freq", "point_gain", "point_length", "iterations")
-
-
-def _coordinate_variables() -> tuple[VariableSpec, ...]:
-    return tuple(
-        VariableSpec(
-            variable=f"point_{name}",
-            axes=(_POINT_AXIS,),
-            z=VariableZSpec(f"{name}s", label=label, unit=unit, scale=scale),
-        )
-        for name, label, unit, scale in _COORDINATES
-    )
-
-
-def _build_result(data: GroupedLoadData[AutoOptCfg]) -> AutoOptResult:
-    def endpoint(name: str) -> float | None:
-        value = data.variables.get(DataVariable(f"confirm_{name}"))
-        return None if value is None else value.z.item()
-
-    confirmation = data.variables.get(DataVariable("confirm_ge_sums"))
-    return AutoOptResult(
-        freqs=data.variable("point_freq").z,
-        gains=data.variable("point_gain").z,
-        lengths=data.variable("point_length").z,
-        iterations=data.variable("iterations").z,
-        stats=ReadoutStats(data.variable("ge_sums").z),
-        coarse=data.variable("coarse").z,
-        rounds=data.variable("rounds").z,
-        confirm_freq=endpoint("freq"),
-        confirm_gain=endpoint("gain"),
-        confirm_length=endpoint("length"),
-        confirm_stats=None if confirmation is None else ReadoutStats(confirmation.z),
-    )
-
-
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        *_coordinate_variables(),
-        VariableSpec(
-            variable="iterations",
-            axes=(_POINT_AXIS,),
-            z=VariableZSpec("iterations", label="Iteration", unit="", dtype=np.int64),
-        ),
-        VariableSpec(
-            variable="ge_sums",
-            axes=(_SUM_AXIS, _GE_AXIS, _POINT_AXIS),
-            z=VariableZSpec("stats.sums", label="Cubic IQ sums", unit=""),
-        ),
-        *(
-            VariableSpec(
-                variable=f"confirm_{name}",
-                required=False,
-                axes=(),
-                z=VariableZSpec(
-                    f"confirm_{name}",
-                    label=f"Endpoint {label.lower()}",
-                    unit=unit,
-                    scale=scale,
-                ),
-            )
-            for name, label, unit, scale in _COORDINATES
-        ),
-        VariableSpec(
-            variable="confirm_ge_sums",
-            required=False,
-            axes=(_SUM_AXIS, _GE_AXIS),
-            z=VariableZSpec(
-                "confirm_stats.sums", label="Confirmation cubic IQ sums", unit=""
-            ),
-        ),
-        VariableSpec(
-            variable="coarse",
-            axes=(
-                VariableAxisSpec(
-                    label="Coarse look record column", unit="", values=tuple(range(6))
-                ),
-            ),
-            z=VariableZSpec("coarse", label="Coarse look decision", unit=""),
-        ),
-        VariableSpec(
-            variable="rounds",
-            axes=(
-                VariableAxisSpec(
-                    label="Search round record column", unit="", values=tuple(range(24))
-                ),
-                VariableAxisSpec.generated_arange(label="Completed iteration", unit=""),
-            ),
-            z=VariableZSpec("rounds", label="Local search decisions", unit=""),
-        ),
-    ),
-    result_type=AutoOptResult,
-    cfg_type=AutoOptCfg,
-    cfg_schema_version="4.0",
-    tag="twotone/ge/ro_optimize/auto",
-    result_builder=_build_result,
-    labber_variables=_LABBER_CHANNELS,
-)
-
 RO_AUTO_RUN_SPEC = RunSpec(
     tag="twotone/ge/ro_optimize/auto",
     result_type=AutoOptResult,
     cfg_type=AutoOptCfg,
     cfg_schema_version="4.0",
-    labber_variables=_LABBER_CHANNELS,
-    native_v3=_NATIVE_V3,
+    labber_variables=("point_freq", "point_gain", "point_length", "iterations"),
 )

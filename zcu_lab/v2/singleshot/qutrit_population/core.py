@@ -12,7 +12,6 @@ from pydantic import Field
 from zcu_tools.analysis.singleshot import ReferenceIQAnalysis, analyze_reference_iq
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
-from zcu_tools.experiment.axes_spec import AxesSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
@@ -22,8 +21,6 @@ from zcu_tools.program.v2 import Pulse, PulseReadout, TimelineBuilder
 
 from zcu_lab.v2.singleshot._calibration_labber import raw_iq_labber_variables
 from zcu_lab.v2.support.singleshot.util import raw_shots_to_signal
-
-_PREPARED_STATES = (0, 1, 2)
 
 
 @dataclass(frozen=True)
@@ -40,12 +37,10 @@ class QutritPopulationResult(BaseResult):
         DataMeta("Signal", dims=("Prepared State", "Shot Index"), unit="a.u."),
     ]
     shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
-    prepared_states: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (
-        _PREPARED_STATES
-    )
+    prepared_states: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (0, 1, 2)
 
     def __post_init__(self) -> None:
-        if self.prepared_states != _PREPARED_STATES:
+        if self.prepared_states != (0, 1, 2):
             raise ValueError("Prepared State must be (0, 1, 2) for g/e/f preparations")
 
 
@@ -92,30 +87,14 @@ class QutritPopulationCfg(ConfigBase):
     )
 
 
-_NATIVE_V3 = AxesSpec(
-    axes=(
-        AxesSpec.Axis("shot_indices", label="Shot Index", unit="None", dtype=np.int64),
-        AxesSpec.Axis(
-            values=_PREPARED_STATES, label="Prepared State", unit="None", dtype=np.int64
-        ),
-    ),
-    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
-    result_type=QutritPopulationResult,
-    cfg_type=QutritPopulationCfg,
-    cfg_schema_version="4.0",
-    tag="singleshot/qutrit_population",
-)
-
-
 class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg]):
     """Acquire reference IQ and report preparation-coordinate readout diagnostics."""
 
     RUN_SPEC: ClassVar[RunSpec[QutritPopulationResult, QutritPopulationCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="singleshot/qutrit_population",
         result_type=QutritPopulationResult,
         cfg_type=QutritPopulationCfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
-        native_v3=_NATIVE_V3,
+        cfg_schema_version="4.0",
         labber_builder=raw_iq_labber_variables,
     )
 

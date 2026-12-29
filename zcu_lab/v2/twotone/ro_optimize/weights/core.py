@@ -15,17 +15,12 @@ from scipy.interpolate import BSpline, make_lsq_spline
 from scipy.optimize import root_scalar
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.core.waveform_format import WaveformSamples, validate_samples
-from zcu_tools.datafile import Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -35,8 +30,6 @@ from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, Reset, TimelineBuilder
 
 from zcu_lab.v2.support import live_line, live_scatter
-
-_PREPARATIONS = (0, 1)
 
 
 @dataclass(frozen=True)
@@ -48,10 +41,10 @@ class GELookbackResult(BaseResult):
         NDArray[np.complex128],
         DataMeta("Signal", dims=("Prepared State", "Time"), unit="a.u."),
     ]
-    prepared: Annotated[tuple[int, ...], DataMeta("Prepared State")] = _PREPARATIONS
+    prepared: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (0, 1)
 
     def __post_init__(self) -> None:
-        if self.prepared != _PREPARATIONS:
+        if self.prepared != (0, 1):
             raise ValueError("Prepared State must be [0, 1] (π off, π on).")
 
 
@@ -387,32 +380,19 @@ class GELookbackCfg(ConfigBase):
     ]
 
 
-_TRACES_LABBER = VariableSpec(
-    variable="data",
-    axes=(
-        VariableAxisSpec(field_name="times", label="Time", unit="s", scale=1e-6),
-        VariableAxisSpec(
-            values=_PREPARATIONS,
-            label="Prepared State",
-            unit="",
-            dtype=np.int64,
-        ),
-    ),
-    z=VariableZSpec("signals", label="Signal", unit="a.u.", dtype=np.complex128),
-)
-
-
 def _labber_traces(result: GELookbackResult) -> dict[str, Variable]:
-    return {"data": _TRACES_LABBER.variable_from_result(result, context="GE Lookback")}
-
-
-def _restore_traces(data: GroupedLoadData[GELookbackCfg]) -> GELookbackResult:
-    """Reject reordered or mislabeled rows before discarding the fixed axis."""
-    traces = data.variable("data")
-    times, prepared = traces.axes
-    if not np.array_equal(prepared, _PREPARATIONS):
-        raise ValueError("Prepared State must be [0, 1] (π off, π on).")
-    return GELookbackResult(times=times, signals=traces.z)
+    return {
+        "data": Variable(
+            result.signals,
+            (
+                Axis(
+                    "Prepared State", "", np.asarray(result.prepared, dtype=np.float64)
+                ),
+                Axis("Time", "s", result.times * 1e-6),
+            ),
+            "a.u.",
+        )
+    }
 
 
 class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
@@ -425,14 +405,6 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
         cfg_type=GELookbackCfg,
         cfg_schema_version="3.0",
         labber_builder=_labber_traces,
-        native_v3=GroupedAxesSpec(
-            variables=(_TRACES_LABBER,),
-            result_builder=_restore_traces,
-            result_type=GELookbackResult,
-            cfg_type=GELookbackCfg,
-            cfg_schema_version="3.0",
-            tag="twotone/ge/ro_optimize/weights",
-        ),
     )
 
     def run(self, cfg: GELookbackCfg, *, context: RunContext) -> GELookbackResult:

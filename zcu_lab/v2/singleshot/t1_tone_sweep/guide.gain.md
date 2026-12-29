@@ -33,6 +33,6 @@ If two complete rows in an older run map to the same photon count, Analyze repor
 
 If the populations have not approached a plateau, extend **Probe length** and keep enough early points to resolve the slope. Compare rates only where both preparations constrain the fit. No calibration is written. Older files without class counts cannot be converted on Load.
 
-Save writes Native major 4 with tag `singleshot/t1_tone_sweep/gain`. Files with this tag and the supported major 3 count layout can still load. Load does not accept the old shared tag.
+Save writes Native major 4 with tag `singleshot/t1_tone_sweep/gain`. Load requires Native major 4. Load does not accept the old shared tag.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
