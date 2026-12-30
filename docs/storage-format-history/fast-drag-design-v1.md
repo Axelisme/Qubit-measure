@@ -4,7 +4,7 @@
 
 ## 位置與用途
 
-設計檔是 `result/<entry>/fast_drag_designs/<名稱>.json` 下的 UTF-8 JSON。它保存設計用的輸入與最後採用的係數，供 GUI 與 notebook 重新載入。設計檔不是可播放的 arb 波形資產，也不登錄或修改 pulse。
+設計檔是 `result/<entry>/analysis/fast_drag_designs/<名稱>.json` 下的 UTF-8 JSON。它保存設計用的輸入與最後採用的係數，供 GUI 與 notebook 重新載入。設計檔不是可播放的 arb 波形資產，也不登錄或修改 pulse。
 
 `ResultEntry.fast_drag_designs_path` 只回傳目錄路徑，不建立目錄。明確儲存時，writer 建立缺少的父目錄，並拒絕覆寫現有檔案。預設名稱是 `fast_drag_<時長 2 位小數>ns_<載頻 3 位小數>MHz`。小數點寫成 `p`，例如 `fast_drag_80p13ns_4772p093MHz`。檔名或資產名稱重複時，從 `_2`、`_3` 起選第一個未使用的名稱。
 

@@ -2,7 +2,7 @@
 
 # 分析步驟改用各自的結果檔
 
-以前 Fluxdep、Dispersive 和 T1 的擬合值共用一份 `params.json`。現在每一步存自己的檔，下一步直接讀：
+以前 Fluxdep、Dispersive 和 T1 的擬合值共用一份 `params.json`。現在每一步存自己的檔，下一步直接讀。以下是當時的位置，[隔天改了資料夾](2026-12-31-entry-layout.md)：
 
 ```text
 result/<entry>/predictors/<Q>.json        Fluxdep GUI 匯出，zcu.predictor v2，格式沒變

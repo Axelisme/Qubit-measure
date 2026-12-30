@@ -35,8 +35,8 @@ entry = ResultEntry.open(
 Both fits are required. No guessed coupling or resonator frequency replaces a missing file. Energies, resonator frequency, and coupling are GHz.
 
 ```python
-fluxdep = json.loads((entry.result_path / "predictors/Q1.json").read_text())
-dispersive = json.loads((entry.result_path / "dispersive/Q1.json").read_text())
+fluxdep = json.loads((entry.result_path / "analysis/predictors/Q1.json").read_text())
+dispersive = json.loads((entry.result_path / "analysis/dispersive/Q1.json").read_text())
 assert (fluxdep["version"], dispersive["version"]) == (2, 1), "unexpected file version; see migrations/README.md"
 params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))
 
@@ -72,7 +72,7 @@ figure.show()
 ```
 
 ```python
-output_dir = entry.result_path / "points" / point_label / "analysis_exports"
+output_dir = entry.result_path / "analysis/mist/Q1" / point_label
 output_dir.mkdir(parents=True, exist_ok=True)
 figure.write_html(output_dir / "branch_populations.html")
 np.savez_compressed(

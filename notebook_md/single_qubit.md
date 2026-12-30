@@ -1057,7 +1057,7 @@ sample_table = entry.records(qub_name)
 
 ```python .noeval
 # The Fluxdep GUI exports this file.
-predictor_file = load_predictor_file(entry.result_path / "predictors" / f"{qub_name}.json")
+predictor_file = load_predictor_file(entry.result_path / "analysis/predictors" / f"{qub_name}.json")
 predictor = predictor_file.params.build_predictor()
 flux_frame = predictor_file.flux.to_frame()
 

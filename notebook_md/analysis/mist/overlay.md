@@ -22,13 +22,13 @@ nb_adapter = NotebookAdapter()
 entry = Path("../../../result/Q12_2D5")
 qubit = "Q1"
 device = "bias_device"  # The instrument swept in the MIST runs.
-output_dir = entry / "image" / "mist" / qubit
+output_dir = entry / "analysis" / "mist" / qubit
 output_dir.mkdir(parents=True, exist_ok=True)
 ```
 
 ```python
-fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
-dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+fluxdep = json.loads((entry / "analysis/predictors" / f"{qubit}.json").read_text())
+dispersive_file = json.loads((entry / "analysis/dispersive" / f"{qubit}.json").read_text())
 versions = (fluxdep["version"], dispersive_file["version"])
 assert versions == (2, 1), "unexpected file version; see migrations/README.md"
 dispersive = dispersive_file["params"]

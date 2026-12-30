@@ -256,7 +256,7 @@ class PredictorParameterEditor(QGroupBox):
             self._file_hint.setText(
                 ""
                 if names
-                else "Open an entry with predictors/*.json, or add predictor files."
+                else "Open an entry with analysis/predictors/*.json, or add predictor files."
             )
         except (ExpectedError, OSError) as exc:
             self._file_hint.setText(str(exc))

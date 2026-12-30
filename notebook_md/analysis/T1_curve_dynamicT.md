@@ -61,11 +61,11 @@ import zcu_tools.notebook.analysis.t1_curve as zt1
 ```python
 entry = Path("../../result/Q12_2D7")
 qubit = "Q4"
-image_dir = entry / "image" / "t1_curve_dynamicT" / qubit
+image_dir = entry / "analysis" / "t1_curve_dynamicT" / qubit
 image_dir.mkdir(parents=True, exist_ok=True)
 
-fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
-dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+fluxdep = json.loads((entry / "analysis/predictors" / f"{qubit}.json").read_text())
+dispersive_file = json.loads((entry / "analysis/dispersive" / f"{qubit}.json").read_text())
 versions = (fluxdep["version"], dispersive_file["version"])
 assert versions == (2, 1), "unexpected file version; see migrations/README.md"
 dispersive = dispersive_file["params"]
@@ -85,7 +85,7 @@ Rows recorded before the flux calibration have no flux and drop out of the windo
 To supply another flux source, assign your own `samples["flux"]`.
 
 ```python
-samples = pd.read_json(entry / "records/components" / f"{qubit}.jsonl", lines=True)
+samples = pd.read_json(entry / "samples" / f"{qubit}.jsonl", lines=True)
 samples = samples.drop_duplicates("run_id", keep="last")
 
 fallback_frame = None

@@ -29,8 +29,8 @@ def entry(tmp_path: Path) -> Path:
     root = tmp_path / "project" / "result" / "entry with spaces"
     root.mkdir(parents=True)
     (root / "parameters.yaml").write_text("schema_version: 1\n", encoding="utf-8")
-    predictors = root / "predictors"
-    predictors.mkdir()
+    predictors = root / "analysis" / "predictors"
+    predictors.mkdir(parents=True)
     (predictors / "qubit.json").write_text(
         json.dumps(
             {
@@ -57,7 +57,7 @@ def entry(tmp_path: Path) -> Path:
 def test_entry_preview_reports_predictor_without_writing(
     entry: Path, plan: UpgradePlan, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = entry / "predictors" / "qubit.json"
+    path = entry / "analysis" / "predictors" / "qubit.json"
     original = path.read_bytes()
     assert main([str(entry)], plan=plan) == 0
     report = capsys.readouterr().out
@@ -72,7 +72,7 @@ def test_entry_preview_reports_predictor_without_writing(
 def test_rejected_predictor_does_not_stop_valid_sibling(
     entry: Path, plan: UpgradePlan, capsys: pytest.CaptureFixture[str], apply: bool
 ) -> None:
-    invalid = entry / "predictors" / "bad.json"
+    invalid = entry / "analysis" / "predictors" / "bad.json"
     original = b'{"format":"zcu.predictor","version":99}'
     invalid.write_bytes(original)
     args = [str(entry), "--apply"] if apply else [str(entry)]
@@ -80,7 +80,7 @@ def test_rejected_predictor_does_not_stop_valid_sibling(
     report = capsys.readouterr().out
     assert f"{invalid}: rejected" in report
     assert (
-        f"{entry / 'predictors' / 'qubit.json'}: {'applied' if apply else 'dry-run'}"
+        f"{entry / 'analysis' / 'predictors' / 'qubit.json'}: {'applied' if apply else 'dry-run'}"
         in report
     )
     assert invalid.read_bytes() == original
@@ -90,7 +90,7 @@ def test_rejected_predictor_does_not_stop_valid_sibling(
 def test_entry_apply_backs_up_original_and_skips_current_predictor(
     entry: Path, plan: UpgradePlan, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = entry / "predictors" / "qubit.json"
+    path = entry / "analysis" / "predictors" / "qubit.json"
     original = path.read_bytes()
     backup_root = entry.parents[1] / "archive"
     assert (
@@ -98,7 +98,7 @@ def test_entry_apply_backs_up_original_and_skips_current_predictor(
     )
     assert f"{path}: applied" in capsys.readouterr().out
     assert load_predictor_file(path).flux.offset == pytest.approx(1.0)
-    backup_dir = backup_root / "result" / entry.name / "predictors"
+    backup_dir = backup_root / "result" / entry.name / "analysis" / "predictors"
     backups = list(backup_dir.glob("*.bak"))
     assert len(backups) == 1
     assert backups[0].read_bytes() == original

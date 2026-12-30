@@ -9,8 +9,9 @@ from zcu_tools.resources.entry import ResultEntry
 @pytest.mark.parametrize(
     ("property_name", "directory_name"),
     [
-        ("predictors_path", "predictors"),
-        ("fast_drag_designs_path", "fast_drag_designs"),
+        ("predictors_path", "analysis/predictors"),
+        ("dispersive_path", "analysis/dispersive"),
+        ("fast_drag_designs_path", "analysis/fast_drag_designs"),
     ],
 )
 def test_entry_analysis_path_is_read_only_and_does_not_create_directory(
@@ -24,7 +25,7 @@ def test_entry_analysis_path_is_read_only_and_does_not_create_directory(
         setattr(entry, property_name, Path("other"))
     assert getattr(entry, property_name) == expected
 
-    expected.mkdir()
+    expected.mkdir(parents=True)
     saved = expected / "existing.json"
     saved.write_text("retained", encoding="utf-8")
     assert getattr(entry, property_name) == expected

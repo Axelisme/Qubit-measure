@@ -25,7 +25,7 @@
 直接讀整份紀錄：
 
 ```python
-samples = pd.read_json("records/components/Q4.jsonl", lines=True)
+samples = pd.read_json("samples/Q4.jsonl", lines=True)
 samples = samples.drop_duplicates("run_id", keep="last")  # 重存過的 Run 取最後一列
 samples["flux"] = flux_from_frame(samples)
 ```

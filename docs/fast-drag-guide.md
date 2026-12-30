@@ -19,6 +19,6 @@
 
 ## Save and load designs
 
-**存設計檔…** saves the current fields to a JSON file in `result/<entry>/fast_drag_designs/`. The default filename follows the same rule as the default waveform name. The designer adds a numeric suffix for duplicate names instead of overwriting them. The design file also keeps the carrier frequency, avoidance windows, I weights, and β so the designer can restore them.
+**存設計檔…** saves the current fields to a JSON file in `result/<entry>/analysis/fast_drag_designs/`. The default filename follows the same rule as the default waveform name. The designer adds a numeric suffix for duplicate names instead of overwriting them. The design file also keeps the carrier frequency, avoidance windows, I weights, and β so the designer can restore them.
 
 **載入設計檔…** lets you choose a file from the current entry and restores the duration, carrier at the time of design, N, avoidance table, weights, and β. Loading only changes the form. It does not write a design file or register a waveform. You can still load, design, and plot in read-only mode. Without an open entry, you can design and plot, but you cannot register waveforms or read or write design files.

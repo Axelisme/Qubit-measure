@@ -17,7 +17,7 @@ def test_component_record_binding_cannot_alias_the_event_ledger(
     entry: ResultEntry,
 ) -> None:
     symlink_or_skip(
-        entry.result_path / "records" / "components",
+        entry.result_path / "samples",
         entry.result_path / "records",
         target_is_directory=True,
     )
@@ -30,7 +30,7 @@ def test_records_append_preserves_history_and_reads_last_complete_row(
 ) -> None:
     records = entry.records("Q1")
     assert records.read().empty
-    path = entry.result_path / "records" / "components" / "Q1.jsonl"
+    path = entry.result_path / "samples" / "Q1.jsonl"
     assert not path.exists()
 
     records.append(
@@ -161,7 +161,7 @@ def test_records_reject_missing_run_id_without_writing(entry: ResultEntry) -> No
     append: Callable[..., dict[str, JsonValue]] = records.append
     with pytest.raises(TypeError, match="run_id"):
         append(dev_value=1.0, dev_unit="A")
-    assert not (entry.result_path / "records" / "components" / "Q1.jsonl").exists()
+    assert not (entry.result_path / "samples" / "Q1.jsonl").exists()
 
 
 def test_records_reject_empty_run_id_without_writing(entry: ResultEntry) -> None:

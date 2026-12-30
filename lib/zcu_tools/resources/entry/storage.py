@@ -39,14 +39,14 @@ def bind_record_table(result_path: Path, component: str) -> JsonlRecordTable:
     result_path is the exact entry Result directory, not its parent root.
     component is a safe single path segment, never a role alias, and is bound
     into every appended row's component envelope field. Rows live at
-    records/components/<component>.jsonl. Unsafe names or symlinks escaping the entry raise
+    samples/<component>.jsonl. Unsafe names or symlinks escaping that folder raise
     ValueError. The returned owner handles append and latest-row read.
     """
     validate_path_segment(component, field="component")
-    path = result_path / "records" / "components" / f"{component}.jsonl"
-    record_root = result_path.resolve() / "records" / "components"
+    path = result_path / "samples" / f"{component}.jsonl"
+    record_root = result_path.resolve() / "samples"
     if not path.resolve().is_relative_to(record_root):
-        raise ValueError(f"{path}: records escape their component namespace")
+        raise ValueError(f"{path}: records escape the samples folder")
     return JsonlRecordTable(path, component=component)
 
 

@@ -180,7 +180,7 @@ Run 不自動存資料。`tab.save_artifacts` 同步將保存報告投影成 [`S
 
 ## Predictor sources
 
-先用 `predictor.list_files` 讀目前 entry 下 `predictors/` 的排序 `.json` 檔名。不必選 point，沒開 entry 或目錄不存在回 `{files: []}`。`predictor.info`、`predictor.predict`、`predictor.calibrate` 的 entry 檔與 inline params 二擇一，見 [Predictor handlers](handlers/predictor.py) 的輸入與各 reply。三者都不寫來源，但 `predictor.calibrate` 仍須 holder；`predictor.info`、`predictor.predict` 和 `predictor.list_files` 標為 readonly。Frequency 用 MHz，offset correction 用 Φ0。用檔名查詢時，無效檔名／內容回 `invalid_params/invalid_predictor_file`，讀取失敗回 `precondition_failed/predictor_file_unavailable`，缺 entry 回 `precondition_failed/no_entry`。數值參數與衝突的原因查 [method entries](method_entries/predictor.py)。
+先用 `predictor.list_files` 讀目前 entry 下 `analysis/predictors/` 的排序 `.json` 檔名。不必選 point，沒開 entry 或目錄不存在回 `{files: []}`。`predictor.info`、`predictor.predict`、`predictor.calibrate` 的 entry 檔與 inline params 二擇一，見 [Predictor handlers](handlers/predictor.py) 的輸入與各 reply。三者都不寫來源，但 `predictor.calibrate` 仍須 holder；`predictor.info`、`predictor.predict` 和 `predictor.list_files` 標為 readonly。Frequency 用 MHz，offset correction 用 Φ0。用檔名查詢時，無效檔名／內容回 `invalid_params/invalid_predictor_file`，讀取失敗回 `precondition_failed/predictor_file_unavailable`，缺 entry 回 `precondition_failed/no_entry`。數值參數與衝突的原因查 [method entries](method_entries/predictor.py)。
 
 ## Named dialogs
 

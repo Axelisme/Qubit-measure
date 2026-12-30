@@ -32,6 +32,16 @@ Device snapshot 記 Run 開始前已連線裝置的觀察，不是 Run 後的即
 
 **依據。** 使用者 2026-11-24 裁定 major 3 [另設文件](../discussions/2026-11-24-run-values-native-document.md)及缺值與離線匯入規則。使用者 2026-12-27 裁定類別以文字清單跟著資料存檔，不用數字代碼。使用者 2026-12-29 核准 major 4 統一用具名陣列保存固定值，避免再宣告一次。
 
+## Entry 的目錄
+
+**規則。** Entry 目錄按用途分：設定、工作點、樣本、分析結果、workflow 和查閱用的紀錄。最上層的項目是固定名單，新增前先問使用者。名單和各位置的內容見 [entry〈目錄結構〉](../../lib/zcu_tools/resources/entry/README.md#目錄結構)。
+
+樣本是分析的輸入，流水帳只供查閱，所以分放 `samples/` 和 `records/`。程式中的名稱仍是 record，因為框架不解讀樣本的內容。分析結果和圖收在 `analysis/<種類>/`，新增一種分析不會多出最上層資料夾。以前樣本、流水帳附件和匯入報告都在 `records/`，每種分析各占一個最上層資料夾，看目錄分不出哪些檔要拿來分析。
+
+程式不讀舊位置，由[離線工具](../../migrations/README.md#move-old-entries-to-the-current-layout)搬移。
+
+**依據。** 使用者 2026-12-31 裁定。
+
 ## Run 輸出位置與 writer 權責
 
 **規則。** Entry 依 `result/<name>/` 定位，不用 UUID。Database 是同名的輸出位置，不決定 entry 存在，也不隨 entry 改名。同名 Database 已有資料就照用，不加另一套綁定或復原規則。Point 表示該實驗語意下環境參數一致的單位；不要求被掃參數固定，例如 flux sweep 的 flux 不決定 point 身分。

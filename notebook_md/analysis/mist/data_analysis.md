@@ -47,12 +47,12 @@ nb_adapter = NotebookAdapter()
 entry = Path("../../../result/Q12_2D6")
 qubit = "Q1"
 device = "bias_device"  # The instrument swept in the MIST runs.
-image_dir = entry / "image" / "mist_data_analysis" / qubit / "-4.000mA"
+image_dir = entry / "analysis" / "mist_data_analysis" / qubit / "-4.000mA"
 image_dir.mkdir(parents=True, exist_ok=True)
 ```
 
 ```python
-fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+fluxdep = json.loads((entry / "analysis/predictors" / f"{qubit}.json").read_text())
 assert fluxdep["version"] == 2, "unexpected file version; see migrations/README.md"
 flux_offset = fluxdep["flux"]["offset"]
 flux_period = fluxdep["flux"]["period"][device]

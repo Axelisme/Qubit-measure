@@ -401,8 +401,7 @@ Metadata 缺 device_snapshot key 或該值為 null 時，adapter 記 `logging.wa
 其他 parameter/module proposals 保留。空 snapshot dict 表示已知沒有連線裝置。
 Frame 有 period 但 snapshot 缺值的儀器不貢獻，period 保留。明寫無效或 bool 值時，writer 以 `ValueError` 指名 device。
 此檢查不查目前參數文件、不讀 live 值，也不限制原始量測 Save。未校準 frame 合法。
-記錄 append 到 `entry.records(target)` 的 `records/components/<target>.jsonl`。
-這個目錄與 `records/ledger.jsonl` 的事件信封分開，不讀舊 samples 路徑。
+記錄 append 到 `entry.records(target)` 的 `samples/<target>.jsonl`，與 `records/ledger.jsonl` 的事件信封分開。
 
 Coherence、overnight 與 overnight_mux 在 Start 的固定 `env.parameters` 捕捉 frame，與該次使用的 pulses 一起存入 Plan。
 逐點 append 與離線重匯出只讀 Plan。Mux 的 Plan 按固定 qubit 名稱存 frame，不按 participant 的排列位置配對。

@@ -4,11 +4,48 @@
 
 | 工作 | 從哪裡開始 |
 | --- | --- |
+| 查一個檔該放哪裡，或要新增資料夾 | [目錄結構](#目錄結構) |
 | 開啟條目或建立 point | [條目身分](#result-entry-的身分)、[文件與 seed](#文件與-seed) |
 | 修改工作文件 | [Notebook 文件組](#notebook-文件組)、[單一 scope 的 library](#resultentrylibrary)、[alias 表](#global-與-point-alias-表) |
 | 查參數為何不能保存 | [視圖與 metadata](#視圖與-metadata)、[保存與版本](#保存與版本)。需要離線轉換時，先[按資料狀態選工具](../../../../migrations/README.md#choose-a-migration)。 |
 | 追查一次寫回 | 看[寫回流程](#apply_writeback)與[事件紀錄](#records-ledger)。要查元件的歷次數值，改看[樣本歷史](#樣本歷史)。 |
 | 定位 Run 產物 | [輸出位置](#輸出位置) |
+
+## 目錄結構
+
+**規則。** 每個 entry 在兩側的目錄只有下表的內容。一個資料夾只有一種用途。要在最上層新增項目，先問使用者，再改本表。
+
+```text
+result/<entry>/
+├── parameters.yaml  library.yaml  aliases.yaml
+├── points/<工作點>/
+├── samples/<元件>.jsonl
+├── analysis/<種類>/
+├── workflows/<名稱>_<run id>/
+└── records/
+
+Database/<entry>/
+├── runs/<檔名前段>_<run id>/
+├── Labber/<年>/<月>/Data_<月日>/
+├── workflows/<名稱>_<run id>/
+└── arb_waveforms/
+```
+
+| 位置 | 內容 |
+| --- | --- |
+| 最上層的三個 YAML | 目前的參數、module library 和 alias 表，見[文件與 seed](#文件與-seed) |
+| `points/<工作點>/` | 該工作點的同樣三個檔 |
+| `samples/<元件>.jsonl` | 樣本表：每接受一次結果追加一列，見[樣本歷史](#樣本歷史) |
+| `analysis/<種類>/<元件>.json` | 分析結果。種類有 `predictors`、`dispersive`、`t1_curve`；`fast_drag_designs/` 的檔名是設計名稱。 |
+| `analysis/<種類>/<元件>/` | 這種分析的圖和匯出檔。沒有結果檔的 Notebook 也用自己的種類名，例如 `reset`、`plot`。 |
+| `records/` | 只供查閱：`ledger.jsonl`、它的附件 `<事件 id>.json`，以及 `import/` 裡的舊資料匯入報告，見 [Records ledger](#records-ledger) |
+| `workflows/` | Result 側放執行紀錄，Database 側放原始檔，見[輸出位置](#輸出位置) |
+| `runs/`、`Labber/` | 單次 Run 的數據、圖和 Labber 副本，見 [SaveLayout](#savelayout) |
+| `arb_waveforms/` | [Arb waveform 資產](../waveform_assets.md) |
+
+資料夾在第一次寫入時才建立，`points/` 和 `records/` 例外，建立 entry 時就有。舊 entry 的 `figures/` 是以前的圖副本，留在原地，程式不再寫入。程式不讀舊位置，用[搬移工具](../../../../migrations/README.md#move-old-entries-to-the-current-layout)整理。
+
+**依據。** 使用者 2026-12-31 裁定。[ADR-0063〈Entry 的目錄〉](../../../../docs/adr/0063-persistence-ownership.md#entry-的目錄)說明為什麼這樣分。
 
 ## Result entry 的身分
 
@@ -119,7 +156,7 @@ Global、point 與 template 另須使用 caller 提供的目前 `schema_version`
 
 ## 樣本歷史
 
-[`entry.records(component)`](result_entry.py) 綁 Result 的 `records/components/<component>.jsonl`。元件名是安全單段，不是角色；不讀 schema、不建檔。Append 用綁定元件蓋過 producer 的 `component`，另帶 `run_id`、`point`、`at`、`source` 和 producer 欄位。寫回使用 accepted 的時間與事件 ID；global 可為 null point。最新整列的讀取和信封細節見 [Record table 的條目樣本](../record_table/README.md#條目樣本)及 [`JsonlRecordTable.append`](../record_table/jsonl.py)。這不是 ledger。
+[`entry.records(component)`](result_entry.py) 綁 Result 的 `samples/<component>.jsonl`。元件名是安全單段，不是角色；不讀 schema、不建檔。Append 用綁定元件蓋過 producer 的 `component`，另帶 `run_id`、`point`、`at`、`source` 和 producer 欄位。寫回使用 accepted 的時間與事件 ID；global 可為 null point。最新整列的讀取和信封細節見 [Record table 的條目樣本](../record_table/README.md#條目樣本)及 [`JsonlRecordTable.append`](../record_table/jsonl.py)。這不是 ledger。
 
 ## Records ledger
 
@@ -141,7 +178,7 @@ Global、point 與 template 另須使用 caller 提供的目前 `schema_version`
 
 ## 輸出位置
 
-`ResultEntry` 提供唯讀的 `predictors_path`、`fast_drag_designs_path`、`dispersive_path`，不建輸出。Caller 選檔名，格式由 [resources〈Entry 分析格式檔〉](../README.md#entry-分析格式檔) 擁有。離線升級以 [`entry_component_paths` 或 `entry_predictor_paths`](result_entry.py) 列明確來源，不解碼內容。
+`ResultEntry` 提供唯讀的 `predictors_path`、`fast_drag_designs_path`、`dispersive_path`，都在 `analysis/` 下，不建輸出。Caller 選檔名，格式由 [resources〈Entry 分析格式檔〉](../README.md#entry-分析格式檔) 擁有。離線升級以 [`entry_component_paths` 或 `entry_predictor_paths`](result_entry.py) 列明確來源，不解碼內容。
 
 [`capture_storage(view)`](storage.py) 只用 view 的已綁來源及快照建 `StorageBinding`，不重開、不重讀、不建產物。Workflow 用 [`workflow_roots`](save_layout.py) 算 Result／Database 的 `workflows/<name>_<完整 run_id>/`。它把 workflow 名的 `/` 換成 `_`。兩側目錄用途和 iteration 版面見 [Workflow〈Record 與目錄〉](../../experiment/workflows/README.md#record-與目錄)。
 
