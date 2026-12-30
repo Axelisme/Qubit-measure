@@ -60,8 +60,8 @@ def _writeback(
             )
             return []
 
-    try:
-        proposal = calibrated_module_writeback(
+    return [
+        calibrated_module_writeback(
             parameters,
             tested_pulse,
             target=slot,
@@ -74,10 +74,7 @@ def _writeback(
                 ],
             },
         )
-    except ValueError as exc:
-        logger.info("RB fidelity writeback skipped for %s: %s", slot, exc)
-        return []
-    return [proposal]
+    ]
 
 
 def _RB_make_form(ctx: FormContext) -> Form[RBCfg]:

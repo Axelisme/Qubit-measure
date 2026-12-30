@@ -121,38 +121,16 @@ def test_calibration_proposal_rejects_non_json_metadata_at_the_updated_key(
 
 
 @pytest.mark.parametrize(
-    ("target", "reason"),
+    ("has_cfg", "has_parameters", "target", "reason"),
     [
-        pytest.param("Q1.module.readout", "Unset module slot", id="unset-slot"),
-        pytest.param("$unknown.module.readout", r"\$unknown", id="unknown-alias"),
-    ],
-)
-def test_calibration_proposal_names_a_target_the_run_did_not_bind(
-    readout_source, target, reason
-):
-    captured, tested = readout_source
-    with pytest.raises(writeback.WritebackUnavailableError, match=reason):
-        writeback.calibrated_module_writeback(
-            captured,
-            tested,
-            target=target,
-            description="Centers",
-            field_updates={
-                "classifier": CircleClassifier(g_center=0j, e_center=1 + 0j)
-            },
-        )
-
-
-@pytest.mark.parametrize(
-    ("has_cfg", "has_parameters", "reason"),
-    [
-        pytest.param(False, True, "settings", id="unreadable-cfg"),
-        pytest.param(True, False, "parameters", id="no-capture"),
-        pytest.param(True, True, "Q1.module.readout", id="unset-slot"),
+        pytest.param(False, True, "Q1.main", "settings", id="unreadable-cfg"),
+        pytest.param(True, False, "Q1.main", "parameters", id="no-capture"),
+        pytest.param(True, True, "Q1.module.readout", "Unset", id="unset-slot"),
+        pytest.param(True, True, "$gone.module.readout", r"$gone", id="unbound-alias"),
     ],
 )
 def test_draft_explains_what_a_calibration_is_missing_instead_of_failing(
-    session, readout_source, has_cfg, has_parameters, reason
+    session, readout_source, has_cfg, has_parameters, target, reason
 ):
     _entry, _control, service = session
     captured, tested = readout_source
@@ -165,7 +143,7 @@ def test_draft_explains_what_a_calibration_is_missing_instead_of_failing(
         yield writeback.calibrated_module_writeback(
             parameters,
             module,
-            target="Q1.module.readout",
+            target=target,
             description="Centers",
             field_updates={
                 "classifier": CircleClassifier(g_center=0j, e_center=1 + 0j)
@@ -178,6 +156,22 @@ def test_draft_explains_what_a_calibration_is_missing_instead_of_failing(
     assert draft.preview_values() == {}
     (message,) = draft.unavailable_reasons
     assert reason in message
+
+
+def test_draft_drops_every_proposal_when_preparing_one_fails(session, readout_source):
+    _entry, _control, service = session
+    captured, _tested = readout_source
+
+    def proposals():
+        yield writeback.ParameterWriteback("Q1.freq", "Fit", proposed_value=4000.0)
+        raise TypeError("second proposal is broken")
+
+    draft = service.create_draft(
+        proposals(), parameters=captured, experiment_name="synthetic"
+    )
+    assert draft.preview() == []
+    (message,) = draft.unavailable_reasons
+    assert "second proposal is broken" in message
 
 
 @pytest.mark.parametrize("mode", ["batch", "primary-post", "post-primary"])

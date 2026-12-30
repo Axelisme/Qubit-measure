@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from zcu_tools.core.element import ElementIdentity
-from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+from zcu_tools.gui.expected_error import InvalidInputError
 
 if TYPE_CHECKING:
     from zcu_tools.cfg_model import ModuleSpec
@@ -15,14 +15,6 @@ if TYPE_CHECKING:
     from zcu_tools.resources.entry.ledger_models import JsonObject
 
     from .contracts import WritebackKind
-
-
-class WritebackUnavailableError(FailedPreconditionError):
-    """The Run's captured parameters cannot back a proposal; the message says why.
-
-    Raise it while producing proposals to keep the analysis. create_draft then
-    returns a draft without items and shows the message in unavailable_reasons.
-    """
 
 
 @dataclass

@@ -18,7 +18,6 @@ from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.library_entry import ModuleEntryForm
 from zcu_tools.gui.session.parameters import ModuleSlotError
 from zcu_tools.gui.session.types import DocumentSetCapture
-from zcu_tools.resources.context.library import LibraryFormatError
 from zcu_tools.resources.entry import document_unit
 from zcu_tools.resources.entry import writeback as concrete
 from zcu_tools.resources.entry.ledger_models import AcceptedWrite, JsonObject
@@ -48,7 +47,6 @@ from .items import (
     ParameterWriteback,
     RecordWriteback,
     WritebackItem,
-    WritebackUnavailableError,
     writeback_kind,
 )
 from .values import destination_path, read_destination_value
@@ -657,11 +655,9 @@ class WritebackService:
     ) -> WritebackDraft:
         """Create a draft with one Form per module item at the creation capture.
 
-        items is consumed once, here. If producing a proposal raises
-        WritebackUnavailableError, or reading one needs a captured library of
-        another format major, return a draft without items whose
-        unavailable_reasons says so: the Run keeps its analysis. Other failures
-        propagate and create no draft.
+        items is consumed once, here. If producing or preparing any proposal
+        raises, log it and return a draft without items whose
+        unavailable_reasons holds the message: the Run keeps its analysis.
 
         The input is a proposal collection, not an adapter or stage. Items are
         deep-copied so draft-local ``session_id``, selection, target and value
@@ -672,8 +668,8 @@ class WritebackService:
         Each module proposal
         is projected into a library entry Form (ModuleEntryForm): child library
         keys stay keys, and the optional hardware fields the shared Form
-        generator leaves out return to Spec defaults. A proposal that is not a
-        concrete persistent ModuleSpec raises TypeError and no draft is returned.
+        generator leaves out return to Spec defaults. A proposal must be a concrete
+        persistent ModuleSpec.
 
         parameters fixes expression/library resolution and baseline display,
         not the write destination. Preview and Apply use the active document set
@@ -698,8 +694,10 @@ class WritebackService:
         run_source = _RunSource(experiment_name, run_id, device_snapshot)
         try:
             return self._create_draft(list(items), parameters, run_source)
-        except (LibraryFormatError, WritebackUnavailableError) as exc:
-            reasons = (f"Writeback unavailable: {exc}",)
+        except Exception as exc:
+            # A broken proposal must not cost the operator the finished analysis.
+            logger.exception("Writeback proposals failed; keeping the analysis")
+            reasons = (f"Writeback unavailable: {str(exc) or repr(exc)}",)
             return self._create_draft(
                 [], parameters, replace(run_source, unavailable_reasons=reasons)
             )

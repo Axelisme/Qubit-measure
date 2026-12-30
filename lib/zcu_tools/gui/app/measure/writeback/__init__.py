@@ -13,7 +13,6 @@ from .items import (
     ParameterWriteback,
     RecordWriteback,
     WritebackItem,
-    WritebackUnavailableError,
     writeback_kind,
 )
 
@@ -39,7 +38,6 @@ __all__ = [
     "ParameterWriteback",
     "RecordWriteback",
     "WritebackItem",
-    "WritebackUnavailableError",
     "WritebackControlFacet",
     "WritebackControlPort",
     "WritebackPane",

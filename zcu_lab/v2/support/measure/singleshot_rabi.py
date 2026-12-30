@@ -24,8 +24,7 @@ def rabi_calibration_writeback(
     The target is the resonator readout slot bound in parameters. Fit
     centers/radius are raw ADC divided by readout length, without offset.
     Invalid/nonfinite fits yield no items. With a valid fit, a missing readout
-    or capture, or an unbound slot, raises WritebackUnavailableError; more than
-    one Mux tone raises ValueError.
+    or capture, or more than one Mux tone, raises ValueError.
     """
     calibration_is_finite = (
         fit.backend.valid

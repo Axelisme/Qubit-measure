@@ -6,7 +6,9 @@ Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資�
 
 查目的地與分組順序，讀 [Apply](#apply)。核對預檢與已確認的寫入，讀 [Captured acceptance](#captured-acceptance)。
 
-Run 留下的資料不足以提案時，draft 不含任何提案，`unavailable_reasons` 寫明原因，分析結果照常發布。例如存檔的 cfg 讀不回來、沒有擷取參數、slot 或 alias 沒有綁定、擷取的文件讀不到，或 library 是別的主版本。Adapter 拋 [`WritebackUnavailableError`](items.py) 表示這種情況。[`require_run_settings` 和 `calibrated_module_writeback`](proposal.py) 遇到上述情況都會拋出，adapter 不必接住。其他錯誤仍讓分析失敗。
+**規則。** 準備提案時出任何錯，分析結果照常發布。該 draft 不含任何提案，`unavailable_reasons` 寫明原因，traceback 進 log。例如別名或 slot 沒有綁定、舊檔沒有存參數、存檔的 cfg 讀不回來。規則只在 [`WritebackService.create_draft`](service.py)，adapter 直接拋出錯誤，不自己接住。
+
+**依據。** 使用者 2026-12-30 裁定，不能寫回時圖和數值仍要顯示。
 
 ## Complete module proposals
 

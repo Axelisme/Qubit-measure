@@ -171,8 +171,7 @@ class AnalyzeService(StagedAnalyzeService):
             summarize_analysis(analyze_result)
 
         def proposals() -> Iterator[Any]:
-            # Lazy: create_draft keeps the analysis when the captured library
-            # cannot back a proposal.
+            # Lazy: create_draft keeps the analysis when a proposal fails.
             if analyze_result is not None:
                 yield from adapter.get_writeback_items(
                     WritebackRequest(

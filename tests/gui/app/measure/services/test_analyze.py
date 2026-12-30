@@ -69,31 +69,23 @@ def test_oversized_analysis_fails_before_replacing_previous_result(qapp):
     assert handles.live_count() == 0
 
 
-@pytest.mark.parametrize("phase", ["work", "record"])
 @pytest.mark.parametrize("error_type", [AnalysisFailed, ValueError])
-def test_analyze_errors_settle_failed_with_original_message(qapp, phase, error_type):
+def test_analyze_errors_settle_failed_with_original_message(qapp, error_type):
     state = make_state()
     adapter = MagicMock()
-    adapter.analyze.return_value = {}
     state.get_tab("tab1").adapter = adapter
     error = error_type("analysis could not produce a result")
-    if phase == "work":
-        adapter.analyze.side_effect = error
-    else:
-        adapter.get_writeback_items.side_effect = error
+    adapter.analyze.side_effect = error
     handles = OperationHandles()
     svc, bg = make_service(state, EventBus(), handles=handles)
     token = svc.start_analyze(
         "tab1", analyze_params_instance=object(), plots=make_plots()
     )
     assert bg.last_work is not None
-    assert bg.last_on_error is not None and bg.last_on_done is not None
-    if phase == "work":
-        with pytest.raises(type(error)) as failure:
-            bg.last_work()
-        bg.last_on_error(failure.value)
-    else:
-        bg.last_on_done(bg.last_work())
+    assert bg.last_on_error is not None
+    with pytest.raises(type(error)) as failure:
+        bg.last_work()
+    bg.last_on_error(failure.value)
     outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
     assert outcome.error == repr(error)

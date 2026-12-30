@@ -6,14 +6,10 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from zcu_tools.cfg_model import CfgInputValue, module_spec_from_raw
-from zcu_tools.gui.session.context_types import ContextSourceUnavailableError
-from zcu_tools.gui.session.parameters import ModuleSlotError
 from zcu_tools.program.v2.modules import ModuleCfgFactory
-from zcu_tools.resources.context.library import LibraryFormatError
-from zcu_tools.resources.entry import RoleResolutionError
 from zcu_tools.resources.parameter_fields import set_model_value
 
-from .items import ModuleWriteback, WritebackUnavailableError
+from .items import ModuleWriteback
 
 if TYPE_CHECKING:
     from zcu_tools.gui.session.parameters import DocumentSetCapture
@@ -26,15 +22,12 @@ def require_run_settings[C](
     """Return the Run's cfg and captured parameters once both are present.
 
     cfg is RunRecord.cfg or a module taken from it; parameters is ctx.parameters.
-    WritebackUnavailableError names the missing one. Let it propagate, so the
-    analysis stays and the pane shows the reason.
+    ValueError names the missing one; the writeback pane shows it.
     """
     if cfg is None:
-        raise WritebackUnavailableError(
-            "the settings saved with this Run are unreadable"
-        )
+        raise ValueError("the settings saved with this Run are unreadable")
     if parameters is None:
-        raise WritebackUnavailableError("this Run has no captured parameters")
+        raise ValueError("this Run has no captured parameters")
     return cfg, parameters
 
 
@@ -56,22 +49,11 @@ def calibrated_module_writeback(
     beginning with metadata. sets the literal key after that prefix to a finite
     JSON value, keeping the other metadata keys of the Run.
 
-    WritebackUnavailableError means the capture names no module to write: the
-    alias or slot in target is unbound or dangling, or the captured documents
-    are unreadable or of another format major. Let it propagate, so the analysis
-    stays and the pane shows the reason. An invalid update value raises
-    ValueError; an unknown update path raises the field owner's error.
+    An unbound target raises the capture's library_key error. An invalid update
+    value raises ValueError; an unknown update path raises the field owner's error.
     No files, live selection, provenance, draft or apply state are modified.
     """
-    try:
-        key = parameters.library_key(target)
-    except (
-        ContextSourceUnavailableError,
-        LibraryFormatError,
-        ModuleSlotError,
-        RoleResolutionError,
-    ) as exc:
-        raise WritebackUnavailableError(str(exc)) from exc
+    key = parameters.library_key(target)
     candidate = ModuleCfgFactory.to_spec(tested_module)
     metadata_updates: dict[str, CfgInputValue] = {}
     for path, value in field_updates.items():
