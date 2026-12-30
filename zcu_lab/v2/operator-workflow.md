@@ -17,6 +17,8 @@ If no instruments are connected, neither button checks whether hardware is busy.
 
 Follow the experiment's **Guide** to complete the required calibrations and check the fields before clicking **Run**. To fit or inspect results, click **Analyze** on the **Analysis** page if available. If the experiment also has **Post-Analysis**, finish **Analyze** first. Then follow the experiment guide to decide whether to click **Run Post-Analysis**.
 
+**Load** accepts only Native major 4 files. For earlier formats, keep the original and check the [offline tools](../../migrations/README.md#choose-a-migration) for that experiment. A matching experiment tag alone does not make a file readable.
+
 Hover over the top-level experiment tab to see whether the data came from the current Run or was loaded from a file, and from which file. When recorded, the tooltip also shows the original Entry and Point and the full Run ID. This information does not change when you switch entries or points. You do not need to click **Analyze** first.
 
 ## Place flux lines

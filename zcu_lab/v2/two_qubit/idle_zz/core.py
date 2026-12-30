@@ -12,14 +12,13 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -44,11 +43,12 @@ from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
 from .._idle_ramsey import BranchFit, fit_branch, target_contrast, zz_shift_khz
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
-class IdleZZResult:
+class IdleZZResult(BaseResult):
     """Unnormalized float64 counts and their actual quantized delays in µs.
 
     stats axes are spectator (I then Xπ), delay, Qubit1 class, Qubit2 class.
@@ -57,8 +57,20 @@ class IdleZZResult:
     stay NaN. No shots or IQ are retained.
     """
 
-    delays: NDArray[np.float64]
-    stats: PairStats
+    delays: Annotated[NDArray[np.float64], DataMeta("Delay", unit="us")]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                Dim("Spectator preparation", labels=("I", "Xπ")),
+                "Delay",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -230,28 +242,6 @@ class IdleZZCfg(ConfigBase):
         return pi2, spectator
 
 
-def restore_result(data: GroupedLoadData[IdleZZCfg]) -> IdleZZResult:
-    """Restore summed counts and their delay axis from a native file.
-
-    Files without counts or their class labels raise ValueError. No raw IQ
-    is reconstructed.
-    """
-    sums = data.variable("sums")
-    classes = data.run_values.readout_classes("stats.classes")
-    return IdleZZResult(
-        delays=sums.axes[2].astype(np.float64), stats=PairStats(sums.z, classes=classes)
-    )
-
-
-_BRANCH_NAMES = ("I", "Xπ")
-_BRANCH_COLORS = ("#1268b6", "#d64b0b")
-_BRANCH_MARKERS = ("o", "^")
-_BRANCH_FILLS = ("white", "#d64b0b")  # Open circles stay visible under triangles.
-_DIFFERENCE_COLOR = "#037c70"
-_DIFFERENCE_FIT_COLOR = "#064750"
-_CAP_SIZE = 2.2
-
-
 def _draw_title(fig: Figure) -> None:
     # An explicit y would stop the layout from reserving room for the title.
     fig.suptitle("Idle ZZ", x=0.08, ha="left", fontsize=22, fontweight="bold")
@@ -282,37 +272,16 @@ def _label_axes(top: Axes, bottom: Axes, cfg: IdleZZCfg) -> None:
 class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
     """Compare the target's Ramsey fringes with the spectator in I and in Xπ."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[IdleZZResult, IdleZZCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="Delay", unit="s", field_name="delays", scale=1e-6
-                    ),
-                    VariableAxisSpec(
-                        label="Spectator state (0=I, 1=Xπ)",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    RUN_SPEC: ClassVar[RunSpec[IdleZZResult, IdleZZCfg]] = RunSpec(
+        tag="two_qubit/idle_zz",
         result_type=IdleZZResult,
         cfg_type=IdleZZCfg,
         cfg_schema_version="9.1",
-        tag="two_qubit/idle_zz",
-        result_builder=restore_result,
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Spectator state (0=I, 1=Xπ)", "", np.arange(2)),
+            Axis("Delay", "s", result.delays * 1e-6),
+        ),
     )
 
     def run(self, config: IdleZZCfg, *, context: RunContext) -> IdleZZResult:
@@ -367,8 +336,8 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
             gridspec_kw={"height_ratios": (2, 1)},
         )
         top, bottom = fig.axes
-        top.set_prop_cycle(color=_BRANCH_COLORS)
-        bottom.set_prop_cycle(color=[_DIFFERENCE_COLOR])
+        top.set_prop_cycle(color=("#1268b6", "#d64b0b"))
+        bottom.set_prop_cycle(color=["#037c70"])
         _draw_title(fig)
         _label_axes(top, bottom, config)
         top.set_title(_subtitle(config), loc="left")
@@ -376,12 +345,13 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         spectator_name = "Qubit2" if config.target == "qubit1" else "Qubit1"
         fringes = [
             live_errorbar(
-                top, label=f"{spectator_name}: {name}", capsize=_CAP_SIZE, marker=marker
+                top, label=f"{spectator_name}: {name}", capsize=2.2, marker=marker
             )
-            for name, marker in zip(_BRANCH_NAMES, _BRANCH_MARKERS, strict=True)
+            for name, marker in (("I", "o"), ("Xπ", "^"))
         ]
-        top.get_lines()[0].set_markerfacecolor(_BRANCH_FILLS[0])
-        difference = live_errorbar(bottom, capsize=_CAP_SIZE)
+        # Open circles stay visible under triangles.
+        top.get_lines()[0].set_markerfacecolor("white")
+        difference = live_errorbar(bottom, capsize=2.2)
         fig.legend(loc="upper right", ncols=2, fontsize=14, frameon=False)
         fig.show()
 
@@ -400,11 +370,12 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 context.soc,
+                out=buffer,
                 reducer=reducer,
                 rounds=config.rounds,
                 options=RunOptions(),
@@ -464,12 +435,16 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         _draw_zeta(fig, shift)
         table.set_title(_subtitle(cfg), loc="left")
         table.set_title(_data_note(corrected=corrected), loc="right", fontsize=12)
+        styles = (("#1268b6", "o", "white"), ("#d64b0b", "^", "#d64b0b"))
         _draw_fit_table(
-            table, "Qubit2" if cfg.target == "qubit1" else "Qubit1", (idle, flipped)
+            table,
+            "Qubit2" if cfg.target == "qubit1" else "Qubit1",
+            (idle, flipped),
+            styles,
         )
         _label_axes(top, bottom, cfg)
         for branch, fit in enumerate((idle, flipped)):
-            color, marker = _BRANCH_COLORS[branch], _BRANCH_MARKERS[branch]
+            color, marker, fill = styles[branch]
             fitted = isinstance(fit, BranchFit)
             top.errorbar(
                 result.delays,
@@ -478,9 +453,9 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
                 color=color,
                 marker=marker,
                 markersize=5.5,
-                markerfacecolor=_BRANCH_FILLS[branch],
+                markerfacecolor=fill,
                 linestyle="none" if fitted else "-",
-                capsize=_CAP_SIZE,
+                capsize=2.2,
             )
             if fitted:
                 top.plot(fit.curve_delays, fit.curve, color=color, linewidth=2)
@@ -489,18 +464,18 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
             result.delays,
             contrast[1] - contrast[0],
             yerr=np.hypot(*sem),
-            color=_DIFFERENCE_COLOR,
+            color="#037c70",
             marker="o",
             markersize=4.5,
             linestyle="none" if both_fitted else "-",
             label="ΔC data",
-            capsize=_CAP_SIZE,
+            capsize=2.2,
         )
         if isinstance(idle, BranchFit) and isinstance(flipped, BranchFit):
             bottom.plot(
                 idle.curve_delays,
                 flipped.curve - idle.curve,
-                color=_DIFFERENCE_FIT_COLOR,
+                color="#064750",
                 linewidth=2.2,
                 label="Difference of fits",
             )
@@ -529,7 +504,10 @@ def _draw_zeta(fig: Figure, shift: tuple[float, float] | None) -> None:
 
 
 def _draw_fit_table(
-    ax: Axes, spectator: str, fits: tuple[BranchFit | str, BranchFit | str]
+    ax: Axes,
+    spectator: str,
+    fits: tuple[BranchFit | str, BranchFit | str],
+    styles: tuple[tuple[str, str, str], ...],
 ) -> None:
     """List each branch's marker, fit values and problem, replacing a legend."""
     ax.set(xticks=[], yticks=[], xlim=(0, 1), ylim=(0, 1), facecolor="#f1f5f9")
@@ -546,11 +524,11 @@ def _draw_fit_table(
         ax.text(x, 0.84, header, ha="center", va="center", fontsize=13, color="#465e73")
     for branch, fit in enumerate(fits):
         y = 0.55 - 0.33 * branch
-        color = _BRANCH_COLORS[branch]
+        color, marker, fill = styles[branch]
         ax.text(
             0.06,
             y,
-            _BRANCH_NAMES[branch],
+            ("I", "Xπ")[branch],
             ha="center",
             va="center",
             fontsize=14,
@@ -560,9 +538,9 @@ def _draw_fit_table(
         ax.plot(
             0.16,
             y,
-            marker=_BRANCH_MARKERS[branch],
+            marker=marker,
             markersize=7,
-            markerfacecolor=_BRANCH_FILLS[branch],
+            markerfacecolor=fill,
             color=color,
         )
         if isinstance(fit, str):

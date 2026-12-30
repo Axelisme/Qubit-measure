@@ -96,7 +96,7 @@ written until you review and confirm the candidate. The shared Run, Analyze,
 Save and writeback steps are in
 [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md).
 
-Older files with a 3.x configuration still load and analyze. The Run settings
+Analyze accepts Native 4 data with a 3.x configuration. The Run settings
 are not restored, so Analyze shows no Reps × Rounds line or writeback proposal.
 
 ## Research results and limits

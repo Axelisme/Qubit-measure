@@ -205,7 +205,7 @@ def _run(cfg: GE_Cfg, *, context: RunContext) -> RunRecord[GE_Cfg, GE_Result]:
 
 
 DEFINITION = Adapter(
-    spec=GE_Exp.AXES_SPEC,
+    spec=GE_Exp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

@@ -102,7 +102,7 @@ def test_typed_gui_analysis_publishes_typed_result_and_saveable_named_fit(
             result=replace(
                 source,
                 metadata=native_session.metadata.model_copy(
-                    update={"experiment": SavingCore.AXES_SPEC.tag}
+                    update={"experiment": SavingCore.RUN_SPEC.tag}
                 ).model_dump(mode="json"),
             ),
             storage=_flux_parameters(tab.run.parameters).storage,

@@ -27,7 +27,7 @@ Program modules perform native conversion and averaging.
 
 Results and cancellation
 ------------------------
-MuxSweepResult.tone_indices is int64 (K,) in participant order. Coordinates are
+MuxFreqResult.tone_indices is int64 (K,) in participant order. Coordinates are
 float64 (K,P) on each drive's own rounded grid. Signals are complex128 (K,P),
 ADC-length-normalized average IQ in a.u. The measurement_i magnitude plots use
 original tone indices and each tone's own coordinates, so duplicate labels retain
@@ -90,8 +90,7 @@ from zcu_tools.analysis.fitting import (
     sincfunc,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import Experiment
-from zcu_tools.experiment.axes_spec import GroupedAxesSpec
+from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils.sweep import make_sweep
@@ -114,18 +113,13 @@ from zcu_tools.utils.process import minus_background, rotate2real
 from zcu_lab.v2.support import live_line
 from zcu_lab.v2.support.mux import (
     MuxFitFailure,
-    MuxSweepResult,
     averaged_mux_signal,
-    validate_mux_result,
 )
-from zcu_lab.v2.support.mux_persistence import mux_sweep_spec
+from zcu_lab.v2.support.mux_persistence import MuxFreqResult, mux_frequency_run_spec
 from zcu_lab.v2.support.mux_sweep_cfg import (
     MuxDriveToneCfg,
     validate_mux_scan,
 )
-
-_SWEEP_LABEL = "Qubit drive RF frequency (MHz)"
-_IQ_LABEL = "|Background-subtracted mean IQ| (a.u.)"
 
 
 @validated_dataclass(frozen=True)
@@ -325,7 +319,7 @@ def prepare_frequency_scan(cfg: MuxFreqCfg, *, soccfg: QickConfig) -> MuxFreqSca
     return MuxFreqScan(indices, np.asarray(coordinates, dtype=np.float64))
 
 
-class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
+class MuxFreqExp(Experiment[MuxFreqResult, MuxFreqCfg]):
     """Measure qubit spectra with simultaneous drives and a shared mux readout.
 
     Each point optionally resets, starts selected drives together and reads out after
@@ -334,12 +328,8 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
     tone positions, actual MHz axes and complex IQ.
     """
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[MuxSweepResult, MuxFreqCfg]] = mux_sweep_spec(
-        MuxFreqCfg,
-        tag="mux/twotone_spectrum",
-        coordinate_label="Drive frequency",
-        unit="Hz",
-        scale=1e6,
+    RUN_SPEC: ClassVar[RunSpec[MuxFreqResult, MuxFreqCfg]] = mux_frequency_run_spec(
+        MuxFreqCfg
     )
 
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
@@ -350,7 +340,7 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
         *,
         context: RunContext,
         on_acquire_stop: Callable[[], None] | None = None,
-    ) -> MuxSweepResult:
+    ) -> MuxFreqResult:
         """Sweep selected drive frequencies together, then measure mux IQ.
 
         config supplies independent MHz sweeps and shared averaging settings;
@@ -381,7 +371,10 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
         for index in scan.indices:
             fig, ax = context.plots.subplots(num=f"measurement_{index}")
             fig.suptitle(f"Mux two-tone spectrum · {cfg.tones[index].name}")
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(
+                xlabel="Qubit drive RF frequency (MHz)",
+                ylabel="|Background-subtracted mean IQ| (a.u.)",
+            )
             viewer = live_line(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ")
             ax.legend(loc="upper right")
@@ -404,7 +397,7 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
 
         # 3. A shared DAC register loop advances the independent frequency ranges.
         signals = SignalBuffer(scan.coordinates.T.shape, on_update=update)
-        with Schedule(signals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             drives = []
             for index in scan.indices:
                 tone = cfg.tones[index]
@@ -439,6 +432,7 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
                 sched,
                 prog,
                 context.soc,
+                out=signals,
                 options=RunOptions(
                     converter=partial(averaged_mux_signal, prog, readout_module),
                     on_stop=on_acquire_stop,
@@ -446,9 +440,8 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
                 rounds=cfg.rounds,
             )
 
-        # Publish the final spectra and restore tone-major result storage.
-        signals.trigger_update(flush=True)
-        return MuxSweepResult(
+        # Restore tone-major result storage.
+        return MuxFreqResult(
             np.asarray(scan.indices, dtype=np.int64),
             scan.coordinates,
             signals.array.T.copy(),
@@ -456,7 +449,7 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
 
     def analyze(
         self,
-        source: RunRecord[MuxFreqCfg, MuxSweepResult],
+        source: RunRecord[MuxFreqCfg, MuxFreqResult],
         options: FreqAnalyzeOptions,
         *,
         plots: Plots,
@@ -470,7 +463,7 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
         """
         # 1. Retain acquired IQ on each tone's actual frequency grid for independent line-shape fits.
         result = source.result
-        validate_mux_result(result)
+        result.validate()
 
         # Each qubit keeps its own frequency grid and can fail independently.
         outcomes: list[MuxFreqFit | MuxFitFailure] = []
@@ -482,7 +475,10 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
             cfg = source.cfg
             tone = f"Tone {index}" if cfg is None else cfg.tones[index].name
             fig, ax = plots.subplots(num=f"fit_{index}", figsize=(7, 5))
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(
+                xlabel="Qubit drive RF frequency (MHz)",
+                ylabel="|Background-subtracted mean IQ| (a.u.)",
+            )
             fig.suptitle(f"Mux two-tone spectrum · {tone}")
 
             # Fit only acquired points; six points are needed for the five-parameter model.

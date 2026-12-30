@@ -7,13 +7,15 @@ import warnings
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
+from typing import Annotated
 
 import numpy as np
 import pytest
 import zcu_tools.experiment as experiment
+from numpy.typing import NDArray
 from pydantic import JsonValue, TypeAdapter
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import DataVariable, JsonObject, load, save
+from zcu_tools.datafile import JsonObject, load, save
 from zcu_tools.experiment import metadata as metadata_owner
 from zcu_tools.experiment.native_persistence import read_run_metadata
 
@@ -62,20 +64,22 @@ def test_metadata_field_error_identifies_failed_read(field: str) -> None:
 
 
 @dataclass
-class Signal:
-    frequency: np.ndarray
-    values: np.ndarray
+class Signal(experiment.BaseResult):
+    frequency: Annotated[
+        NDArray[np.float64], experiment.DataMeta("Frequency", unit="MHz")
+    ]
+    values: Annotated[
+        NDArray[np.complex128],
+        experiment.DataMeta("Signal", dims=("Frequency",), unit="V"),
+    ]
 
 
-def declaration() -> experiment.AxesSpec[Signal, ConfigBase]:
-    """Map a scaled frequency coordinate and complex voltage signal."""
-    return experiment.AxesSpec(
-        axes=(experiment.Axis("frequency", "Frequency", "Hz", scale=1e6),),
-        z=experiment.ZSpec("values", "Signal", "V", scale=1e-3),
+def declaration() -> experiment.RunSpec[Signal, ConfigBase]:
+    """Declare a frequency sweep with a complex voltage signal."""
+    return experiment.RunSpec(
         result_type=Signal,
         cfg_type=ConfigBase,
         tag="test/metadata",
-        data_variable=DataVariable("signal"),
     )
 
 
@@ -235,8 +239,8 @@ def test_native_round_trip_keeps_record_metadata_and_container_docs(
         "schema_version": "1.0",
     }
     assert container.docs["metadata"] == metadata.model_dump(mode="json")
-    np.testing.assert_array_equal(container.vars["signal"].axes[0].values, [4e9, 5e9])
-    np.testing.assert_allclose(container.vars["signal"].values, [0.001j, 0.002j])
+    np.testing.assert_array_equal(container.vars["Frequency"].values, [4e9, 5e9])
+    np.testing.assert_array_equal(container.vars["Signal"].values, [1j, 2j])
     restored = experiment.load_run_with_metadata(path, spec=declaration())
     assert experiment.RunMetadata.model_validate(restored.metadata) == metadata
     assert restored.cfg == record.cfg

@@ -9,7 +9,7 @@ from numpy.typing import DTypeLike, NDArray
 from typing_extensions import TypeVar
 
 from zcu_tools.experiment.v2.runtime._path import get_path, set_target
-from zcu_tools.experiment.v2.runtime.schedule import SignalBuffer
+from zcu_tools.experiment.v2.runtime.signal_buffer import SignalBuffer
 from zcu_tools.experiment.v2.utils.helper import Result, merge_result_list
 from zcu_tools.utils.func_tools import min_interval
 
@@ -88,16 +88,9 @@ class ResultTree(Generic[T_Env]):
             self._result_cache[measurement_name] = merge_result_list(task_rows)
         return self._result_cache[measurement_name]
 
-    def trigger_update(
-        self,
-        step: Any | None = None,
-        *,
-        flush: bool = False,
-    ) -> None:
-        if step is None:
-            self._emit_path_update((), self._env, flush=flush)
-            return
-        self._emit_path_update(step.path, step.env, flush=flush)
+    def trigger_update(self, *, flush: bool = False) -> None:
+        """Send every subscribed measurement its current result."""
+        self._emit_path_update((), flush=flush)
 
     def get_path(self, path: tuple[Hashable, ...]) -> Any:
         if self._is_measurement_view_path(path):
@@ -153,15 +146,10 @@ class ResultTree(Generic[T_Env]):
         """
         self._ensure_direct_update_can_emit(path)
         self.set_path(path, value)
-        self._emit_path_update(path, self._env, flush=flush)
+        self._emit_path_update(path, flush=flush)
 
-    def _emit_path_update(
-        self,
-        path: tuple[Hashable, ...],
-        env: T_Env | None,
-        *,
-        flush: bool,
-    ) -> None:
+    def _emit_path_update(self, path: tuple[Hashable, ...], *, flush: bool) -> None:
+        env = self._env
         names = self._measurement_names_for_path(path)
         for name in names:
             self._result_cache.pop(name, None)
@@ -171,8 +159,7 @@ class ResultTree(Generic[T_Env]):
             if env is None:
                 raise RuntimeError(
                     "ResultTree cannot emit subscription events without env; "
-                    "construct ResultTree with env=... or trigger updates through "
-                    "a Schedule scope"
+                    "construct ResultTree with env=..."
                 )
             event = ResultUpdateEvent(
                 measurement_name=name,
@@ -199,7 +186,7 @@ class ResultTree(Generic[T_Env]):
         if any(self._subscriptions.get(name) for name in names):
             raise RuntimeError(
                 "ResultNode.set cannot emit subscription events without env; "
-                "construct ResultTree with env=... or write through Schedule"
+                "construct ResultTree with env=..."
             )
 
     def _measurement_name_for_path(self, path: tuple[Hashable, ...]) -> str | None:

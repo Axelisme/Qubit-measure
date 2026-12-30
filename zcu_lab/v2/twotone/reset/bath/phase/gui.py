@@ -106,7 +106,7 @@ def _summary_lines(source: RunRecord[PhaseCfg, PhaseResult]) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=PhaseExp.AXES_SPEC,
+    spec=PhaseExp.RUN_SPEC,
     make_form=_BathPhase_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

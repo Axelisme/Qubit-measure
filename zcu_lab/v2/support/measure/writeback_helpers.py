@@ -47,14 +47,11 @@ class _HasReadout(Protocol):
     def readout(self) -> object: ...
 
 
-_READOUT_DPM_KEYS = ("best_ro_freq", "best_ro_gain", "best_ro_length")
-
-
 def _resolve_readout_dpm_values(
     ctx: SessionEnv, proposed: Mapping[str, float]
 ) -> tuple[float, float, float] | None:
     values: list[float] = []
-    for key in _READOUT_DPM_KEYS:
+    for key in ("best_ro_freq", "best_ro_gain", "best_ro_length"):
         if key in proposed:
             values.append(float(proposed[key]))
             continue

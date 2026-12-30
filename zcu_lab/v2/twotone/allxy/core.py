@@ -1,30 +1,30 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.axes import Axes
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.fitting.allxy import fit_allxy_errors
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
     config,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     IQ,
@@ -34,22 +34,13 @@ from zcu_tools.program.v2 import (
     Readout,
     Reset,
     TimelineBuilder,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
-
-
-@dataclass(frozen=True)
-class AllXY_Result:
-    """Mean complex IQ for the fixed 21 AllXY gate pairs, shaped (21,)."""
-
-    signals: NDArray[np.complex128]
-    iq_moments: NDArray[np.float64] | None = None
-    """Retained shot sums [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] per point; None for mean-only files."""
-
+from zcu_lab.v2.support.iq_mean import mean_iq
+from zcu_lab.v2.twotone._control_stats import ControlReadoutStats
 
 # Standard AllXY sequence of 21 gate pairs
 ALLXY_SEQUENCE = [
@@ -76,18 +67,52 @@ ALLXY_SEQUENCE = [
     ("Y90", "Y90"),
 ]
 
+
+@dataclass(frozen=True)
+class AllXY_Result(BaseResult):
+    """IQ on the gate pair index axis from shot sums or a mean-only source."""
+
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta(
+            "Signal",
+            dims=(
+                Dim(
+                    "Gate Pair Index",
+                    labels=tuple(
+                        f"{first}, {second}" for first, second in ALLXY_SEQUENCE
+                    ),
+                ),
+            ),
+            unit="a.u.",
+        ),
+    ] = None
+    stats: Annotated[
+        ControlReadoutStats | None, DataMeta("IQ sums", dims=("Gate Pair Index",))
+    ] = None
+
+    def validate(self) -> None:
+        """Raise ValueError for inconsistent IQ sources."""
+        super().validate()
+        if self.stats is None or self.average is not None:
+            _ = self.signals
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Return mean IQ, derived from the retained shots when available."""
+        return mean_iq(None if self.stats is None else self.stats.iq, self.average)
+
+
 GATE_LIST = ["I", "X90", "Y90", "X180", "Y180"]
 ALLXY_GATE1_IDX = [GATE_LIST.index(g1) for g1, _ in ALLXY_SEQUENCE]
 ALLXY_GATE2_IDX = [GATE_LIST.index(g2) for _, g2 in ALLXY_SEQUENCE]
 
-_GATE_NAME = {
-    "I": "I",
-    "X90": "X₉₀",
-    "Y90": "Y₉₀",
-    "X180": "X₁₈₀",
-    "Y180": "Y₁₈₀",
-}
-_GATE_PAIR_LABELS = [f"{_GATE_NAME[g1]}–{_GATE_NAME[g2]}" for g1, g2 in ALLXY_SEQUENCE]
+
+def _label_gate_pairs(ax: Axes) -> None:
+    names = {"I": "I", "X90": "X₉₀", "Y90": "Y₉₀", "X180": "X₁₈₀", "Y180": "Y₁₈₀"}
+    labels = [f"{names[first]}–{names[second]}" for first, second in ALLXY_SEQUENCE]
+    ax.set_xticks(np.arange(len(labels)), labels, rotation=90, fontsize=10)
+
 
 # ------------------------------------------------------------------------------
 # Helper functions
@@ -174,61 +199,21 @@ class AllXYCfg(ConfigBase):
     ]
 
 
-_TRACE_AXIS = VariableAxisSpec(
-    label="Gate Pair Index",
-    unit="",
-    values=tuple(range(len(ALLXY_SEQUENCE))),
-    dtype=np.int64,
-)
-_MOMENT_COLUMNS = tuple(range(6))
-
-
-def _build_result(data: GroupedLoadData[AllXYCfg]) -> AllXY_Result:
-    """Restore the measured trace and any shot moments on the same native axis."""
-    trace = data.variable("data")
-    (coordinates,) = trace.axes
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return AllXY_Result(trace.z)
-    columns, moment_coordinates = moments.axes
-    if not np.array_equal(coordinates, moment_coordinates) or not np.array_equal(
-        columns, _MOMENT_COLUMNS
-    ):
-        raise ValueError(
-            "/vars/iq_moments: expected columns 0–5 on the /vars/data grid"
-        )
-    return AllXY_Result(trace.z, iq_moments=moments.z)
+def _labber_curve(result: AllXY_Result) -> Mapping[str, Variable]:
+    """Export the original mean IQ trace without exporting shot sums."""
+    axis = Axis("Gate Pair Index", "", np.arange(len(ALLXY_SEQUENCE)))
+    return {"data": Variable(values=result.signals, axes=(axis,), unit="a.u.")}
 
 
 class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
     Options: ClassVar[type[AllXYAnalyzeOptions]] = AllXYAnalyzeOptions
 
-    # ADR-0063: preserve the original trace; shot moments are optional on load.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[AllXY_Result, AllXYCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                (_TRACE_AXIS,),
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    _TRACE_AXIS,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
-        result_builder=_build_result,
-        labber_variables=("data",),
+    RUN_SPEC: ClassVar[RunSpec[AllXY_Result, AllXYCfg]] = RunSpec(
+        tag="twotone/ge/allxy",
         result_type=AllXY_Result,
         cfg_type=AllXYCfg,
         cfg_schema_version="3.0",
-        tag="twotone/ge/allxy",
+        labber_builder=_labber_curve,
     )
 
     def run(self, cfg: AllXYCfg, *, context: RunContext) -> AllXY_Result:
@@ -236,9 +221,9 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
 
         Reset, play the pair's two register-selected gates in order, then
         read out. Y gates use the corresponding X pulse shifted by 90 degrees;
-        absent I uses a zero-gain X90 pulse. Return gate-pair indices and mean
-        complex IQ, not per-gate fidelities. Gate pulses must satisfy
-        ComputedPulse's common-channel, pre-delay and waveform-style rules.
+        absent I uses a zero-gain X90 pulse. Return mean complex IQ per gate
+        pair, not per-gate fidelities. Gate pulses must satisfy ComputedPulse's
+        common-channel, pre-delay and waveform-style rules.
         """
         # 1. Isolate the gate calibrations used to measure the ALLXY staircase.
         cfg = deepcopy(cfg)
@@ -253,15 +238,13 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
         )
         viewer = live_errorbar(ax)
         ax.lines[0].set_linestyle("none")
-        ax.set_xticks(
-            np.arange(len(ALLXY_SEQUENCE)), _GATE_PAIR_LABELS, rotation=90, fontsize=10
-        )
+        _label_gate_pairs(ax)
         fig.tight_layout()
 
         @context.plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Refresh projected mean IQ and shot SEM per gate pair."""
-            _, mean = split_sums(moments)
+            mean = IQStats(moments).mean
             i, q = _direction(mean)
             sem = iq_shot_sem(moments, direction=(i, q))
             return viewer.set(
@@ -272,12 +255,12 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
 
         fig.show()
         signals_buffer = SignalBuffer(
-            (len(ALLXY_SEQUENCE), len(_MOMENT_COLUMNS)),
+            (len(ALLXY_SEQUENCE), IQ.Q2 + 1),
             dtype=np.float64,
             on_update=update,
         )
         # 3. Measure all 21 gate pairs using the calibrated X rotations and derived Y rotations.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # Derive Y rotations from X calibrations and retain an identity time slot.
             I_pulse = cfg.I_pulse
             X180_pulse = cfg.X180_pulse
@@ -326,12 +309,13 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
                 sched,
                 prog,
                 soc,
+                out=signals_buffer,
                 rounds=cfg.rounds,
-                reducer=shot_sums(prog, (IQ("readout", offset_corrected=True),)),
+                reducer=product_sums(prog, ControlReadoutStats.axes),
             )
 
         moments = signals_buffer.array
-        return AllXY_Result(signals=split_sums(moments)[1], iq_moments=moments)
+        return AllXY_Result(stats=ControlReadoutStats(moments))
 
     def analyze(
         self,
@@ -363,11 +347,11 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
         # 3. Compare the measured staircase with the fitted low-order model.
 
         fig, ax = plots.subplots(num="fit", figsize=config.figsize)
-        if result.iq_moments is None:
+        if result.stats is None:
             ax.plot(real_signals, ".", label="Measured")
         else:
             indices = np.arange(real_signals.size)
-            sem = iq_shot_sem(result.iq_moments, direction=(i, q))
+            sem = iq_shot_sem(result.stats.iq.sums, direction=(i, q))
             ax.errorbar(
                 indices, real_signals, yerr=sem, fmt=".", label="Measured ± shot SEM"
             )
@@ -380,9 +364,7 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
         )
 
         ax.set(xlabel="Ordered gate pair", ylabel="IQ projection (a.u.)")
-        ax.set_xticks(
-            np.arange(len(sequence)), _GATE_PAIR_LABELS, rotation=90, fontsize=10
-        )
+        _label_gate_pairs(ax)
         ax.legend(loc="upper right")
 
         ax.set_title(

@@ -46,4 +46,4 @@
 
 ### `NativeSpectrumDialog`
 
-[`NativeSpectrumDialog`](native_dialog.py) 接收 caller 提供的 [`DeviceChoices`](#devicechoices) 及 `recorded_device`，不讀 component 或 predictor。每次換檔都重建 Device 選單並重新預選，不保留上一檔手打的名稱。Native 從同一個 `Container` 讀 snapshot，用 [`device.snapshot_numeric_names`](../../../device/README.md#實驗控制與-acquisition-snapshot) 取候選，不驗證單位。優先選 lab callback 讀到的掃描儀器，否則用 `default`；閉集合的預選若不在選單中則改用首項。Labber 不呼叫該 callback。唯一的二維複數變數可預選；所選變數的兩軸中恰有一個頻率軸，才預選另一軸為儀器軸。Axis 切換只用於 Labber 二維譜。缺可載入的二維譜、必填選擇或合法名稱時停用 OK；子類可拒絕譜並提供原因。
+[`NativeSpectrumDialog`](native_dialog.py) 接收 caller 提供的 [`DeviceChoices`](#devicechoices) 及 `recorded_device`，不讀 component 或 predictor。每次換檔都重建 Device 選單並重新預選，不保留上一檔手打的名稱。Native 從同一個 `Container` 讀 snapshot，用 [`device.snapshot_numeric_names`](../../../device/README.md#實驗控制與-acquisition-snapshot) 取候選，不驗證單位。優先選 lab callback 讀到的掃描儀器，否則用 `default`；閉集合的預選若不在選單中則改用首項。Labber 不呼叫該 callback。Native 選單列出兩個維度各有同名實數一維座標的二維複數訊號。只有一個候選就預選它。所選變數的兩軸中恰有一個頻率軸，才預選另一軸為儀器軸。Axis 切換只用於 Labber 二維譜。缺可載入的二維譜、必填選擇或合法名稱時停用 OK；子類可拒絕譜並提供原因。

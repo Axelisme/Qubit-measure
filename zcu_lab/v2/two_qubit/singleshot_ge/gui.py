@@ -34,9 +34,6 @@ from .form import SingleshotGEInput, make_form
 
 SingleshotGERun: TypeAlias = RunRecord[SingleshotGECfg, SingleshotGEResult]
 
-_READOUT_SLOT = "$mux.module.readout"
-_MAX_CENTER_SHIFT = 0.1
-
 
 def _analyze(
     req: AnalyzeRequest[SingleshotGERun, SingleshotGEOptions], *, plots: Plots
@@ -57,7 +54,8 @@ def _get_writeback_items(
     cfg, parameters = req.run_result.cfg, req.ctx.parameters
     if cfg is None or parameters is None:
         return []
-    saved = parameters.library.module_spec(parameters.library_key(_READOUT_SLOT))
+    slot = "$mux.module.readout"
+    saved = parameters.library.module_spec(parameters.library_key(slot))
     scores = saved.metadata.get("fidelity")
     fidelities: list[JsonValue] = (
         list(scores)
@@ -67,6 +65,7 @@ def _get_writeback_items(
     updates: dict[str, CfgInputValue] = {}
     both_circle = True
     poor_fits: list[str] = []
+    max_center_shift = 0.1
     warnings: list[str] = []
     for index, (fitted, tone) in enumerate(
         zip(req.analyze_result.qubits, (cfg.qubit1_tone, cfg.qubit2_tone), strict=True)
@@ -80,17 +79,17 @@ def _get_writeback_items(
         note = ge_post_review_note(fitted.fit_quality, fitted.condition_number)
         if note is not None:
             poor_fits.append(f"Qubit{index + 1}: {note}")
-        if fitted.center_shift > _MAX_CENTER_SHIFT:
+        if fitted.center_shift > max_center_shift:
             matrix_size = "3×3" if classifier.mode == "circle" else "2×2"
             warnings.append(
                 f"Qubit{index + 1}: centers shift by {fitted.center_shift:.1%} of the "
                 f"g–e distance when Qubit{2 - index} is e; above "
-                f"{_MAX_CENTER_SHIFT:.0%} the {matrix_size} correction is inaccurate"
+                f"{max_center_shift:.0%} the {matrix_size} correction is inaccurate"
             )
     item = calibrated_module_writeback(
         parameters,
         cfg.readout,
-        target=_READOUT_SLOT,
+        target=slot,
         description=(
             "Qubit1 and Qubit2 single-shot centers, radii and 3×3 matrices"
             if both_circle
@@ -118,11 +117,11 @@ def _summary_lines(source: SingleshotGERun) -> tuple[str, ...]:
         f"{name} {kept}"
         for name, kept in zip(PREPARATIONS, result.kept_shots(), strict=True)
     )
-    return (f"Kept shots {counts} of {result.shot_indices.size} each",)
+    return (f"Kept shots {counts} of {result.signals.shape[2]} each",)
 
 
 DEFINITION = Adapter(
-    spec=SingleshotGEExp.AXES_SPEC,
+    spec=SingleshotGEExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

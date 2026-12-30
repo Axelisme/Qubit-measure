@@ -43,8 +43,8 @@ component = None
 
 device = "coil"  # Instrument name in the predictor.
 bare_rf = 5.0  # Initial bare resonator frequency in GHz.
-variable = "signals"  # Native variable name.
-axis = "flux_dev"  # Native device axis name.
+variable = "data"  # Native one-tone flux scan.
+axis = "Flux device value"  # Dimension name, not the instrument name.
 transpose_labber = False  # Set for Labber files with swapped axes.
 
 if predictor_path is None or output_path is None:

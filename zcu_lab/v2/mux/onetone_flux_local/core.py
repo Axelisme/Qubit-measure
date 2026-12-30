@@ -12,8 +12,7 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field, StrictInt, model_validator
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import Experiment
-from zcu_tools.experiment.axes_spec import GroupedAxesSpec
+from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -44,7 +43,7 @@ from zcu_lab.v2.support.mux import averaged_mux_signal
 from zcu_lab.v2.support.mux_flux import (
     MuxFluxResult,
     completed_tone_map,
-    mux_flux_spec,
+    mux_flux_run_spec,
 )
 from zcu_lab.v2.support.mux_sweep_cfg import validate_participants
 
@@ -265,13 +264,8 @@ def _require_finite_spectrum(
 class OnetoneFluxLocalExp(Experiment[MuxFluxResult, OnetoneFluxLocalCfg]):
     """Set DC, settle, acquire spectra and preserve completed flux points."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[MuxFluxResult, OnetoneFluxLocalCfg]] = (
-        mux_flux_spec(
-            OnetoneFluxLocalCfg,
-            tag="mux/onetone_flux_local",
-            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
-            cfg_schema_version="6.0",
-        )
+    RUN_SPEC: ClassVar[RunSpec[MuxFluxResult, OnetoneFluxLocalCfg]] = mux_flux_run_spec(
+        OnetoneFluxLocalCfg, tag="mux/onetone_flux_local"
     )
 
     def run(self, config: OnetoneFluxLocalCfg, *, context: RunContext) -> MuxFluxResult:
@@ -352,8 +346,8 @@ class OnetoneFluxLocalExp(Experiment[MuxFluxResult, OnetoneFluxLocalCfg]):
                 stopped = True
 
             spectrum = SignalBuffer((len(dfs), len(indices)))
-            with Schedule(spectrum, scope=context.scope) as sched:
-                for df, step in sched.scan("df", dfs.tolist()):
+            with Schedule(scope=context.scope) as sched:
+                for j, df, step in sched.scan("df", dfs.tolist()):
                     # DC affects acquisition, not the compiled reset/readout sequence.
                     if df not in programs:
                         readout = active_readout.with_updates(
@@ -377,6 +371,7 @@ class OnetoneFluxLocalExp(Experiment[MuxFluxResult, OnetoneFluxLocalCfg]):
                         step,
                         prog,
                         context.soc,
+                        out=spectrum[j],
                         rounds=cfg.rounds,
                         options=RunOptions(
                             converter=partial(

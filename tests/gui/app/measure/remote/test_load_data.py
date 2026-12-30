@@ -26,7 +26,7 @@ from tests.gui.app.measure._record_support import require_record
 from ._helpers import Fixture, dispatch_handler
 
 StoredAdapter = Adapter(
-    spec=replace(SavingCore.AXES_SPEC, tag="test/load", cfg_schema_version="2.0"),
+    spec=replace(SavingCore.RUN_SPEC, tag="test/load", cfg_schema_version="2.0"),
     make_form=SavingAdapter.make_form,
     run=SavingAdapter.run,
     guide=None,

@@ -14,8 +14,8 @@ from zcu_tools.datafile import (
     Axis,
     Container,
     ContainerAttrs,
+    DataArray,
     LabberData,
-    Variable,
     save,
 )
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -51,10 +51,14 @@ def write_spectrum(tmp_path: Path) -> Callable[[str, np.ndarray, str], Path]:
             save(
                 path,
                 Container(
-                    vars={"signal": Variable(signals, (device, frequency), "a.u.")},
+                    vars={
+                        "bias": DataArray(device.values, unit=device.unit),
+                        "frequency": DataArray(frequency.values, unit=frequency.unit),
+                        "signal": DataArray(signals, ("bias", "frequency"), "a.u."),
+                    },
                     docs={},
                     groups={},
-                    attrs=ContainerAttrs("3.0", "test", None, {}),
+                    attrs=ContainerAttrs("4.0", "test", None, {}),
                 ),
             )
         elif layout == "labber":

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QFileDialog
-from zcu_tools.datafile import Axis, load, save
+from zcu_tools.datafile import DataArray, load, save
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.lab import SpectrumLoadLab
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
@@ -197,13 +197,20 @@ def test_choose_native_variable_and_axis_before_loading(
     unique = native_spectrum_file(tmp_path / "unique.h5", None)
     container = load(unique)
     signal = container.vars["signal"]
-    two_axes = replace(
-        signal, axes=(Axis("bias", "GHz", np.array([0.001, 0.002])), signal.axes[1])
-    )
+    # A diagnostic matrix without coordinates is not a second spectrum.
+    diagnostic = DataArray(signal.values, ("row", "column"))
     save(
-        tmp_path / "ambiguous.h5",
-        replace(container, vars={"signal": two_axes, "second": two_axes}),
+        unique,
+        replace(container, vars={**container.vars, "diagnostic": diagnostic}),
+        replace=True,
     )
+    # Either axis of these spectra can be the frequency.
+    two_axes = {
+        **container.vars,
+        "bias": replace(container.vars["bias"], unit="GHz"),
+        "second": signal,
+    }
+    save(tmp_path / "ambiguous.h5", replace(container, vars=two_axes))
     dialog = _open(window)
     _file(dialog, Path(unique.name))
     assert dialog.observe(object_name="native_variable").text == "signal"

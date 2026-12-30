@@ -96,7 +96,7 @@ def _run(cfg: PowerCfg, *, context: RunContext) -> RunRecord[PowerCfg, PowerResu
 
 
 DEFINITION = Adapter(
-    spec=PowerExp.AXES_SPEC,
+    spec=PowerExp.RUN_SPEC,
     make_form=_RoOptPower_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

@@ -118,24 +118,18 @@ Pulse Advanced group 保留 NQZ、Phase、Pre-delay、Post-delay、Mixer freq �
 Tone lists 保留逐元素結構。只宣告實驗會使用的取數欄位。
 實驗 cfg 不宣告 `initial_delay`，共用 cfg 與 workflow 的輸入也不代傳。Notebook 建構 cfg 時省略這個 key，新版 cfg 會拒絕它。首發等待見[下方 builder 用法](#builder-與-module-的生命週期)。
 平鋪 cfg 使用 `cfg_schema_version="3.0"`，後續契約變更依各實驗提升版本。
-Load 保留舊 major 的資料與 metadata，回 `record.cfg=None` 與 `cfg_issue`，不轉換舊巢狀 cfg。
+Native 4 的資料有效但 cfg major 不相容時，Load 保留 Result 與 metadata，回 `record.cfg=None` 與 `cfg_issue`，不轉換舊巢狀 cfg。
 Core 按需 import 實際使用的 module、掃描或範圍型別與硬體指令。
 父層型別與執行前組裝見 [父層 README](../../lib/zcu_tools/experiment/README.md#cfg-與父層支援)。
 
 ### 存檔軸用關鍵字，固定座標不塞進 Result
 
-`Axis`／`Z` 在 field_name 後用 keyword 寫 label、unit、scale、dtype，axes 是 inner-first。
-Scale 定義為 `disk = memory * scale`，MHz→Hz 用 1e6，us→s 用 1e-6，原值保存省略 scale，預設 1.0。
-記憶體保留習慣單位，盤上頻率與時間用 SI 單位。
-固定類別軸用 `values`。field_name 與 values 必須恰給一個，否則建構時 raise ValueError。
-Z 各維度須匹配軸長，固定軸也計入；load 不將固定值寫進 Result。
-`GroupedAxesSpec` 的 `VariableAxisSpec` 全用 keyword，`VariableZSpec` 只有 field_name 可用位置參數。
-`VariableAxisSpec.generated_arange(label=..., unit=...)` 也用 keyword。
-可選 native 變數與 Labber 選集各自宣告，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
-Run 時才定出的固定值，例如實際 detune 或起點時長，用 [`run_values` 宣告](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，不放進 `vars`。
-單變數映射見 [PowerExp.AXES_SPEC](twotone/power_dep/core.py)，二維硬體掃描見 [FreqGainExp.AXES_SPEC](twotone/ro_optimize/freq_gain/core.py)。
+在 Exp 的 `RUN_SPEC` 指定 tag、cfg 和 Result 型別。在 Result 用 [`DataMeta` 宣告具名陣列](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。`dims` 按 NumPy 順序列出維度，時間和頻率在記憶體用 µs 和 MHz，存檔預設換成 s 和 Hz。二維掃描見 [FreqGainResult](twotone/ro_optimize/freq_gain/core.py)。
+Run 才確定的值也屬於 Result。例如 [T2Echo](twotone/time_domain/t2echo/core.py) 用零維陣列保存實際 detune。固定索引用 `Dim`，從 0 起的純索引用維度名稱字串，都不另寫座標。Labber 預設補上從 0 起的索引軸；要用實際相位等其他數值時，在 `labber_builder` 產生，例如 [Bath FreqGain](twotone/reset/bath/freq_gain/core.py)。[Single-shot T1](singleshot/t1/core.py) 用 `Dim("Initial State", size=2)` 保留兩種準備。[雙 qubit 聯合計數](two_qubit/README.md#固定步數的檢查)用 `labels` 指定步數與順序。
 
-Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。現行例子見 [Two-qubit 持久名稱](two_qubit/README.md#two-qubit-持久名稱)。
+直接建構不驗證。需要立即確認時呼叫 `result.validate()`。[基類存讀](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)會自動呼叫。只有額外規則才覆寫 `validate()`，先呼叫 `super().validate()`。不要在 `__post_init__` 檢查，也不要重寫存讀方法。
+
+陣列名、維度名、順序與單位都是檔案契約，不是圖上的標籤。Labber 另選通道或從 Result 推導，見[匯出規則](../../lib/zcu_tools/experiment/README.md#讀寫明確路徑)。實驗只讀寫 Native major 4。舊格式的宣告和讀取都放在[離線遷移工具](../../migrations/README.md#choose-a-migration)。依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本) 分別判斷結果和 cfg 是否相容。
 
 [round_zcu.py](../../lib/zcu_tools/experiment/v2/utils/round_zcu.py) 的 `sweep2array` 展開量化座標。
 
@@ -173,7 +167,7 @@ Run 會覆寫 waveform.length 時，可在合併的 set 放 `"waveform.length": 
 Slot 與 Template 都有 set，沿用 source 的三參數介面即可。
 Slot.set 初值只套用到 copy，這項設定本身不把 reference 改成 copy。
 來源 helper 契約見 [ctx_helpers.py](support/measure/ctx_helpers.py)。
-單 tone 分類用 `Classify("readout")`，編譯後由 `shot_sums(prog, [axis])` 解析 label，自動選 pulse 或單 tone mux。
+單 tone 分類用 `Classify("readout")`，編譯後由 `product_sums(prog, [axis])` 解析 label，自動選 pulse 或單 tone mux。
 多 tone mux 明寫原始 tone 序號，例如 `Classify("readout", tone=2)`，省略時錯誤列出可選 tones。
 
 ### 圖的建立、顯示與更新
@@ -214,16 +208,15 @@ Readout power 的八分支 QND、native tag、指標與 gain 選擇見 [Power gu
 
 ### 版本實驗的資料形狀
 
-以下軸序指 Result-native shape，spec axes 仍是 inner-first。
-Grouped 變數見 [Twotone 的 CPMG 與讀出搜尋](twotone/README.md#掃描軸與存檔變數)、[JPA Auto optimize](jpa/README.md#auto-optimize-存檔)。
-Grouped 頻率與時間在盤上為 Hz／s，typed loader 回復 MHz／us。
+以下軸序與 `DataMeta.dims` 都按 NumPy 索引順序。
+多個陣列的範例見 [Twotone 的 CPMG 與讀出搜尋](twotone/README.md#掃描軸與存檔變數)。共用 `Iteration` 維度的具名陣列見 [JPA Auto optimize](jpa/README.md#auto-optimize-存檔)。
 單音偏壓掃描的軸序見 [One-tone FluxDep](onetone/README.md#fluxdep-存檔)。
 舊 Labber Frequency MHz/Hz、Yoko flux 軸、ADC unit channel 由歷史版本的 [離線 migrations](../../migrations/README.md#legacy-resultdatabase--native-storage) 轉換。
 Runtime／GUI 僅載入符合 spec 的 native 資料，legacy npz、sidecar 與 Labber 匯出不屬 native 格式。
 
 Bath reset 的 tomography phase 位置見 [Twotone 掃描軸](twotone/README.md#掃描軸與存檔變數)。
-CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ shape 為 `(2, Nshot)`。
-分類 counts 的類別是最內層軸。Singleshot t1、t1_tone、ac_stark 和 reset_check 依當次讀出的類別數存欄位，類別名稱另存於 `docs/run_values`，座標只表示第幾欄。MIST 和 t1_tone_sweep 仍固定存 g/e/other。
+CKP 和 GE 的準備順序都由 `Dim` 標籤指定。GE raw IQ shape 為 `(2, Nshot)`。
+分類 counts 的類別是最內層軸。Singleshot t1、t1_tone、ac_stark 和 reset_check 依當次讀出的類別數存欄位，Native major 4 的 `Class counts.Readout class` 按順序列出標籤。MIST 和 t1_tone_sweep 仍固定存 g/e/other。
 
 | 實驗 | counts shape | 其餘軸，外到內 |
 | --- | --- | --- |
@@ -231,12 +224,12 @@ CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ s
 | MIST power_freq | `(Ngain, Nfreq, 3)` | gains、freqs |
 | Singleshot ac_stark | `(Ngain, Nfreq, 類別數)` | gains、freqs |
 | Singleshot reset_check | `(Ngain, 3, 類別數)` | gains、reset branch |
-| Singleshot t1／t1_tone | `(Nt, 2, 類別數)` | lengths、initial_states |
-| Singleshot t1_tone_sweep | `(Nx, 2, Nt, 3)` | xs、initial_states、lengths |
+| Singleshot t1／t1_tone | `(Nt, 2, 類別數)` | lengths、不打／打 π |
+| Singleshot t1_tone_sweep | `(Nx, 2, Nt, 3)` | xs、不打／打 π、lengths |
 
 按類別數存欄位的實驗不讀缺少類別名稱的舊檔，也不提供轉換 adapter。
 `cfg_schema_version` 只標記 cfg 契約，不當作 Result 資料版本。
-`cfg_schema_version` 以各實驗的 persistence spec 為準：[AC Stark](singleshot/ac_stark/core.py)、MIST [Power](singleshot/mist/power/core.py)／[Freq](singleshot/mist/freq/core.py)／[PreFreq](singleshot/mist/pre_freq/core.py)／[FreqPower](singleshot/mist/power_freq/core.py)、[T1](singleshot/t1/core.py)、[固定 Tone T1](singleshot/t1_tone/core.py)、[Gain／Freq Tone sweep 的共用 spec](singleshot/t1_tone_sweep/core.py)。
+`cfg_schema_version` 以各實驗的 persistence spec 為準：[AC Stark](singleshot/ac_stark/core.py)、MIST [Power](singleshot/mist/power/core.py)／[Freq](singleshot/mist/freq/core.py)／[PreFreq](singleshot/mist/pre_freq/core.py)／[FreqPower](singleshot/mist/power_freq/core.py)、[T1](singleshot/t1/core.py)、[固定 Tone T1](singleshot/t1_tone/core.py)、[Gain／Freq 共用的 `tone_sweep_run_spec`](singleshot/t1_tone_sweep/core.py)。
 Homogeneous Result 保存單一 native data.h5，Labber 另匯出單一 .hdf5；離散狀態是 axis，不拆 sidecar variables。
 Runtime 不載入 legacy artifact，也不重排舊 `(2, Nsweep)` population HDF5 或 multi-sidecar z 方向。
 MIST 和 T1 的結果與圖見 [Singleshot](singleshot/README.md#mist-與-t1)。
@@ -294,6 +287,7 @@ Const／flat-top length 可查表，flat-top 只改 flat 段；其他 waveform �
 ### Host loop、device setup 與時間取樣
 
 Host loop 用 sched.scan／repeat，program loop 用 add_sweep／add_loop。
+`scan` 交付 `(index, value, step)`，用 index 選寫入位置，例如 `out=buffer[i]`。
 Host 掃描與逐列取數參考 [PowerExp.run](twotone/power_dep/core.py)。
 需重用各點 program 時，run 維護 dict cache，miss 才建新 builder 並 build，每次仍由 step 取數。
 Device setup 留在 run，先 set_*_in_dev_cfg，再用 setup_devices 初始化掃描起點。
@@ -316,33 +310,36 @@ Mux Len Rabi 同 point loop 中每個參與者有自己的 length 表。
 
 ### 用 run_acquire* 寫入與停止
 
-SignalBuffer 接完整 array 的 on_update，Schedule 接 scope=context.scope 並把轉換資料寫入 slot。
-一維接線見 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py)。它把同一份校正 IQ 矩用於 live update、SNR 停止條件和最終結果。
+SignalBuffer 的 on_update 收完整 array，Schedule 只接 scope=context.scope。
+`run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 用必填的 `out=` 指定整個 buffer 或 `buffer[i]` 等範圍。
+每輪重掃所有 host 點時，每點取一輪並傳 `accumulate=True`，見[在外層重掃](../../lib/zcu_tools/experiment/v2/runtime/README.md#在外層重掃)。
+一維接線見 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py)。`AmpRabiStats.axes` 宣告讀出，reducer 的 `feature_shape` 配置 buffer。Live 與早停從同一份校正 IQ 總和推導平均，`AmpRabiResult.stats.iq.mean` 在 Run 與 Load 後也從總和讀取。
 Buffer、retry、partial 與 lifecycle 見 [runtime README](../../lib/zcu_tools/experiment/v2/runtime/README.md)。
-`run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 三個 slot 入口用 RunOptions(converter=...) 轉形狀或算 conditional mean。
-`run_acquire_reduced` 收 reducer。例如要 IQ 二階矩時，先 build，再用 `shot_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 slot。
-若與 native 平均 IQ 共用零點，且符合單 ADC、單積分讀出與無 mask 的前提，傳 `IQ("terminal", offset_corrected=True)`。
-分類軸、校正的前置條件與 split_sums 見 [Reduced acquisition](../../lib/zcu_tools/program/README.md#reduced-acquisition)。
-多 ADC mux 須提供符合 slot shape 的 converter；`MuxReadout.collect_raw_iq(prog)` 在 completed-round hook 讀 raw buffers。
+`run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 用 RunOptions(converter=...) 轉形狀或算 conditional mean。
+`run_acquire_reduced` 收 reducer。例如要 IQ 二階矩時，先 build，再用 `product_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 buffer。
+`IQ("terminal")` 預設在算矩前扣除該軸的 QICK offset。只有需要該軸的未校正座標時才指定 `offset_corrected=False`。
+分類軸、校正的前置條件與 `IQStats` 見 [Reduced acquisition](../../lib/zcu_tools/program/README.md#reduced-acquisition)。
+多 ADC mux 須提供符合 `out` shape 的 converter；`MuxReadout.collect_raw_iq(prog)` 在 completed-round hook 讀 raw buffers。
 逐 shot IQ 必須來自 raw buffer，不能以累積 averaged IQ 代替。
 Decimated 不用 sweep，caller 按 rounded readout window 配 trace buffer，shape 匹配 backend repetitions／samples，可附 on_update。
 Readout 設定不變可重用 module，各 program 仍各自持有宣告。
 
-`run_acquire_shots` 要已進 context 的 Schedule，不需預建 buffer，只取一輪，不轉換或更新 live。
+`run_acquire_shots` 要已進 context 的 Schedule，沒有 `out`，只取一輪，不轉換或更新 live。
+把回傳資料寫進 buffer 的實驗，在 Schedule 結束後呼叫一次 `buffer.flush_pending_update()`，讓即時圖顯示最後一點。
 它回傳 `ShotResult`。從 `.shots[adc_channel]` 讀取 `(points, reps, reads, 2)` 的 int64 IQ；讀取軸不含遮罩來源消耗的讀取。
 `.mask` 是 `(points, reps)` 的 bool 陣列。取數不刪除或歸零被拒的 shot，由實驗決定如何用遮罩。
 Rounds 省略或為整數 1，其他值 raise ValueError；多輪由 host 重複呼叫。
 接受 RunOptions 的 retry、progress、on_stop，converter／stop_condition 非 None 時 raise ValueError。
 成功取數後沒有 raw buffer 時 raise RuntimeError；外部取消回 None，且不讀 raw buffer。
 Acquire-only cancel 不改父 outcome，下次 acquire 可繼續；只有父 stop token 已設才記 stopped。
-Producer 失敗用同 retry 預算，raw-shot 無 slot 還原；raw-buffer 讀取失敗直接傳出。
-SNR early stop 用三個 slot 入口的 `RunOptions(stop_condition=snr_checker(...))`。
+Producer 失敗用同 retry 預算，raw-shot 沒有寫入位置可還原；raw-buffer 讀取失敗直接傳出。
+SNR early stop 用寫入 buffer 的三個入口的 `RunOptions(stop_condition=snr_checker(...))`，第一個參數傳 `buffer.array` 或 `buffer.array[i]`。
 
 Program.acquire* 只取數回傳。直接呼叫時作者承接以下責任：
 - 傳 `cancel_flag=sched.stop` 或 step.stop。
 - 接 StoppedPartialAcquireError，決定 set_stop 與未完成資料的處理。
 - 自行管理取消 scope，直接呼叫沒有 acquire 子 scope，scope.cancel("acquire") 停不到它。
-- 自行寫 retry；只有 run_acquire* 代管取消轉譯與 retry，slot 和 live update 由三個 slot 入口代管。
+- 自行寫 retry；只有 run_acquire* 代管取消轉譯與 retry，寫入位置和 live update 由收 `out=` 的三個入口代管。
 直接取數仍是作者可選路徑。外部取消、partial、retry 與 on_stop 見 [Stop 與 Retry](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)。
 
 ## Signal/Raw 處理慣例
@@ -351,7 +348,7 @@ Program.acquire* 只取數回傳。直接呼叫時作者承接以下責任：
 其他實驗在取數時分類，Result 存計數或總和；校準實驗保留 raw 分布供擬合與驗證。
 QICK raw 通常為 list[ndarray]，首元素 shape 為 `(nro, ..., 2)`，尾軸是實數 I/Q。
 `default_raw2signal_fn` 位於 runtime.acquisition，預設 ADC／read 限制依 [runtime owner](../../lib/zcu_tools/experiment/v2/runtime/README.md#schedule-run-acquisition)。
-Integrated／decimated converter 收每輪累積與最終 raw，回符合 slot shape 的 ndarray。
+Integrated／decimated converter 收每輪累積與最終 raw，回符合 `out` shape 的 ndarray。
 Live signal2real 可在本地定義或取 lab support，magnitude／phase／real 由實驗選，analyze 可選不同轉換。
 座標工具可回 scalar 或 ndarray，後續需 indexing、min/max、軸對齊時，在邊界用 np.asarray(..., dtype=...) 正規化。
 SNR／map argmax 的 ro-optimize／reset 預設 smooth_method="wavelet"，gaussian 留作舊結果對照。
@@ -368,7 +365,7 @@ Sweep 座標參考 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py) 的 `sweep2
 `merge_result_list` 將 list[dict[name, ndarray]] 遞迴堆成 dict，原外層 list 成新最外維。
 ResultTree.measurement_result(name) 只 merge 並 cache 該 measurement，其他 measurement 的更新互不影響。
 `snr_checker` 用 `estimate_snr` 判斷 sweep 曲線是否達到 early stop 門檻。
-RO 與 JPA optimization 用 `run_acquire_reduced` 與 `shot_sums(prog, [IQ("readout", order=3)])`。
+JPA 與讀出最佳化的三階 SNR 都用 `run_acquire_reduced` 和 `product_sums`。要保留矩時，依 [FreqGainExp](twotone/ro_optimize/freq_gain/core.py) 的寫法把總和傳給 Result。
 把 `snr_as_signal` 接到 `RunOptions(converter=...)`，即時圖與最終結果都使用已完成 rounds 的總和。
 `snr_as_signal` 預設 g/e 是第一軸，只回傳剩餘的掃描軸。`skew_penalty=0` 回傳 pooled-sigma SNR，正值降低投影寬度不等或合計偏態較大的候選分數。
 Comment 與 sweep helpers 見 [父層 utils](../../lib/zcu_tools/experiment/README.md#cfg-與父層支援)。
@@ -379,8 +376,8 @@ Comment 與 sweep helpers 見 [父層 utils](../../lib/zcu_tools/experiment/READ
 1. 已依 [風格指南自查](experiment-style.md#5-自查) 核對 core 的局部性、import、description、掃描與檢查授權。
 2. Cfg 名稱、順序與 module 型別符合 [cfg 契約](#cfg-名稱順序與取數欄位)，版本與表單符合 [cfg 組合](#v2-cfg-組合慣例)。
 3. Experiment[Result, Cfg] 的 Result dataclass 只含資料，RunRecord 持有 cfg 與歷史 metadata。
-4. 需要 typed 持久化時宣告 class-level AXES_SPEC，single／grouped 共用入口，tag 使用有層次的 on-disk 名字。
-5. AxesSpec.Axis／Z 的軸序、單位與 scale 已依 [存檔軸](#存檔軸用關鍵字固定座標不塞進-result) 核對。
+4. `RUN_SPEC` 宣告持久 tag、cfg 型別與版號、Result 型別。
+5. 依[存檔軸](#存檔軸用關鍵字固定座標不塞進-result)核對 `DataMeta` 的陣列名、維度順序和單位。
 6. `save_run(record, path, spec=..., replace=False)` 保存 native，`save_labber(record, path, spec=...)` 另匯出 Labber，兩者明選格式。
 7. `restore_run(stored, spec=...)` 還原 native Container，`load_run_with_metadata(path, spec=...)` 讀 native data.h5 再還原 typed record。
 8. Typed cfg 不相容時保留有效 data，回 cfg=None 與 cfg_issue；缺 cfg envelope 或壞資料仍拒絕。

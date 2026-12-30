@@ -19,45 +19,44 @@ from zcu_tools.analysis.fitting import (
 )
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import (
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.experiment.v2.utils.t1_sampling import materialize_nonuniform_t1_delays
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     DelayAuto,
     Pulse,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQ, IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.twotone.time_domain.trace import (
+    LifetimeStats,
+    LifetimeTrace,
+    trace_labber,
+)
 
 
 @dataclass(frozen=True)
-class T1Result:
-    times: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    iq_moments: NDArray[np.float64] | None = None
-    """Retained shot sums [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] per point; None for mean-only files."""
+class T1Result(LifetimeTrace):
+    """Relaxation trace on the acquired time grid in µs."""
 
 
 @validated_dataclass(frozen=True)
@@ -139,32 +138,6 @@ class T1Cfg(ConfigBase):
     ]
 
 
-_TRACE_AXIS = VariableAxisSpec(
-    label="Time",
-    unit="s",
-    field_name="times",
-    scale=1e-6,
-)
-_MOMENT_COLUMNS = tuple(range(6))
-
-
-def _build_result(data: GroupedLoadData[T1Cfg]) -> T1Result:
-    """Restore the measured trace and any shot moments on the same native axis."""
-    trace = data.variable("data")
-    (coordinates,) = trace.axes
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return T1Result(coordinates, trace.z)
-    columns, moment_coordinates = moments.axes
-    if not np.array_equal(coordinates, moment_coordinates) or not np.array_equal(
-        columns, _MOMENT_COLUMNS
-    ):
-        raise ValueError(
-            "/vars/iq_moments: expected columns 0–5 on the /vars/data grid"
-        )
-    return T1Result(coordinates, trace.z, iq_moments=moments.z)
-
-
 class T1Exp(Experiment[T1Result, T1Cfg]):
     """T1 relaxation time measurement.
 
@@ -174,33 +147,12 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
 
     Options: ClassVar[type[T1AnalyzeOptions]] = T1AnalyzeOptions
 
-    # times stored as seconds on disk -> scale=1e-6
-    # ADR-0063: preserve the original trace; shot moments are optional on load.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[T1Result, T1Cfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                (_TRACE_AXIS,),
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    _TRACE_AXIS,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
-        result_builder=_build_result,
-        labber_variables=("data",),
+    RUN_SPEC: ClassVar[RunSpec[T1Result, T1Cfg]] = RunSpec(
         result_type=T1Result,
         cfg_type=T1Cfg,
         cfg_schema_version="4.0",
         tag="twotone/ge/t1",
+        labber_builder=trace_labber,
     )
 
     def run(self, config: T1Cfg, *, context: RunContext) -> T1Result:
@@ -236,17 +188,17 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
         @context.plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Update the projected IQ, and shot SEM."""
-            _, mean = split_sums(moments)
+            mean = IQStats(moments).mean
             i, q = _direction(mean)
             sem = iq_shot_sem(moments, direction=(i, q))
             return viewer.set(lengths, mean.real * i + mean.imag * q, sem)
 
         fig.show()
         signals = SignalBuffer(
-            (len(lengths), len(_MOMENT_COLUMNS)), dtype=np.float64, on_update=update
+            (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 3. Measure relaxation after excitation on the uniform delay grid with SNR stopping.
-        with Schedule(signals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -262,20 +214,20 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
                 sched,
                 prog,
                 context.soc,
-                reducer=shot_sums(prog, (IQ("readout", offset_corrected=True),)),
+                out=signals,
+                reducer=product_sums(prog, LifetimeStats.axes),
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
-                        signals.at(),
+                        signals.array,
                         cfg.earlystop_snr,
-                        lambda sums: t1_signal2real(split_sums(sums)[1]),
+                        lambda sums: t1_signal2real(IQStats(sums).mean),
                     ),
                 ),
             )
         return T1Result(
             times=lengths,
-            signals=split_sums(signals.array)[1],
-            iq_moments=signals.array,
+            stats=LifetimeStats(signals.array),
         )
 
     def _run_decay(self, cfg: T1Cfg, *, context: RunContext) -> T1Result:
@@ -297,17 +249,17 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
         @context.plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Update the projected IQ, and shot SEM."""
-            _, mean = split_sums(moments)
+            mean = IQStats(moments).mean
             i, q = _direction(mean)
             sem = iq_shot_sem(moments, direction=(i, q))
             return viewer.set(lengths, mean.real * i + mean.imag * q, sem)
 
         fig.show()
         signals = SignalBuffer(
-            (len(lengths), len(_MOMENT_COLUMNS)), dtype=np.float64, on_update=update
+            (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 3. Measure post-excitation relaxation using table-driven waits with SNR stopping.
-        with Schedule(signals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -322,20 +274,20 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
                 sched,
                 prog,
                 context.soc,
-                reducer=shot_sums(prog, (IQ("readout", offset_corrected=True),)),
+                out=signals,
+                reducer=product_sums(prog, LifetimeStats.axes),
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
-                        signals.at(),
+                        signals.array,
                         cfg.earlystop_snr,
-                        lambda sums: t1_signal2real(split_sums(sums)[1]),
+                        lambda sums: t1_signal2real(IQStats(sums).mean),
                     ),
                 ),
             )
         return T1Result(
             times=lengths,
-            signals=split_sums(signals.array)[1],
-            iq_moments=signals.array,
+            stats=LifetimeStats(signals.array),
         )
 
     def analyze(
@@ -373,10 +325,12 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
         # 2. Assess relaxation lifetimes and optional secondary decay against the measured trace.
         fig, ax = plots.subplots(num="fit")
 
-        if result.iq_moments is None:
+        if result.stats is None:
             ax.plot(xs, real_signals, ".", label="Measured")
         else:
-            sem = iq_shot_sem(result.iq_moments[options.skip :], direction=(i, q))
+            sem = iq_shot_sem(
+                result.stats.readout.sums[options.skip :], direction=(i, q)
+            )
             ax.errorbar(
                 xs, real_signals, yerr=sem, fmt=".", label="Measured ± shot SEM"
             )

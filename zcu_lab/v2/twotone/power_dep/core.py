@@ -11,11 +11,10 @@ from matplotlib.image import NonUniformImage
 from matplotlib.ticker import MaxNLocator, ScalarFormatter
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -59,12 +58,15 @@ def _set_contrast_map(
 
 
 @dataclass(frozen=True)
-class PowerResult:
+class PowerResult(BaseResult):
     """Drive gains, frequencies in MHz, and mean IQ shaped (Ngain, Nfreq)."""
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains: Annotated[NDArray[np.float64], DataMeta("Power", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Power", "Frequency"), unit="a.u."),
+    ]
 
 
 class PowerCfg(ConfigBase):
@@ -127,16 +129,12 @@ class PowerCfg(ConfigBase):
 
 class PowerExp(Experiment[PowerResult, PowerCfg]):
     # inner freqs stores MHz on disk (disk Hz) -> scale=1e6; outer gains -> IDENTITY
-    AXES_SPEC: ClassVar[AxesSpec[PowerResult, PowerCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("gains", label="Power", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[PowerResult, PowerCfg]] = RunSpec(
+        tag="twotone/power_dep",
         result_type=PowerResult,
         cfg_type=PowerCfg,
         cfg_schema_version="3.0",
-        tag="twotone/power_dep",
+        labber_variables=("data",),
     )
 
     def run(
@@ -223,8 +221,8 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         )
 
         # 3. Acquire a complete spectrum at each fixed drive gain.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for _, step in sched.scan("gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, gain, step in sched.scan("gain", gains.tolist()):
                 builder = TimelineBuilder(
                     soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
                 )
@@ -238,11 +236,11 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                     builder.emit(cfg.reset.build("reset"))
                 builder.emit(Pulse("init_pulse", cfg.init_pulse))
                 builder.emit(
-                    Pulse("qub_pulse", cfg.qub_pulse, freq=freq_param, gain=step.value)
+                    Pulse("qub_pulse", cfg.qub_pulse, freq=freq_param, gain=gain)
                 )
                 builder.emit(Readout("readout", cfg.readout))
                 prog = builder.build()
-                run_acquire(step, prog, soc, rounds=cfg.rounds)
+                run_acquire(step, prog, soc, out=signals_buffer[i], rounds=cfg.rounds)
 
         return PowerResult(
             gains=gains,

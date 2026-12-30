@@ -6,13 +6,12 @@ from pathlib import Path
 
 import numpy as np
 from zcu_tools.datafile import (
-    Axis,
     Container,
     ContainerAttrs,
-    DataVariable,
+    DataArray,
     LabberMetadata,
     LabberPayload,
-    Variable,
+    validate_data_arrays,
 )
 from zcu_tools.experiment.metadata import CfgSnapshot
 from zcu_tools.experiment.native_persistence import PreparedRunData
@@ -108,18 +107,15 @@ def _points(run: Path, plan: CoherencePlan) -> tuple[SavedRecord[CoherencePoint]
 
 
 def _channels(
-    plan: CoherencePlan,
     points: tuple[SavedRecord[CoherencePoint], ...],
     kind: LifetimeKind,
-) -> dict[DataVariable, LabberPayload]:
-
-    fluxes = np.array(plan.fluxes)
-    lifetimes = np.full(len(fluxes), np.nan)
-    detunes = np.full(len(fluxes), np.nan)
+    flux_count: int,
+) -> dict[str, DataArray]:
+    lifetimes = np.full(flux_count, np.nan)
+    detunes = np.full(flux_count, np.nan)
     traces: dict[int, LabberPayload] = {}
     for saved in points:
         point = saved.record
-        fluxes[point.index] = point.flux
         item = {"t1": point.t1, "t2ramsey": point.t2ramsey, "t2echo": point.t2echo}[
             kind
         ]
@@ -133,24 +129,21 @@ def _channels(
     if not traces:
         return {}
     count = max(len(trace.z) for trace in traces.values())
-    signal = np.full((len(fluxes), count), complex(np.nan, np.nan))
+    signal = np.full((flux_count, count), complex(np.nan, np.nan))
     time = np.full(signal.shape, np.nan)
     for index, trace in traces.items():
         signal[index, : len(trace.z)] = trace.z
         time[index, : len(trace.z)] = trace.axes[0].values
-    flux_axis = Axis("Flux", plan.flux_unit, fluxes)
-    axes = [Axis(kind + " Time Index", "", np.arange(count)), flux_axis]
+    index_name = f"{kind} Time Index"
+    dims = ("Flux", index_name)
     channels = {
-        DataVariable(kind + "_signal"): LabberPayload(
-            (kind + " Signal", "a.u.", signal), axes
-        ),
-        DataVariable(kind + "_time"): LabberPayload((kind + " Time", "s", time), axes),
-        DataVariable(kind): LabberPayload((kind, "s", lifetimes), [flux_axis]),
+        index_name: DataArray(np.arange(count)),
+        f"{kind}_signal": DataArray(signal, dims=dims, unit="a.u."),
+        f"{kind}_time": DataArray(time, dims=dims, unit="s"),
+        kind: DataArray(lifetimes, dims=("Flux",), unit="s"),
     }
     if kind == "t2ramsey":
-        channels[DataVariable("t2ramsey_detune")] = LabberPayload(
-            ("Ramsey physical detune", "Hz", detunes), [flux_axis]
-        )
+        channels["t2ramsey_detune"] = DataArray(detunes, dims=("Flux",), unit="Hz")
     return channels
 
 
@@ -167,7 +160,10 @@ def prepare_export(
     Disabled/unmeasured kinds have no channels. Missing rows/short traces are NaN; no union/round/interpolation or
     calibration traces enter this payload. No usable trace raises before writes.
     """
-    variables: dict[DataVariable, LabberPayload] = {}
+    fluxes = np.array(plan.fluxes)
+    for saved in points:
+        fluxes[saved.record.index] = saved.record.flux
+    arrays: dict[str, DataArray] = {}
     selection: tuple[tuple[LifetimeKind, bool], ...] = (
         ("t1", plan.measure_t1),
         ("t2ramsey", plan.measure_t2ramsey),
@@ -175,25 +171,17 @@ def prepare_export(
     )
     for kind, enabled in selection:
         if enabled:
-            variables.update(_channels(plan, points, kind))
-    if not variables:
+            arrays.update(_channels(points, kind, len(fluxes)))
+    if not arrays:
         raise ValueError("No usable committed Coherence acquisition")
+    arrays["Flux"] = DataArray(fluxes, unit=plan.flux_unit)
+    validate_data_arrays(arrays)
     return PreparedRunData(
         Container(
-            vars={
-                str(name): Variable(
-                    np.asarray(trace.z),
-                    tuple(
-                        Axis(axis.name, axis.unit, np.asarray(axis.values))
-                        for axis in reversed(trace.axes)
-                    ),
-                    trace.data.unit,
-                )
-                for name, trace in variables.items()
-            },
+            vars=arrays,
             docs={},
             groups={},
-            attrs=ContainerAttrs("3.0", "zcu_lab", "workflow-export", {}),
+            attrs=ContainerAttrs("4.0", "zcu_lab", "workflow-export", {}),
         ),
         CfgSnapshot(
             values=plan.model_dump(mode="json"),

@@ -21,7 +21,7 @@ def SnapshotCore_run(
 
 
 SnapshotAdapter = Adapter(
-    spec=SavingCore.AXES_SPEC,
+    spec=SavingCore.RUN_SPEC,
     make_form=SnapshotAdapter_make_form,
     run=SnapshotCore_run,
     guide=None,

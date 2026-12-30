@@ -155,7 +155,7 @@ def _writeback(
 
 
 DEFINITION = Adapter(
-    spec=ReadoutChainT2RamseyExp.AXES_SPEC,
+    spec=ReadoutChainT2RamseyExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(

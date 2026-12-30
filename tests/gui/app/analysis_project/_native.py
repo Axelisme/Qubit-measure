@@ -6,11 +6,10 @@ from pathlib import Path
 
 import numpy as np
 from zcu_tools.datafile import (
-    Axis,
     Container,
     ContainerAttrs,
+    DataArray,
     JsonObject,
-    Variable,
     save,
 )
 from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProvenance
@@ -46,18 +45,17 @@ def native_spectrum_file(
         path,
         Container(
             vars={
-                "signal": Variable(
+                "bias": DataArray([0.001, 0.002], unit="A"),
+                "frequency": DataArray([4000.0, 5000.0, 6000.0], unit="MHz"),
+                "signal": DataArray(
                     1j * np.arange(1, 7).reshape(2, 3),
-                    (
-                        Axis("bias", "A", np.array([0.001, 0.002])),
-                        Axis("frequency", "MHz", np.array([4000.0, 5000.0, 6000.0])),
-                    ),
+                    ("bias", "frequency"),
                     "a.u.",
-                )
+                ),
             },
             docs={"metadata": metadata.model_dump(mode="json")},
             groups={},
-            attrs=ContainerAttrs("3.0", "test", None, {}),
+            attrs=ContainerAttrs("4.0", "test", None, {}),
         ),
     )
     return path

@@ -17,18 +17,16 @@ from zcu_tools.experiment.v2.runtime.run_acquisition import (
     run_acquire_shots,
 )
 from zcu_tools.experiment.v2.runtime.schedule import (
-    BufferProtocol,
     RunStatus,
     Schedule,
     ScheduleOutcome,
     ScheduleStep,
-    SignalBuffer,
 )
+from zcu_tools.experiment.v2.runtime.signal_buffer import SignalBuffer
 from zcu_tools.program.acquisition import ShotResult
 
 __all__ = [
     "AcquireOptions",
-    "BufferProtocol",
     "ResultNode",
     "ResultTree",
     "ResultUpdateEvent",

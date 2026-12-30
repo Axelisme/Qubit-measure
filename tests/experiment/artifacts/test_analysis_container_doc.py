@@ -17,7 +17,7 @@ def test_analysis_doc_roundtrips_through_container_without_domain_decoding(
         {},
         {"analysis": document.to_doc()},
         {},
-        datafile.ContainerAttrs("3.0", "synthetic", "analysis-result", {}),
+        datafile.ContainerAttrs("4.0", "synthetic", "analysis-result", {}),
     )
     datafile.save(path, container)
     loaded = datafile.load(path)

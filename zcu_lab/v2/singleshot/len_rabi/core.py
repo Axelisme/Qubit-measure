@@ -22,16 +22,21 @@ from zcu_tools.analysis.fitting.singleshot_rabi import (
 from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import classify_rabi_iq, classify_result
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_shots,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, SweepCfg, TimelineBuilder
 from zcu_tools.program.v2.modules.readout import classification_processor
 
+from zcu_lab.v2.singleshot._calibration_labber import raw_iq_labber_variables
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.singleshot.util import (
     rabi_preview_classifier,
@@ -40,10 +45,12 @@ from zcu_lab.v2.support.singleshot.util import (
 
 
 @dataclass(frozen=True)
-class LenRabiResult:
-    lengths: NDArray[np.float64]
-    shot_indices: NDArray[np.int64]
-    signals: NDArray[np.complex128]
+class LenRabiResult(BaseResult):
+    lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="us")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Length", "Shot Index"), unit="a.u."),
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -304,21 +311,13 @@ class LenRabiCfg(ConfigBase):
 class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
     Options: ClassVar[type[LenRabiAnalyzeOptions]] = LenRabiAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[LenRabiResult, LenRabiCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                "shot_indices", label="Shot Index", unit="None", dtype=np.int64
-            ),
-            AxesSpec.Axis(
-                "lengths", label="Length", unit="s", scale=1e-6, dtype=np.float64
-            ),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[LenRabiResult, LenRabiCfg]] = RunSpec(
+        tag="singleshot/len_rabi",
         result_type=LenRabiResult,
         cfg_type=LenRabiCfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
+        # Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="4.0",
-        tag="singleshot/len_rabi",
+        labber_builder=raw_iq_labber_variables,
     )
 
     def run(
@@ -398,8 +397,8 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
             dtype=np.complex128,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for length, step in sched.scan("length", lengths.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, length, step in sched.scan("length", lengths.tolist()):
                 # Acquire one length at a time to bound the board raw-buffer size.
                 builder = TimelineBuilder(
                     soccfg,
@@ -425,16 +424,13 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
                         "Len Rabi raw IQ shape mismatch: "
                         f"expected {expected_point_shape}, got {raw_iq.shape}"
                     )
-                buffer[step].set(raw_iq)
+                buffer[i] = raw_iq
+        buffer.flush_pending_update()
 
         # 3. Completed rows survive cancellation; unacquired lengths remain NaN.
         signals = buffer.array
 
-        return LenRabiResult(
-            lengths=lengths,
-            shot_indices=np.arange(cfg.shots, dtype=np.int64),
-            signals=signals,
-        )
+        return LenRabiResult(lengths=lengths, signals=signals)
 
     def analyze(
         self,

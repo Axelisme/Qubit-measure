@@ -9,19 +9,11 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import (
-    Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
+from zcu_tools.datafile import Axis
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.populations import (
     can_correct_readout,
     estimate_population,
@@ -40,6 +32,7 @@ from zcu_tools.program.v2 import (
 from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 from zcu_tools.utils.process import minus_background
 
+from zcu_lab.v2.singleshot._calibration_labber import count_variables
 from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.resonance import get_resonance_freq
 
@@ -51,15 +44,22 @@ class AcStarkStats(ProductSums):
 
 
 @dataclass(frozen=True)
-class AcStarkResult:
+class AcStarkResult(BaseResult):
     """Rounded gains (a.u.), frequencies (MHz) and labelled counts.
 
     Counts sum over shots and completed rounds. Unmeasured points stay NaN.
     """
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    stats: AcStarkStats
+    gains: Annotated[NDArray[np.float64], DataMeta("Stark Pulse Gain", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    stats: Annotated[
+        AcStarkStats,
+        DataMeta(
+            "Class counts",
+            dims=("Stark Pulse Gain", "Frequency", "Readout class"),
+            unit="count",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -157,40 +157,20 @@ class AcStarkCfg(ConfigBase):
     ]
 
 
-def restore_ac_stark(data: GroupedLoadData[AcStarkCfg]) -> AcStarkResult:
-    """Restore the gain/frequency grid and labelled counts from a native file."""
-    counts = data.variable("counts")
-    classes = data.run_values.readout_classes("stats.classes")
-    return AcStarkResult(
-        counts.axes[2], counts.axes[1], AcStarkStats(counts.z, classes=classes)
-    )
-
-
 class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
     Options: ClassVar[type[AcStarkAnalyzeOptions]] = AcStarkAnalyzeOptions
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[AcStarkResult, AcStarkCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="counts",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="Population", unit="None"),
-                    VariableAxisSpec(
-                        field_name="freqs", label="Frequency", unit="Hz", scale=1e6
-                    ),
-                    VariableAxisSpec(
-                        field_name="gains", label="Stark Pulse Gain", unit="a.u."
-                    ),
-                ),
-                z=VariableZSpec("stats.sums", label="Counts", unit="shots"),
-            ),
-        ),
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    RUN_SPEC: ClassVar[RunSpec[AcStarkResult, AcStarkCfg]] = RunSpec(
+        tag="singleshot/ac_stark",
         result_type=AcStarkResult,
         cfg_type=AcStarkCfg,
         cfg_schema_version="4.0",
-        tag="singleshot/ac_stark",
-        result_builder=restore_ac_stark,
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Stark Pulse Gain", "a.u.", result.gains),
+            Axis("Frequency", "Hz", result.freqs * 1e6),
+            unit="shots",
+        ),
     )
 
     def run(
@@ -293,11 +273,16 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
             on_update=plot_fn,
         )
         # 3. Acquire overlapping cavity and qubit probes across the gain grid.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for gain, step in sched.scan("resonator gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for j, gain, step in sched.scan("resonator gain", gains.tolist()):
                 program = first_program if gain == first_gain else build_program(gain)
                 run_acquire_reduced(
-                    step, program, soc, reducer=reducer, rounds=cfg.rounds
+                    step,
+                    program,
+                    soc,
+                    out=buffer[j],
+                    reducer=reducer,
+                    rounds=cfg.rounds,
                 )
 
         stats = AcStarkStats(buffer.array, classes=reducer.classes)

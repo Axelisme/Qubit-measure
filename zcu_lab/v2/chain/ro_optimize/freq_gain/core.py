@@ -16,18 +16,17 @@ from matplotlib.ticker import (
 from numpy.typing import NDArray
 from pydantic import Field, field_validator
 from zcu_tools.analysis.readout_tuning import (
+    FIVE_READ_STATISTICS,
     ReadoutTuningMapAnalysis,
     ReadoutTuningScores,
     analyze_readout_tuning_map,
     score_readout_tuning,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     LogSweepCfg,
@@ -45,20 +44,24 @@ from zcu_lab.v2.support.readout_tuning import (
     tuning_reducer,
 )
 
-_TITLE = "Readout frequency and gain tuning"
-
 
 @dataclass(frozen=True)
-class ReadoutTuneFreqGainResult:
+class ReadoutTuneFreqGainResult(BaseResult):
     """Compiled frequencies (MHz), signed gains (a.u.), and pooled IQ sums.
 
     All arrays are float64. Sums have shape (freqs, gains, 56) in
     readout_tuning_sums order; unmeasured cells contain NaN.
     """
 
-    freqs: NDArray[np.float64]
-    gains: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "sums",
+            dims=("Frequency", "Gain", Dim("Statistic", labels=FIVE_READ_STATISTICS)),
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -146,20 +149,11 @@ class ReadoutTuneFreqGainExp(
 ):
     """Measure and map five-read repeatability at fixed readout timing."""
 
-    AXES_SPEC: ClassVar[AxesSpec[ReadoutTuneFreqGainResult, ReadoutTuneFreqGainCfg]] = (
-        AxesSpec(
-            axes=(
-                AxesSpec.Axis(
-                    label="Statistic", unit="", values=tuple(range(SUM_COUNT))
-                ),
-                AxesSpec.Axis("gains", label="Gain", unit="a.u."),
-                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            ),
-            z=AxesSpec.Z("sums", label="Five-read sums", unit="", dtype=np.float64),
+    RUN_SPEC: ClassVar[RunSpec[ReadoutTuneFreqGainResult, ReadoutTuneFreqGainCfg]] = (
+        RunSpec(
+            tag="readout_tune_freq_gain",
             result_type=ReadoutTuneFreqGainResult,
             cfg_type=ReadoutTuneFreqGainCfg,
-            tag="readout_tune_freq_gain",
-            data_variable=DataVariable("sums"),
             cfg_schema_version="3.1",
         )
     )
@@ -232,11 +226,12 @@ class ReadoutTuneFreqGainExp(
         fig.show()
 
         # 4. Keep only completed sweeps if acquisition stops.
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 program,
                 context.soc,
+                out=buffer,
                 rounds=cfg.rounds,
                 reducer=tuning_reducer(cfg.readout.ro_ch),
             )
@@ -331,7 +326,7 @@ def _draw_map(
     # Rebuild the panels together: both the r² range and the R extension can
     # change as completed rounds are pooled.
     fig.clear()
-    fig.suptitle(_TITLE)
+    fig.suptitle("Readout frequency and gain tuning")
     grid = fig.add_gridspec(2, 2, width_ratios=(1.5, 1))
     main = fig.add_subplot(grid[:, 0])
     qnd = fig.add_subplot(grid[0, 1])

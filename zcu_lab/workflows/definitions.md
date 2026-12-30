@@ -25,7 +25,7 @@ GE 只要求本點 Rabi 已接受，不再加 Rabi residual 或對比門檻。�
 Schedule failure 不更新間距基準，Completed partial 仍更新。預設間距 0，允許每個合格點及重複 setpoint。
 每種 preparation 的 shot 數與表單初值見 [Coherence forms](forms.md#catalog-與-coherence-forms)。
 GE 使用本點 fitted pi pulse 與接受或保留的合法 readout，relax delay 使用 T1 的 relax_factor × 該點 history-based guess，即使 T1 關閉也沿用此公式。
-每個 Completed GE 保存 `singleshot-ge.h5`，partial 也先保存。Workflow 不呼叫 GE analyze，不做分類、擬合或 workflow 結果圖。Core 的 operation 即時圖保留。
+每個 Completed GE 保存 `singleshot-ge.h5`，partial 也先保存。檔案沿用 [Single-shot GE 的 RunSpec](../v2/singleshot/README.md#校準與檢查的-native-保存)，可用同一實驗的 Load 讀回。Workflow 不呼叫 GE analyze，不做分類、擬合或 workflow 結果圖。Core 的 operation 即時圖保留。
 主模型有擬合結果時，每個 lifetime 都記兩種模型。T1 記含 baseline 的單指數與雙指數，T2 記指數與零中心高斯包絡；有條紋時兩者都帶 cosine。
 `t1.models`、`t2ramsey.models`、`t2echo.models` 記各模型的 lifetime、誤差、residual RMS、quality、BIC 與狀態，圖上疊加兩條可用曲線。
 只有原有主模型參與接受、relax 與歷史。BIC 不選接受模型，副模型不改下游值。
@@ -58,7 +58,7 @@ Amp 共用 `max_rabi_rel_err`、`max_fit_residual` 與 `rabi_max_mean_residual_r
 預設最小 gain 為 0.0001，窗比例 0.9，amp-only 上限 1，追蹤半寬 0.2。
 π/2 gain 必須有限且至少為最小 gain，固定長度也須至少 0.03 µs，否則只接受 π，不產生新的 π/π2 pair。
 `RabiResult.amp` 保留 gain fit、誤差、固定長度與 `amp-rabi.h5` 引用，拒絕 fit 也保留診斷。
-Combined 模式的 `file` 仍指 `rabi.h5`，`len_status` 記 Len 的接受狀態。Amp-only 的 `file` 指 `amp-rabi.h5`。
+Combined 模式的 `file` 仍指 `rabi.h5`，`len_status` 記 Len 的接受狀態。Amp-only 的 `file` 指 `amp-rabi.h5`。時長掃描只取平均 IQ；`rabi.h5` 依 `LenRabiExp.RUN_SPEC` 保存長度與平均，不寫入 shot 統計。
 Amp 的 partial raw 先保存，不擬合、不更新 carry。下游只接受本點產生的 π；需要 π/2 時也必須來自本點。
 `Calibrated.drive_gain` 與 `pi_length_us` 一起定義 π。`CalibratedPi2.pi2_drive_gain` 與 `pi2_length_us` 一起定義 π/2，gain 為 None 時沿用 π gain。
 
@@ -70,7 +70,7 @@ Rabi 與下游仍複製 `qub_pulse`，不受 probe 長度或 gain 影響。Frequ
 Helper 收 Scope 與 `StageEnv`；frequency 與 Rabi 另明收各自的回饋控制器（tracker、rabi_drive），不收整個 `CalCarry`。
 三個 stage 各回 frozen 具名結果，保留 status、reason、accepted scalar 與自己的 immutable native 檔名。
 Frequency 接受後，calibrate_point 立即更新 frequency history；Rabi 只在本點 frequency 接受後執行，接受時同樣由 calibrate_point 更新 pi/pi2。
-Readout 用本點 accepted π 與其配對頻率，不要求 π/2。共用 `cal.optimize_readout` 預設 true，依 `readout_due(point_index, tun)` 在零基 flux index % ro_every == 0 時掃描。
+Readout 用本點 accepted π 與其配對頻率，不要求 π/2。共用 `cal.optimize_readout` 預設 true，依 `readout_due(point_index, tun)` 在零基 flux index % ro_every == 0 時掃描。獨立 workflow 取數留存 g/e 三階 IQ 總和和當次 skew penalty，按 [FreqGain 的 RunSpec](../v2/twotone/ro_optimize/freq_gain/core.py) 寫入 `readout.h5`。選點和 Live 用同一份正規化矩計算 SNR，不另存地圖分數。
 啟用時 index 0 自然先掃。到期但本點 Rabi 未接受就 skipped，不順延到下一點。失敗／拒絕不增加掃描，也不改下一個 due index。
 `cal.optimize_readout=false` 完全略過 readout 優化，包含 index 0。每點的校準、lifetime 與 MIST 都使用原 seed readout，readout_source 指向 host seed。
 執行中關閉時，從下一個校準 stage 邊界恢復 seed readout 的 frequency/gain，保留 frequency 與 Rabi 歷史。重新啟用後仍按原 flux index cadence 決定是否掃描。`ro_every` 無論開關都須至少 1。
@@ -139,7 +139,7 @@ Shape、grid、detune、cfg 與其他程式錯誤仍 raise。其他 warning 沿�
 measure_mode 預設 excited，可選 ground 或 both。Ground 省略 pi preparation，不要求 Rabi 成功；both 在同一 flux 點先量 excited 再量 ground。
 表單從固定 capture 的 $qubit.t1 取微秒 T1 放入 plan.t1_us。有值時 relax=5*T1，無值時用 tun.relax_factor*tun.guess_us，不另量 T1。Point 的 relax_source 與 relax_delay_us 記來源與實際等待時間。
 `MISTPoint.traces` 分別保留每種 preparation 的 success、reason 與 gain_file。頂層 success 要求全部 requested modes 完成，gain_file 指向第一種 preparation。
-Raw IQ 保存為 mist-excited.h5、mist-ground.h5。Partial 也先保存，再記 success=False、reason=stopped，不更新 map 成功列或完整 gain 圖。
+平均 complex IQ 保存為 `mist-excited.h5`、`mist-ground.h5`。兩者以 `mist/gain` 寫 Native major 4，不增加逐發取數或統計量。Partial 也先保存，再記 success=False、reason=stopped，不更新 map 成功列或完整 gain 圖。
 單列投影為 centred magnitude/(std+1e-12)，常數 trace 得零，不推 threshold。Map 再扣全域中位數、取絕對值並截斷於三倍標準差，保留 raw IQ。
 Map 使用 native 實際 gain 與有單位的 flux sample centres，不用 requested extent 或 flux index 替代。
 Export 的 --mode excited/ground 選要匯出的 preparation；預設選 ground-only plan 的 ground，其餘選 excited。
@@ -167,7 +167,7 @@ Stop 保留既有 commits。要接續量測，開新 run 並從 saved_run 初始
 
 `overnight_mux` 保留 overnight 的有限 pair、開始間隔、不追趕排程、取消與 finally commit。
 每輪先用 `overnight_mux.acquire.run_mux_t1` 同時量所有 participants，再用同模組的 `run_mux_t2echo` 同時量 Echo。
-兩者自己組 program，保存沿用 `MuxT1Exp.AXES_SPEC`／`MuxT2EchoExp.AXES_SPEC`。Workflow 不設定 flux，也不校準。
+兩者自己組 program，維持原有的平均 IQ 取數。用 `MuxT1Exp.RUN_SPEC` 和 `MuxT2EchoExp.RUN_SPEC` 寫 Native major 4，不新增逐發矩。各實驗入口可開啟相應的 workflow 檔案。詳見 [Mux 時域的保存格式](../../docs/storage-format-history/native-v4-mux-time.md)。Workflow 不設定 flux，也不校準。
 Echo 的共用 relax 取同一輪 participants 已接受 T1 的最大值乘 `relax_factor`，沒有接受值時用 `t1_guess_us`。兩個 member 套用相同的 `relax_min_us` 下限，來源與實際等待時間保存在 point 的同名欄位。
 Plan 保存完整 mux readout 順序、participants 原始索引、每個 tone 的已校準 x180 與獨立 x90、可省略的共用 reset，以及歷史 snapshot。
 Mux tunables 與 overnight 的欄位及意義相同。`sampling` 預設 linear，只控制 T1 的取樣分布，所有 participants 共用同一條 delay grid。
@@ -218,7 +218,8 @@ Schedule acquisition 的 retry 與 data-driven early stop 只寫日誌，不在�
 Workflow 以 `run_core(iteration, acquire, cfg)` 呼叫自己組 program 的同步取數函式。
 返回 Completed 後呼既有 exact-path native writer，fit 拒絕仍保存 raw。
 Retry 從 workflow settings 以 `functools.partial` 綁入 acquire。
-Cfg／Result 型別與存檔用的 `<Exp>.AXES_SPEC` 沿用 core，workflow 不實例化 core Exp。
+Cfg／Result 型別與[保存宣告](README.md)沿用 core，workflow 不實例化 core Exp。Gain Amp Rabi 獨立取數，從同批校正 IQ 總和推導平均，`amp-rabi.h5` 沿用 `AmpRabiExp.RUN_SPEC` 保存，不另存平均。
+Coherence 的 T1、Ramsey、Echo 與單 qubit Overnight 的 T1、Echo 用各實驗的 `RUN_SPEC` 保存 Native major 4。這些 workflow 取數只保留平均 IQ，在 `Signal` 保存，不增加取數或補造 shot 統計。
 Point 引用是相對該目錄的 filename，不保證檔案完整或仍存在。Stop 可能留下未提交檔案。
 Writer 收 `Completed[RunRecord]`，從 value 取得 cfg/result，從 facts 取得 acquisition 時間，從 record.metadata 保留 device snapshot。
 Caller 顯式傳入 completion、`env.identity` 與歷史 `RunSnapshot`。Saver 合併既有 `RunMetadata` 到 record.metadata，保留裝置快照與作者欄位，不捕捉新事實。
@@ -243,9 +244,9 @@ Merged 輸出依使用者 2026-10-25 裁定移除，見 [ADR-0062](../../docs/ad
 每列的 directory 來自 commit 信封，工具只讀 point 中具名的 native reference。Coherence 從 t1、t2ramsey、t2echo 欄位取各量測的原生檔名；None 不產生該量測的 channel。Generic saved_run 不解讀 lab 欄位，也不轉換舊 measurements 格式。
 沒有 record.json 的配置目錄不產生 row。Reader 不從 raw 檔推造遺失 record，export receipt 的 missing_records 保留為空 tuple。
 壞資料指名 source，不讀 journal、掃 native 候選或重抓目前 GUI。
-Coherence 各已量 lifetime 分別輸出 Signal/Time Flux×Index 與 Flux-only lifetime，保留各自 actual delay。
+Coherence 各已量 lifetime 分別輸出 Signal/Time Flux×Index 與 Flux-only lifetime，保留各自 actual delay。重新匯出依各 lifetime 的 `RUN_SPEC` 讀 Native major 4，取平均 IQ 與以秒為單位的 `Time`。
 Disabled 項目沒有 channel，rejected fit 保留 raw 與 NaN lifetime，不 union、插值或重 fit。
-MIST 使用保存的 actual gain 作為 inner-first Signal 軸，另寫 Flux-only Success。
+MIST 重匯出只讀 Native major 4。以保存的 actual gain 作為 inner-first Signal 軸，另寫 Flux-only Success。詳見 [MIST 保存格式](../../docs/storage-format-history/2026-12-29-mist-native-v4.md#舊檔與匯出)。
 所有已取得 trace 的 actual gain grid 必須完全相同，否則拒絕並列出兩點的 index 與值。
 Plan gain grid 是請求，不拿它與 QICK 量化後的實際值比較。
 

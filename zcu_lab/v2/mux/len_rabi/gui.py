@@ -32,12 +32,12 @@ from zcu_lab.v2.support.measure.mux_results import (
 )
 from zcu_lab.v2.support.measure.mux_save_names import mux_save_stem
 from zcu_lab.v2.support.measure.writeback_helpers import module_writeback
-from zcu_lab.v2.support.mux import MuxFitFailure, MuxRabiResult
+from zcu_lab.v2.support.mux import MuxFitFailure, MuxLenRabiResult
 
 from .core import LenRabiAnalyzeOptions, MuxLenRabiCfg, MuxLenRabiExp, MuxLenRabiFit
 from .form import make_form
 
-MuxLenRabiRunResult: TypeAlias = RunRecord[MuxLenRabiCfg, MuxRabiResult]
+MuxLenRabiRunResult: TypeAlias = RunRecord[MuxLenRabiCfg, MuxLenRabiResult]
 
 
 class MuxLenRabiFitSummary(MuxSummaryTone):
@@ -198,7 +198,7 @@ def _summary_lines(source: MuxLenRabiRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=replace(MuxLenRabiExp.AXES_SPEC, save_stem=mux_save_stem),
+    spec=replace(MuxLenRabiExp.RUN_SPEC, save_stem=mux_save_stem),
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

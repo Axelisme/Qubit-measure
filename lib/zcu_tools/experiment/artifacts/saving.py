@@ -13,7 +13,7 @@ from uuid import uuid4
 from matplotlib.figure import Figure
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import encode_labber_comment, save, write_labber
+from zcu_tools.datafile import encode_labber_comment, write_labber
 from zcu_tools.resources.entry import (
     ArtifactKey,
     JsonObject,
@@ -217,7 +217,7 @@ def _save_data(
                     grouped_layout=member.data.labber_layout,
                 )
             else:
-                save(output.path, member.data.to_container(document), replace=True)
+                member.data.save_native(output.path, document, replace=True)
         except Exception as error:
             # Isolate this destination; other formats still receive prepared data.
             logging.exception("Failed saving %s", output.path)

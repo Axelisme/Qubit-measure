@@ -27,7 +27,8 @@ from zcu_tools.cfg_model import (
     FieldMeta,
     LinearClassifier,
 )
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils.single_shot.ge import (
@@ -58,18 +59,28 @@ PREPARATIONS = ("gg", "ge", "eg", "ee")  # Qubit1 first.
 
 
 @dataclass(frozen=True)
-class SingleshotGEResult:
+class SingleshotGEResult(BaseResult):
     """Raw IQ of every shot, complex128 shaped (qubit, preparation, shot).
 
     The rows are Qubit1 and Qubit2, then gg, ge, eg and ee with Qubit1 first.
     One (preparation, shot) pair is the same shot for both qubits. IQ is the
     ADC sum divided by its integration length, without offset subtraction. A
     shot that the herald rejected is NaN, and so is a preparation that was not
-    measured. shot_indices is arange(shots).
+    measured.
     """
 
-    signals: NDArray[np.complex128]
-    shot_indices: NDArray[np.int64]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=(
+                Dim("Qubit", labels=("Qubit1", "Qubit2")),
+                Dim("Preparation", labels=PREPARATIONS),
+                "Shot Index",
+            ),
+            unit="a.u.",
+        ),
+    ]
 
     def kept_shots(self) -> NDArray[np.int64]:
         """Count the shots that are not NaN in each of the four preparations."""
@@ -332,25 +343,34 @@ def _draw_clouds(ax: Axes, signals: NDArray[np.complex128], qubit: int) -> AxesI
     return image
 
 
+def _labber_variables(result: SingleshotGEResult) -> dict[str, Variable]:
+    """Keep Labber's data channel and numeric preparation axis."""
+    return {
+        "data": Variable(
+            values=result.signals,
+            axes=(
+                Axis("Qubit", "", np.array([1, 2])),
+                Axis(
+                    "Preparation (0=gg, 1=ge, 2=eg, 3=ee)",
+                    "",
+                    np.arange(len(PREPARATIONS)),
+                ),
+                Axis("Shot Index", "", np.arange(result.signals.shape[2])),
+            ),
+            unit="a.u.",
+        )
+    }
+
+
 class SingleshotGEExp(Experiment[SingleshotGEResult, SingleshotGECfg]):
     """Calibrate both qubits' g/e readout and check how they affect each other."""
 
-    AXES_SPEC: ClassVar[AxesSpec[SingleshotGEResult, SingleshotGECfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("shot_indices", label="Shot Index", unit="", dtype=np.int64),
-            AxesSpec.Axis(
-                values=(0, 1, 2, 3),
-                label="Preparation (0=gg, 1=ge, 2=eg, 3=ee)",
-                unit="",
-                dtype=np.int64,
-            ),
-            AxesSpec.Axis(values=(1, 2), label="Qubit", unit="", dtype=np.int64),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[SingleshotGEResult, SingleshotGECfg]] = RunSpec(
+        tag="two_qubit/singleshot_ge",
         result_type=SingleshotGEResult,
         cfg_type=SingleshotGECfg,
         cfg_schema_version="1.0",
-        tag="two_qubit/singleshot_ge",
+        labber_builder=_labber_variables,
     )
 
     def run(
@@ -386,8 +406,8 @@ class SingleshotGEExp(Experiment[SingleshotGEResult, SingleshotGECfg]):
 
         # 3. Run one program per preparation and keep every shot.
         buffer = SignalBuffer(shape, on_update=update_view)
-        with Schedule(buffer, scope=context.scope) as sched:
-            for states, step in sched.scan("Preparation", PREPARATIONS):
+        with Schedule(scope=context.scope) as sched:
+            for i, states, step in sched.scan("Preparation", PREPARATIONS):
                 builder = TimelineBuilder(
                     context.soccfg, reps=config.shots, relax_delay=config.relax_delay
                 )
@@ -418,11 +438,9 @@ class SingleshotGEExp(Experiment[SingleshotGEResult, SingleshotGECfg]):
                         for tone in readout_cfg.tones
                     ]
                 )
-                buffer[step].set(np.where(acquired.mask[0], iq, np.nan))
-        return SingleshotGEResult(
-            signals=buffer.array.swapaxes(0, 1),
-            shot_indices=np.arange(config.shots, dtype=np.int64),
-        )
+                buffer[i] = np.where(acquired.mask[0], iq, np.nan)
+        buffer.flush_pending_update()
+        return SingleshotGEResult(signals=buffer.array.swapaxes(0, 1))
 
     def analyze(
         self,

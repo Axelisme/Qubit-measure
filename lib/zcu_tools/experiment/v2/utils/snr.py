@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from scipy.signal import savgol_filter
 
 from zcu_tools.experiment.acquisition_facts import StopDecision
-from zcu_tools.program.v2.read_axes import CubicIQMoments, split_cubic_sums
+from zcu_tools.program.v2.read_axes import IQStats
 
 DEFAULT_SKEW_PENALTY = 0.0
 
@@ -102,10 +102,10 @@ def calc_snr(
 
 
 def _central_moments(
-    moments: CubicIQMoments,
+    iq: IQStats,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
-    count, mean = moments.counts, moments.first
-    second, third = moments.second, moments.third
+    count, mean = iq.count, iq.moment1
+    second, third = iq.moment2, iq.moment3
 
     # Use sample covariance (zero for a single shot) and population third moment.
     cov = second - mean[..., :, None] * mean[..., None, :]
@@ -141,11 +141,11 @@ def snr_as_signal(
 
     Raise ValueError for an invalid sums shape, state axis or negative penalty.
     """
-    if sums.ndim < 2:
+    if sums.ndim < 2 or sums.shape[-1] != 10:
         raise ValueError(
             f"Expected cubic IQ sums with final axis length 10, got {sums.shape}"
         )
-    moments = split_cubic_sums(sums)
+    iq = IQStats(sums)
     if ge_axis < 0:
         ge_axis += sums.ndim
     if not 0 <= ge_axis < sums.ndim - 1:
@@ -154,22 +154,24 @@ def snr_as_signal(
         raise ValueError(
             f"Expected state axis length 2, got shape {sums.shape} with ge_axis={ge_axis}"
         )
-    mean, cov, third = _central_moments(moments)
+    mean, cov, third = _central_moments(iq)
     return np.asarray(
         calc_snr(mean, cov, third, ge_axis=ge_axis, skew_penalty=skew_penalty)
     )
 
 
 def snr_checker(
-    ctx: Any,
+    signals: NDArray[Any],
     snr_threshold: float | None,
     signal2real_fn: Callable[[np.ndarray], np.ndarray],
     after_check: Callable[[float], Any] | None = None,
     check_interval: float | None = 0.1,
 ) -> Callable[[], StopDecision]:
-    """Check a slot's projected completed-round curve against an SNR threshold.
+    """Check a live array's projected curve against an SNR threshold.
 
-    ctx.value supplies cumulative data; signal2real_fn projects it to a real curve.
+    signals is a view that acquisition keeps updating, such as buffer.array or
+    buffer.array[i]; every check reads its current cumulative data.
+    signal2real_fn projects it to a real curve.
     None disables stopping. Checks are throttled by check_interval seconds (None
     checks every call). All-NaN raw or projected curves skip estimation and do
     not call after_check. Otherwise after_check receives each estimate. NaN
@@ -193,7 +195,6 @@ def snr_checker(
         if check_interval is not None and now - _last_check < check_interval:
             return StopDecision(False)
         _last_check = now
-        signals = np.asarray(ctx.value)
         if np.all(np.isnan(signals)):
             return StopDecision(False)
         real_signals = signal2real_fn(signals)

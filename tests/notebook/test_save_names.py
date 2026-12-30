@@ -27,7 +27,7 @@ def test_caller_save_stem_controls_notebook_paths_and_receives_capture(
         return "notebook_Q1+Q2_exact"
 
     class CustomCore(SavingCore):
-        AXES_SPEC = replace(SavingCore.AXES_SPEC, save_stem=stem)
+        RUN_SPEC = replace(SavingCore.RUN_SPEC, save_stem=stem)
 
     exp = NotebookAdapter(
         soc=object(),

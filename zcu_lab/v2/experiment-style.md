@@ -18,7 +18,7 @@
 
 ## 2. 照範本的形狀寫 core.py
 
-`core.py` 由上到下是：`Result`、`AnalyzeOptions`（有分析選項才需要）、`Analysis`、小的訊號轉換函式、`Cfg`、`Exp`（`AXES_SPEC`、`run`、`analyze`）。範本約 170 到 250 行。
+`core.py` 由上到下是：`Result`、`AnalyzeOptions`（有分析選項才需要）、`Analysis`、小的訊號轉換函式、`Cfg`、`Exp`（`RUN_SPEC`、`run`、`analyze`）。範本約 170 到 250 行。
 
 `core.py` 是局部的：讀者只看這一個檔，就知道播放什麼序列、即時圖畫什麼、分析算什麼、分析圖畫什麼。
 

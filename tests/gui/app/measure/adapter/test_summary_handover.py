@@ -29,7 +29,7 @@ class NativeFit:
 @pytest.mark.parametrize("pane", ["analysis", "post_analysis"])
 def test_native_result_handover_keeps_fields_arrays_and_complex(pane):
     definition = Adapter(
-        spec=SavingCore.AXES_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=lambda context: Form(SavingCfg, {}),
         run=saving_run,
         guide=None,

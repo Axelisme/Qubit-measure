@@ -10,11 +10,17 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.fitting import fit_qubit_freq
 from zcu_tools.analysis.fitting.base import lorfunc
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.datafile import variable_from_array
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -29,17 +35,15 @@ from zcu_tools.utils.process import rotate2real
 
 from zcu_lab.v2.support import live_line
 
-_TITLE = "Single-tone reset resonance"
-_XLABEL = "Reset drive RF frequency (MHz)"
-_YLABEL = "Mean IQ on principal axis (a.u.)"
-
 
 @dataclass(frozen=True)
-class FreqResult:
+class FreqResult(BaseResult):
     """Reset frequencies in MHz and mean complex IQ (frequency,)."""
 
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128], DataMeta("Signal", dims=("Frequency",), unit="a.u.")
+    ]
 
 
 @dataclass(frozen=True)
@@ -119,13 +123,14 @@ class FreqCfg(ConfigBase):
 
 
 class FreqExp(Experiment[FreqResult, FreqCfg]):
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="twotone/reset/single_tone/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/single_tone/freq",
+        labber_builder=lambda result: {
+            "data": variable_from_array(result.save(), "Signal")
+        },
     )
 
     def run(self, cfg: FreqCfg, *, context: RunContext) -> FreqResult:
@@ -150,7 +155,11 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         # 2. Retain complex IQ and display its projection along the response axis.
         plots = context.plots
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Reset drive RF frequency (MHz)",
+            ylabel="Mean IQ on principal axis (a.u.)",
+            title="Single-tone reset resonance",
+        )
         viewer = live_line(ax)
         ax.lines[0].set(marker=".", markersize=5)
 
@@ -163,7 +172,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         signals_buffer = SignalBuffer((len(freqs),), on_update=update)
 
         # 3. Resolve the prepared state's reset response versus sideband frequency.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -173,7 +182,9 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             builder.emit(Pulse("init_pulse", cfg.init_pulse))
             builder.emit(PulseReset("tested_reset", cfg.tested_reset, freq=freq))
             builder.emit(Readout("readout", cfg.readout))
-            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(
+                sched, builder.build(), soc, out=signals_buffer, rounds=cfg.rounds
+            )
 
         return FreqResult(freqs, signals_buffer.array)
 
@@ -222,7 +233,11 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             ls="--",
             label=f"Reset RF = {freq:.3f} ± {freq_err:.2g} MHz\nFWHM = {fwhm:.3g} ± {fwhm_err:.2g} MHz",
         )
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Reset drive RF frequency (MHz)",
+            ylabel="Mean IQ on principal axis (a.u.)",
+            title="Single-tone reset resonance",
+        )
         ax.legend(loc="upper right", ncols=2)
 
         fig.tight_layout()

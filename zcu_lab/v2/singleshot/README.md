@@ -17,7 +17,7 @@
 ## Singleshot raw IQ 與分類
 
 Amp Rabi 保留硬體 gain sweep，每個 host round 取所有 gain 的 Reps 筆 raw IQ，跨 round 串接 shots。
-Canonical complex128 shape 為 `(Ngain, Reps * Rounds)`，shot_indices 是 inner axis，gains 是 outer axis。
+Canonical complex128 shape 為 `(Ngain, Reps * Rounds)`。`gains` 是 outer axis，inner axis 依 shot 順序排列，不另存索引。
 完整 round 立即更新 live populations，取消後未完成 round 保持 NaN。
 Analysis 只移除完全缺失的 shot columns，部分缺失的 sweep 明確拒絕。
 
@@ -38,6 +38,12 @@ Run 用編譯後的讀出解析 `Classify`。普通 T1、固定 tone、AC Stark 
 Rabi 與 Check 保留單 ADC raw IQ，Rabi 無 classifier 仍可 Run／fit。
 Classifier 複數持久格式由 cfg_model 與 core complex codec 擁有。
 
+### 校準與檢查的 Native 保存
+
+GE、Check 和 Qutrit population 保存逐發的 complex IQ 與 shot 索引，缺測位置保留 NaN。GE 與 Qutrit population 另存固定的準備順序；準備索引不是讀出分類。Check 的分析仍用同次 Run 的 cfg 取得 circle 校準。
+
+AC Stark 和 Reset check 保存具名 class counts、當次欄序和可用的讀錯機率表。分析不從 cfg 補校準，也不從欄數推測第三類。各入口的軸與單位見[格式變更條目](../../../docs/storage-format-history/2026-12-29-singleshot-calibration-native-v4.md)。
+
 ## Singleshot initial state
 
 GE、Len Rabi、Amp Rabi 的 Initial State 只影響分析。
@@ -50,13 +56,15 @@ GE `consider_other` 只控制 radius 選擇的 midpoint-other 懲罰，校正矩
 
 ## MIST 與 T1
 
-MIST Freq／Power／PreFreq／FreqPower 回純 Result，分類校準屬 typed cfg。
-這四個 MIST 與 Gain／Freq Tone sweep 都需要 g／e／Other。Linear 和 centroid3 不提供 Other，因此 Run 會在取數前停止。先做 single-shot GE circle 校準並套用 Post（含 radius）再重試。既有 circle 檔案和 g／e／Other 計數格式不變。
+MIST Freq／Power／PreFreq／FreqPower 的 Result 保存具名 g／e／Other 計數。Native major 4 另存當次類別和可用的讀錯機率表。詳見 [MIST 保存格式](../../../docs/storage-format-history/2026-12-29-mist-native-v4.md)。
+這四個 MIST 與 Gain／Freq Tone sweep 都需要 g／e／Other。Linear 和 centroid3 不提供 Other，因此 Run 會在取數前停止。先做 single-shot GE circle 校準並套用 Post（含 radius）再重試。MIST 可以在沒有讀錯機率表時取數，Analyze 輸出未校正的分類比例。
 其 analyze 接對應 options，允許 cfg=None，只發布 fit。Power 支援 photon 軸與 log scale，FreqPower 只提供已實作的軸選項。
 單 sweep 與二維 Ground／Excited／Other 面板發布為 measurement，Population 表示 counts 正規化的三態比例。
 Singleshot T1、固定 Tone 與 Gain／Freq Tone sweep 用 typed sampling，analyze 允許 cfg=None。
 普通 T1 與固定 tone 接受三種 classifier，每類一欄。Result 直接放具名統計 `stats`，帶著類別名稱和讀錯機率表，用 `estimate_population(s.state)` 得到比例與誤差。兩類用兩態擬合，三類用三態擬合，見 [`fit_population_decay`](../../../lib/zcu_tools/analysis/fitting/multi_decay.py)。兩者用同一型別回傳 `decay_times`（主模在前，兩態只有一個）和同次 joint fit 的 `fit_quality`。Tone sweep 保留 host rounds 與完整 outer-row 篩選，Analyze 發布 `populations` 熱圖和只含四條速率的 `fit`。
-T1／Tone 的 `measurement` 含 g／e 起始曲線，每類一欄。Tone sweep 的 `measurement` 含六格熱圖，`latest` 顯示最新掃描點的兩格曲線。
+T1／Tone 的 `measurement` 分開顯示未施加 π 與施加 π 的兩種準備，每類一欄。Tone sweep 的 `measurement` 含六格熱圖，`latest` 顯示最新掃描點的兩格曲線。
+
+單發 Amp／Len Rabi 和四個 T1 入口新寫 [Native major 4](../../../docs/storage-format-history/2026-12-29-singleshot-rabi-t1-native-v4.md)。T1 的準備索引固定為 0（不施加 π）和 1（施加 π）；它不是量得的初態。各 T1 的 `stats.state` 提供當次的類別與條件計數。Gain／Freq tone sweep 分別保存 `Gain`／`Frequency`，仍只接受 g/e/Other 的 circle 分類。
 
 ## AC Stark
 

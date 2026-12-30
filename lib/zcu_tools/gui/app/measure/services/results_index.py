@@ -10,13 +10,11 @@ from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from zcu_tools.datafile import JsonObject, read_doc, read_docs
 from zcu_tools.resources.entry import validate_path_segment
 from zcu_tools.resources.entry.aliases import AliasValue
-
-_JSON = TypeAdapter(JsonObject)
 
 
 class _SavedSnapshot(BaseModel):
@@ -462,7 +460,7 @@ def _select_member(paths: tuple[Path, ...], selector: str, *, kind: str) -> Path
 
 def _read_json(path: Path) -> JsonObject:
     try:
-        return _JSON.validate_json(path.read_bytes())
+        return RootModel[JsonObject].model_validate_json(path.read_bytes()).root
     except ValueError as error:
         raise ValueError(f"{path}: {error}") from error
 

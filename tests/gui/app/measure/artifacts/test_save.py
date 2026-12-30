@@ -287,8 +287,10 @@ def test_data_save_writes_both_formats_and_resave_keeps_run_identity(
     assert metadata_from_container(stored).run_id == session.metadata.run_id
     assert metadata_from_container(stored).started_at == session.metadata.started_at
     assert metadata_from_container(stored).snapshot == session.metadata.snapshot
-    variable = next(iter(stored.vars.values()))
-    np.testing.assert_allclose(variable.axes[0].values, [1e9, 1.001e9, 1.002e9])
+    variable = stored.vars["signal"]
+    np.testing.assert_array_equal(
+        stored.vars["frequency"].values, [1e9, 1.001e9, 1.002e9]
+    )
     np.testing.assert_array_equal(variable.values, [1 + 2j, 3 - 4j, 5 + 6j])
     second = session.save(origin=CommandOrigin("mcp"))
     assert second.run_id == first.run_id
@@ -832,7 +834,7 @@ def test_save_encoding_and_io_complete_on_owner_with_member_failure_isolation(
     native_session: NativeSaveSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from matplotlib.figure import Figure
-    from zcu_tools.experiment.artifacts import saving as artifact_saving
+    from zcu_tools.experiment import native_persistence
 
     session = native_session
     plots = declare_panes(session)
@@ -840,7 +842,7 @@ def test_save_encoding_and_io_complete_on_owner_with_member_failure_isolation(
     encoded: list[Figure] = []
     io_threads: list[int] = []
     render = Figure.savefig
-    native_write = artifact_saving.save
+    native_write = native_persistence.save
 
     def encode(figure: Figure, sink: BytesIO, *, format: str, dpi: float) -> None:
         assert threading.get_ident() == owner_id
@@ -859,7 +861,8 @@ def test_save_encoding_and_io_complete_on_owner_with_member_failure_isolation(
         native_write(destination, container, replace=replace)
 
     monkeypatch.setattr(Figure, "savefig", encode)
-    monkeypatch.setattr(artifact_saving, "save", write)
+    # The report has no writer thread ID; observe and delegate the real Native write.
+    monkeypatch.setattr(native_persistence, "save", write)
     completed = session.save_artifacts()
     assert encoded == [plots["fit"], plots["residual"]]
     assert io_threads and all(thread == owner_id for thread in io_threads)

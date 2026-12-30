@@ -11,28 +11,39 @@ from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.singleshot import ReferenceIQAnalysis, analyze_reference_iq
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_shots,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, TimelineBuilder
 
+from zcu_lab.v2.singleshot._calibration_labber import raw_iq_labber_variables
 from zcu_lab.v2.support.singleshot.util import raw_shots_to_signal
 
 
 @dataclass(frozen=True)
-class QutritPopulationResult:
+class QutritPopulationResult(BaseResult):
     """signals: (3,shots) complex mean-sample ADC IQ, not classified populations.
 
-    prepared_states: [0,1,2] names g/no pulse, e/pi01, f/pi03 then pi32 rows.
-    shot_indices: zero-based acquired shot axis. Unfinished rows remain NaN.
+    Rows are the g/no pulse, e/pi01 and f/pi03 then pi32 preparations.
+    Columns follow shot order. Unfinished rows remain NaN.
     These labels describe requested preparations, not guaranteed pure states.
     """
 
-    signals: NDArray[np.complex128]
-    shot_indices: NDArray[np.int64]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=(Dim("Prepared State", labels=("g", "e", "f")), "Shot Index"),
+            unit="a.u.",
+        ),
+    ]
 
 
 class QutritPopulationCfg(ConfigBase):
@@ -81,26 +92,12 @@ class QutritPopulationCfg(ConfigBase):
 class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg]):
     """Acquire reference IQ and report preparation-coordinate readout diagnostics."""
 
-    AXES_SPEC: ClassVar[AxesSpec[QutritPopulationResult, QutritPopulationCfg]] = (
-        AxesSpec(
-            axes=(
-                AxesSpec.Axis(
-                    "shot_indices", label="Shot Index", unit="None", dtype=np.int64
-                ),
-                AxesSpec.Axis(
-                    values=(0, 1, 2),
-                    label="Prepared State",
-                    unit="None",
-                    dtype=np.int64,
-                ),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
-            result_type=QutritPopulationResult,
-            cfg_type=QutritPopulationCfg,
-            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
-            cfg_schema_version="4.0",
-            tag="singleshot/qutrit_population",
-        )
+    RUN_SPEC: ClassVar[RunSpec[QutritPopulationResult, QutritPopulationCfg]] = RunSpec(
+        tag="singleshot/qutrit_population",
+        result_type=QutritPopulationResult,
+        cfg_type=QutritPopulationCfg,
+        cfg_schema_version="4.0",
+        labber_builder=raw_iq_labber_variables,
     )
 
     def run(
@@ -109,7 +106,7 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
         """Acquire g/no pulse, e/pi01, f/pi03 then pi32, followed by readout.
 
         Use one acquire round with shots repetitions per row.
-        Return complex ADC IQ (3,shots) with explicit preparation/shot axes.
+        Return complex ADC IQ (3,shots).
         Cancellation leaves unfinished rows NaN; analysis rejects partial data.
         No reset or preparation pulse is emitted for g. The operator must supply
         measured pulse calibrations and a relaxation interval suitable for g.
@@ -128,8 +125,8 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
         figure.show()
         buffer = SignalBuffer((3, cfg.shots), on_update=update)
         # 2. Compare no pulse, pi01, and pi03-then-pi32 preparations with raw readout.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for label, step in sched.scan("preparation", [0, 1, 2]):
+        with Schedule(scope=context.scope) as sched:
+            for i, label, step in sched.scan("preparation", [0, 1, 2]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.shots,
@@ -147,11 +144,9 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
                 )
                 if shots is None:
                     break
-                buffer[step].set(raw_shots_to_signal(shots, program)[0])
-        return QutritPopulationResult(
-            signals=buffer.array,
-            shot_indices=np.arange(cfg.shots, dtype=np.int64),
-        )
+                buffer[i] = raw_shots_to_signal(shots, program)[0]
+        buffer.flush_pending_update()
+        return QutritPopulationResult(signals=buffer.array)
 
     def analyze(
         self,
@@ -162,7 +157,7 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
     ) -> ReferenceIQAnalysis:
         """Split acquired IQ into training/evaluation halves and publish diagnostics.
 
-        Only result.signals and prepared_states enter numerical analysis. cfg may
+        Only result.signals enters numerical analysis. cfg may
         be None. Output includes raw/corrected evaluation fractions, training
         confusion, label errors, separation and matrix quality. Correction keeps
         negative/above-one estimates and refers to preparation coordinates, not
@@ -171,7 +166,7 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
         # 1. Split reference IQ for training and evaluation without clipping correction.
         del options
         result = analyze_reference_iq(
-            source.result.signals, np.array([0, 1, 2], dtype=np.int64)
+            source.result.signals, np.arange(3, dtype=np.int64)
         )
         # 2. Compare the acquisition IQ with trained reference centers.
         _, cloud_ax = plots.subplots(num="references", layout="constrained")

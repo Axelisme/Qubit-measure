@@ -13,14 +13,13 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.analysis.fitting.spectrum import SpectrumFit
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -53,11 +52,12 @@ from .._conditional_spectra import (
     heralded_return_spectra,
     summarize_dips,
 )
+from .._phase_persistence import count_variables
 from .._readout import HeraldedPairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
-class HeraldedSpectroscopyResult:
+class HeraldedSpectroscopyResult(BaseResult):
     """Unnormalized float64 counts (F, 4, C1, C2, C1, C2) and their F probe RFs in MHz.
 
     The second sums axis is the X mask played after the herald: II, IX, XI, XX
@@ -67,8 +67,22 @@ class HeraldedSpectroscopyResult:
     and survive cancellation; unmeasured points stay NaN.
     """
 
-    frequencies: NDArray[np.float64]
-    stats: HeraldedPairStats
+    frequencies: Annotated[NDArray[np.float64], DataMeta("Probe frequency", unit="MHz")]
+    stats: Annotated[
+        HeraldedPairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                "Probe frequency",
+                Dim("X mask", labels=("II", "IX", "XI", "XX")),
+                "Herald Qubit1",
+                "Herald Qubit2",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 class HeraldedSpectroscopyCfg(ConfigBase):
@@ -177,30 +191,6 @@ class HeraldedSpectroscopyCfg(ConfigBase):
         return self
 
 
-def restore_result(
-    data: GroupedLoadData[HeraldedSpectroscopyCfg],
-) -> HeraldedSpectroscopyResult:
-    """Restore summed counts and their frequency axis from a native file.
-
-    Files without counts or class labels raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    return HeraldedSpectroscopyResult(
-        frequencies=sums.axes[5].astype(np.float64),
-        stats=HeraldedPairStats(
-            sums.z, classes=data.run_values.readout_classes("stats.classes")
-        ),
-    )
-
-
-_STATES = ("gg", "ge", "eg", "ee")  # Herald XOR X mask, on Qubit1, Qubit2.
-_RETURNS = ("ee", "eg", "ge", "gg")  # What the double Xπ makes of each state.
-_MARKERS = ("o", "s", "^", "D")
-_MARKER_SIZE = 4
-_CAP_SIZE = 1.6
-
-
 def _by_mask(counts: NDArray[np.float64]) -> NDArray[np.float64]:
     """Combine the two hardware mask loops into II, IX, XI, XX order."""
     return counts.reshape(*counts.shape[:-6], 4, *counts.shape[-4:])
@@ -221,45 +211,17 @@ class HeraldedSpectroscopyExp(
     """Compare the four transitions, naming each state by herald XOR X mask."""
 
     # ADR-0093: classify during acquisition and persist the joint class counts.
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[HeraldedSpectroscopyResult, HeraldedSpectroscopyCfg]
-    ] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec.generated_arange(label="herald_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="herald_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="X mask (0=II, 1=IX, 2=XI, 3=XX)",
-                        unit="",
-                        values=(0, 1, 2, 3),
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Probe frequency",
-                        unit="Hz",
-                        field_name="frequencies",
-                        scale=1e6,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Herald × terminal class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
+    RUN_SPEC: ClassVar[RunSpec[HeraldedSpectroscopyResult, HeraldedSpectroscopyCfg]] = (
+        RunSpec(
+            tag="two_qubit/conditional_spectroscopy_heralded",
+            result_type=HeraldedSpectroscopyResult,
+            cfg_type=HeraldedSpectroscopyCfg,
+            cfg_schema_version="6.1",
+            labber_builder=lambda result: count_variables(
+                result.stats,
+                Axis("Probe frequency", "Hz", result.frequencies * 1e6),
             ),
-        ),
-        result_type=HeraldedSpectroscopyResult,
-        cfg_type=HeraldedSpectroscopyCfg,
-        # ADR-0063: Both qubits now accept linear and centroid3 as well as circle.
-        cfg_schema_version="6.1",
-        tag="two_qubit/conditional_spectroscopy_heralded",
-        result_builder=restore_result,
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+        )
     )
 
     def run(
@@ -336,14 +298,17 @@ class HeraldedSpectroscopyExp(
         )
         fig.suptitle("Heralded conditional spectroscopy", fontsize=15)
         _label_axes(ax, corrected=corrected)
+        # Herald XOR X mask, on Qubit1, Qubit2.
+        states = ("gg", "ge", "eg", "ee")
+        # Two Xπ pulses flip both bits before readout.
         traces = [
-            live_errorbar(
-                ax, label=f"{state} → P({back})", capsize=_CAP_SIZE, marker=marker
+            live_errorbar(ax, label=f"{state} → P({back})", capsize=1.6, marker=marker)
+            for state, back, marker in zip(
+                states, reversed(states), ("o", "s", "^", "D"), strict=True
             )
-            for state, back, marker in zip(_STATES, _RETURNS, _MARKERS, strict=True)
         ]
         for line in ax.get_lines():
-            line.set_markersize(_MARKER_SIZE)
+            line.set_markersize(4)
         ax.legend(loc="lower left", title="Preparation → readout", title_fontsize=10)
         fig.show()
 
@@ -361,11 +326,12 @@ class HeraldedSpectroscopyExp(
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 context.soc,
+                out=buffer,
                 reducer=reducer,
                 rounds=config.rounds,
                 options=RunOptions(),
@@ -414,6 +380,7 @@ class HeraldedSpectroscopyExp(
         ax, table = fig.axes
         fig.suptitle("Heralded conditional spectroscopy", fontsize=15)
         _label_axes(ax, corrected=corrected)
+        markers = ("o", "s", "^", "D")
         for state, fit in enumerate(fits):
             fitted = not isinstance(fit, str)
             ax.errorbar(
@@ -421,17 +388,17 @@ class HeraldedSpectroscopyExp(
                 values[state],
                 yerr=errors[state],
                 color=f"C{state}",
-                marker=_MARKERS[state],
-                markersize=_MARKER_SIZE,
+                marker=markers[state],
+                markersize=4,
                 linestyle="none" if fitted else "-",
                 linewidth=0.9,
-                capsize=_CAP_SIZE,
+                capsize=1.6,
                 alpha=0.65,
             )
             if fitted:
                 _draw_fit(ax, fit, f"C{state}")
         _draw_legend(ax, fits)
-        _draw_tables(table, fits)
+        _draw_tables(table, fits, markers)
         return summarize_dips(fits)
 
 
@@ -471,7 +438,9 @@ def _draw_legend(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
     ax.legend(handles=handles, loc="lower left")
 
 
-def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
+def _draw_tables(
+    ax: Axes, fits: tuple[SpectrumFit | str, ...], markers: tuple[str, ...]
+) -> None:
     """List each state's fit on the left and its signed detunings on the right.
 
     A detuning is the column's fitted center minus the row's. A state without a
@@ -491,7 +460,9 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
     )
     columns = (0.075, 0.216, 0.365, 0.507, 0.635, 0.709, 0.790, 0.871, 0.952)
     headers = ("Prep → readout", "Fit window", "Center ± SE", "FWHM ± SE", "Target")
-    for x, header in zip(columns, (*headers, *_STATES), strict=True):
+    states = ("gg", "ge", "eg", "ee")
+    returns = states[::-1]
+    for x, header in zip(columns, (*headers, *states), strict=True):
         ax.text(
             x, 4.5, header, fontsize=10, fontweight="bold", ha="center", va="center"
         )
@@ -499,8 +470,8 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
         y = 3.5 - row
         if row % 2:
             ax.axhspan(y - 0.5, y + 0.5, color="#f3f7fa", linewidth=0, zorder=0)
-        ax.plot(0.019, y, marker=_MARKERS[row], color=f"C{row}", markersize=6)
-        name = f"{_STATES[row]} → P({_RETURNS[row]})"
+        ax.plot(0.019, y, marker=markers[row], color=f"C{row}", markersize=6)
+        name = f"{states[row]} → P({returns[row]})"
         if isinstance(fit, str):
             cells = [name, "", fit, ""]
         else:
@@ -510,7 +481,7 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
                 f"{fit.freq:.3f} ± {fit.freq_err:.3f}",
                 f"{fit.fwhm:.3f} ± {fit.fwhm_err:.3f}",
             ]
-        cells.append(_STATES[row])
+        cells.append(states[row])
         for column, other in enumerate(fits):
             if column == row:
                 cells.append("—")

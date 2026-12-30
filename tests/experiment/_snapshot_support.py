@@ -3,7 +3,7 @@
 from typing import ClassVar
 
 from zcu_tools.device import FakeDevice
-from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
+from zcu_tools.experiment import Experiment, RunRecord, RunSpec
 from zcu_tools.experiment.context import RunContext
 
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
@@ -24,7 +24,7 @@ class SnapshotCore(SavingCore):
 class SnapshotRecordCore(Experiment[RunRecord[SavingCfg, SavingResult], SavingCfg]):
     """GUI record producer used behind the real BaseAdapter.run method."""
 
-    AXES_SPEC: ClassVar[AxesSpec[SavingResult, SavingCfg]] = SavingCore.AXES_SPEC
+    RUN_SPEC: ClassVar[RunSpec[SavingResult, SavingCfg]] = SavingCore.RUN_SPEC
 
     def run(
         self, cfg: SavingCfg, *, context: RunContext

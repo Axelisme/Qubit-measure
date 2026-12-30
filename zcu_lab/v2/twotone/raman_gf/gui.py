@@ -41,7 +41,7 @@ def _summary_lines(source: RunRecord[RamanGFCfg, RamanGFResult]) -> tuple[str, .
 
 
 DEFINITION = Adapter(
-    spec=RamanGFExp.AXES_SPEC,
+    spec=RamanGFExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

@@ -106,7 +106,7 @@ def _stark_summary_lines(source: AcStarkRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=AcStarkExp.AXES_SPEC,
+    spec=AcStarkExp.RUN_SPEC,
     make_form=_AcStark_make_form,
     run=_run_acstark,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

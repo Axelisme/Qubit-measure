@@ -56,7 +56,7 @@ def _writeback(req: WritebackRequest[_Run, AutoSearchAnalysis]) -> list[Writebac
 
 
 DEFINITION = Adapter(
-    spec=ReadoutTuneAutoExp.AXES_SPEC,
+    spec=ReadoutTuneAutoExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(

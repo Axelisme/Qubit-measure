@@ -1,7 +1,7 @@
 """Acquisition boundary for the independent offline run stage."""
 
 from datetime import datetime, timezone
-from typing import Protocol, TypeVar
+from typing import Protocol
 
 from qick import QickConfig
 
@@ -18,10 +18,8 @@ from ..base import Experiment
 from ..context import RunContext
 from ..metadata import RunMetadata, RunSnapshot
 from ..records import RunRecord
+from ..run_spec import RunSpec
 from ..scope import Scope
-
-_Cfg = TypeVar("_Cfg", bound=ConfigBase)
-_Result = TypeVar("_Result")
 
 
 class AcquisitionEnvironment(Protocol):
@@ -43,19 +41,20 @@ class AcquisitionEnvironment(Protocol):
         ...
 
 
-def acquire_record(
-    experiment: Experiment[_Result, _Cfg],
-    cfg: _Cfg,
+def acquire_record[ResultT, CfgT: ConfigBase](
+    experiment: Experiment[ResultT, CfgT],
+    cfg: CfgT,
     environment: AcquisitionEnvironment,
     plots: Plots,
-) -> RunRecord[_Cfg, _Result]:
+    spec: RunSpec[ResultT, CfgT],
+) -> RunRecord[CfgT, ResultT]:
     """Acquire one record with fresh Scope and caller-owned hardware and plots.
 
-    experiment must declare AXES_SPEC and run cfg's concrete model type.
+    spec supplies the experiment tag; cfg must match its concrete model.
     Pass a deep cfg copy to run, preserving the caller's cfg in the returned
     RunRecord. Capture software provenance, connected device settings and UTC
     start/finish times. Completion is stopped when this run's Scope is cancelled,
-    otherwise complete. Missing AXES_SPEC raises ValueError.
+    otherwise complete.
     environment supplies soc, soccfg and devices; never close or rewire them.
     plots receives live figures; its caller owns finish/release. Scope is released
     on return or failure. Capture/run failures propagate without making a record.
@@ -74,9 +73,6 @@ def acquire_record(
         started = datetime.now(timezone.utc)
         result = experiment.run(cfg.model_copy(deep=True), context=context)
         finished = datetime.now(timezone.utc)
-        spec = experiment.AXES_SPEC
-        if spec is None:
-            raise ValueError("Probe requires experiment.AXES_SPEC")
         return RunRecord(
             cfg,
             result,

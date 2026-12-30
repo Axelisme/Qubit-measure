@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pytest
@@ -23,7 +24,7 @@ from zcu_tools.program.v2 import (
     Classify,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
+    product_sums,
 )
 from zcu_tools.program.v2.modules import ModuleCfgFactory, PulseCfg
 from zcu_tools.program.v2.modules.herald import MuxHeraldResetCfg
@@ -143,8 +144,14 @@ def test_program_applies_mask_from_a_test_module(environment: SimulationEnvironm
     raw = np.array([[[[1, 0], [4, 6]], [[-1, 0], [90, 90]]]])
     deliver_rounds(environment, {0: raw * program.ro_chs[0]["length"]})
 
-    with Schedule(SignalBuffer((1,)), scope=Scope("run")) as schedule:
-        result = run_acquire(schedule, program, environment.soc, remove_offset=False)
+    with Schedule(scope=Scope("run")) as schedule:
+        result = run_acquire(
+            schedule,
+            program,
+            environment.soc,
+            out=SignalBuffer((1,)),
+            remove_offset=False,
+        )
         np.testing.assert_array_equal(result, [2 + 3j])
 
 
@@ -197,21 +204,26 @@ def test_herald_reset_masks_terminal_average_and_classification(
     )
     raw = normalized * program.ro_chs[0]["length"]
     deliver_rounds(environment, {0: raw}, {0: raw})
-    with Schedule(SignalBuffer((1,)), scope=Scope("run", "herald")) as schedule:
-        averaged = run_acquire(schedule, program, environment.soc, remove_offset=False)
+    with Schedule(scope=Scope("run", "herald")) as schedule:
+        averaged = run_acquire(
+            schedule,
+            program,
+            environment.soc,
+            out=SignalBuffer((1,)),
+            remove_offset=False,
+        )
         np.testing.assert_array_equal(averaged, [2 + 1j])
-    with Schedule(
-        SignalBuffer((1, 2), dtype=np.float64), scope=Scope("run", "herald")
-    ) as schedule:
+    with Schedule(scope=Scope("run", "herald")) as schedule:
         counts = run_acquire_reduced(
             schedule,
             program,
             environment.soc,
-            reducer=shot_sums(program, [Classify("signal")]),
+            out=SignalBuffer((1, 2), dtype=np.float64),
+            reducer=product_sums(program, [Classify("signal")]),
         )
         np.testing.assert_array_equal(counts, [[1, 1]])
     with pytest.raises(ValueError, match="filter"):
-        shot_sums(program, [IQ("filter")])
+        product_sums(program, [IQ("filter", offset_corrected=False)])
     request = environment.soc.binding.last_request
     assert request is not None
     timeline = request.materialize_point(0)
@@ -264,13 +276,12 @@ def test_mux_herald_hides_its_reads_after_a_balanced_branch() -> None:
             iq = np.stack((i, np.zeros_like(i)), axis=-1)
             raw[ch] = np.stack((iq, iq)) * program.ro_chs[ch]["length"]
         deliver_rounds(env, raw, raw)
-        with Schedule(
-            SignalBuffer((3, 2, 2, 2), dtype=np.float64), scope=Scope("run")
-        ) as schedule:
+        with Schedule(scope=Scope("run")) as schedule:
             averaged = run_acquire(
                 schedule,
                 program,
                 env.soc,
+                out=SignalBuffer((3, 2, 2, 2), dtype=np.float64),
                 options=RunOptions(converter=np.stack),
                 remove_offset=False,
             )
@@ -282,14 +293,13 @@ def test_mux_herald_hides_its_reads_after_a_balanced_branch() -> None:
                     [[[5, 0], [5, 0]], [[4, 0], [4, 0]]],
                 ],
             )
-        with Schedule(
-            SignalBuffer((2, 3, 2), dtype=np.float64), scope=Scope("run")
-        ) as schedule:
+        with Schedule(scope=Scope("run")) as schedule:
             counts = run_acquire_reduced(
                 schedule,
                 program,
                 env.soc,
-                reducer=shot_sums(
+                out=SignalBuffer((2, 3, 2), dtype=np.float64),
+                reducer=product_sums(
                     program, [Classify("signal", tone=0), Classify("signal", tone=2)]
                 ),
             )
@@ -331,14 +341,13 @@ def test_selected_mux_tones_keep_herald_and_classes_on_their_own_adc() -> None:
             iq = np.stack((i, np.zeros_like(i)), axis=-1)
             raw[ch] = iq * program.ro_chs[ch]["length"]
         deliver_rounds(env, raw)
-        with Schedule(
-            SignalBuffer((1, 3, 3), dtype=np.float64), scope=Scope("run")
-        ) as schedule:
+        with Schedule(scope=Scope("run")) as schedule:
             counts = run_acquire_reduced(
                 schedule,
                 program,
                 env.soc,
-                reducer=shot_sums(
+                out=SignalBuffer((1, 3, 3), dtype=np.float64),
+                reducer=product_sums(
                     program, [Classify("signal", tone=0), Classify("signal", tone=1)]
                 ),
             )
@@ -375,11 +384,12 @@ def test_run_acquire_averages_only_kept_iq_over_all_shots_and_completed_rounds(
     signals = SignalBuffer(
         (2,), on_update=lambda data: updates.append(data.copy()), update_interval=1
     )
-    with Schedule(signals, scope=Scope("run", "masked")) as schedule:
+    with Schedule(scope=Scope("run", "masked")) as schedule:
         result = run_acquire(
             schedule,
             program,
             environment.soc,
+            out=signals,
             rounds=3,
             options=RunOptions(stop_condition=lambda: len(updates) == 2),
         )
@@ -418,8 +428,14 @@ def test_run_acquire_intersects_sources_in_order_and_omits_mask_only_adc(
         * program.ro_chs[0]["length"],
     }
     deliver_rounds(environment, raw)
-    with Schedule(SignalBuffer((1,)), scope=Scope("run")) as schedule:
-        result = run_acquire(schedule, program, environment.soc, remove_offset=False)
+    with Schedule(scope=Scope("run")) as schedule:
+        result = run_acquire(
+            schedule,
+            program,
+            environment.soc,
+            out=SignalBuffer((1,)),
+            remove_offset=False,
+        )
         np.testing.assert_array_equal(result, [2 + 1j])
     assert calls == [(1,), (0,)]
 
@@ -499,11 +515,18 @@ def test_run_acquire_rejects_modes_incompatible_with_mask_sources(
     builder.register_shot_mask_source({0: [0]}, lambda iq: iq[0][..., 0, 0] >= 0)
     program = builder.build()
     options = RunOptions[list[NDArray[np.float64]]](converter=lambda _: np.array(0j))
-    with Schedule(SignalBuffer(()), scope=Scope("run")) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         run = run_acquire_decimated if mode == "decimated" else run_acquire
-        kwargs = {"threshold": 0} if mode == "threshold" else {}
+        kwargs: dict[str, Any] = {"threshold": 0} if mode == "threshold" else {}
         with pytest.raises(ValueError, match=rf"{reason}.*shot mask source"):
-            run(schedule, program, environment.soc, options=options, **kwargs)
+            run(
+                schedule,
+                program,
+                environment.soc,
+                out=SignalBuffer(()),
+                options=options,
+                **kwargs,
+            )
 
 
 class _DigitReducer:
@@ -541,11 +564,12 @@ def test_run_acquire_reduced_keeps_reducer_state_through_last_completed_round(
         on_update=lambda data: updates.append(data.copy()),
         update_interval=1,
     )
-    with Schedule(signals, scope=Scope("run", "reduced")) as schedule:
+    with Schedule(scope=Scope("run", "reduced")) as schedule:
         result = run_acquire_reduced(
             schedule,
             program,
             environment.soc,
+            out=signals,
             reducer=_DigitReducer(),
             rounds=3,
             options=RunOptions(stop_condition=lambda: len(updates) == 2),
@@ -572,14 +596,13 @@ def test_run_acquire_reduced_counts_only_kept_shots_from_visible_reads(
         * program.ro_chs[0]["length"]
     )
     deliver_rounds(environment, {0: raw})
-    with Schedule(
-        SignalBuffer((2, 6), dtype=np.float64), scope=Scope("run")
-    ) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         result = run_acquire_reduced(
             schedule,
             program,
             environment.soc,
-            reducer=shot_sums(program, [IQ("signal")]),
+            out=SignalBuffer((2, 6), dtype=np.float64),
+            reducer=product_sums(program, [IQ("signal", offset_corrected=False)]),
         )
         np.testing.assert_array_equal(
             result, [[2.0, 5.0, 0.0, 13.0, -1.0, 2.0], [0.0] * 6]

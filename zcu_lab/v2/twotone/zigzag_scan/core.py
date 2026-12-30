@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, ClassVar, Literal
@@ -11,11 +12,18 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as validated_dataclass
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Axis, Experiment
+from zcu_tools.datafile import Axis as DataAxis
+from zcu_tools.datafile import Variable
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+)
+from zcu_tools.experiment.base import persistence_spec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -32,14 +40,14 @@ from zcu_lab.v2.support import live_heatmap
 
 
 @dataclass(frozen=True)
-class ZigZagScanResult:
+class ZigZagScanResult(BaseResult):
     """Mean complex IQ with shape (repetition count, sweep value).
 
     times counts pi rotations, with two X90 pulses per count when selected.
     values is the hardware-rounded gain in a.u. or frequency in MHz.
     """
 
-    times: NDArray[np.int64]
+    times: Annotated[NDArray[np.int64], DataMeta("Times", unit="a.u.")]
     values: NDArray[np.float64]
     signals: NDArray[np.complex128]
 
@@ -143,24 +151,18 @@ def _live_plot(
     return update
 
 
-def zigzag_scan_axes[CfgT: ZigZagScanCommonCfg](
-    cfg_type: type[CfgT], *, tag: str, sweep_axis: Axis
-) -> AxesSpec[ZigZagScanResult, CfgT]:
-    """Map (times, values) IQ and the variant's swept axis to Native storage."""
-    return AxesSpec(
-        axes=(
-            sweep_axis,
-            AxesSpec.Axis("times", label="Times", unit="a.u.", dtype=np.int64),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-        result_type=ZigZagScanResult,
-        cfg_type=cfg_type,
-        cfg_schema_version="4.0",
-        tag=tag,
-    )
+def labber_scan(
+    result: ZigZagScanResult, *, sweep_unit: str, scale: float
+) -> Mapping[str, Variable]:
+    """Export count-by-sweep IQ on the historical Labber axes in storage units."""
+    times = DataAxis("Times", "a.u.", result.times)
+    sweep = DataAxis("Sweep value", sweep_unit, result.values * scale)
+    return {"data": Variable(values=result.signals, axes=(times, sweep), unit="a.u.")}
 
 
-class ZigZagScanBase[CfgT: ZigZagScanCommonCfg](Experiment[ZigZagScanResult, CfgT]):
+class ZigZagScanBase[ResultT: ZigZagScanResult, CfgT: ZigZagScanCommonCfg](
+    Experiment[ResultT, CfgT]
+):
     """Share acquisition and analysis; a gain or frequency subclass supplies the spec."""
 
     Options: ClassVar[type[ZigZagScanAnalyzeOptions]] = ZigZagScanAnalyzeOptions
@@ -173,7 +175,7 @@ class ZigZagScanBase[CfgT: ZigZagScanCommonCfg](Experiment[ZigZagScanResult, Cfg
         """Return the concrete variant's required sweep."""
         raise NotImplementedError
 
-    def run(self, cfg: CfgT, *, context: RunContext) -> ZigZagScanResult:
+    def run(self, cfg: CfgT, *, context: RunContext) -> ResultT:
         """Scan repeated-gate errors versus pulse gain or frequency.
 
         After optional reset and a fixed X90 preparation, repeat the selected
@@ -186,8 +188,8 @@ class ZigZagScanBase[CfgT: ZigZagScanCommonCfg](Experiment[ZigZagScanResult, Cfg
         rounded sweep values and mean IQ.
         analyze selects the value with least signal variation across counts.
         """
-        spec = self.AXES_SPEC
-        if spec is None or not isinstance(cfg, spec.cfg_type):
+        spec = persistence_spec(type(self))
+        if not isinstance(spec, RunSpec) or not isinstance(cfg, spec.cfg_type):
             raise TypeError(
                 "Use the gain or frequency experiment with its matching cfg"
             )
@@ -233,7 +235,7 @@ class ZigZagScanBase[CfgT: ZigZagScanCommonCfg](Experiment[ZigZagScanResult, Cfg
             on_update=update,
         )
         # 3. Amplify rotation errors across repeat counts while sweeping only the repeated gate.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -263,15 +265,17 @@ class ZigZagScanBase[CfgT: ZigZagScanCommonCfg](Experiment[ZigZagScanResult, Cfg
                 builder.emit(Pulse(repeat_on, repeated_cfg))
                 builder.delay_by_timeline()
             builder.emit(Readout("readout", cfg.readout))
-            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(
+                sched, builder.build(), soc, out=signals_buffer, rounds=cfg.rounds
+            )
 
-        return ZigZagScanResult(
+        return spec.result_type(
             times=times, values=values, signals=signals_buffer.array
         )
 
     def analyze(
         self,
-        source: RunRecord[CfgT, ZigZagScanResult],
+        source: RunRecord[CfgT, ResultT],
         options: ZigZagScanAnalyzeOptions,
         *,
         plots: Plots,

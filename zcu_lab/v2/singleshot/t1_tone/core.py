@@ -13,14 +13,13 @@ from zcu_tools.analysis.fitting.multi_decay import (
 )
 from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -49,19 +48,18 @@ from zcu_tools.program.v2 import (
 )
 from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 
+from zcu_lab.v2.singleshot._calibration_labber import count_variables
 from zcu_lab.v2.support import live_errorbar
-
-_CLASS_COLORS = ("tab:blue", "tab:red", "tab:green")
 
 
 class T1WithToneStats(ProductSums):
-    """Shot counts of the final readout, by exposure and by preparation (0 = g, 1 = e)."""
+    """Final readout counts by exposure and π-pulse preparation index."""
 
     state = Classify("readout")
 
 
 @dataclass(frozen=True)
-class T1WithToneResult:
+class T1WithToneResult(BaseResult):
     """Probe exposure times in us and shot counts summed over acquired rounds.
 
     stats counts have axes (exposure, preparation, class). Preparation is 0
@@ -69,20 +67,20 @@ class T1WithToneResult:
     calibration used in this run. Unmeasured entries are NaN.
     """
 
-    lengths: NDArray[np.float64]
-    stats: T1WithToneStats
+    lengths: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
+    stats: Annotated[
+        T1WithToneStats,
+        DataMeta(
+            "Class counts",
+            dims=("Time", Dim("Initial State", size=2), "Readout class"),
+            unit="count",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
 class T1WithToneAnalyzeOptions:
     skip: int = Field(default=0, ge=0)
-
-
-def _sum_rounds(data: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Sum acquired host rounds, leaving entirely unmeasured cells as NaN."""
-    acquired = np.any(np.isfinite(data), axis=0)
-    totals = np.nansum(data, axis=0)
-    return np.where(acquired, totals, np.nan)
 
 
 class T1WithToneCfg(ConfigBase):
@@ -155,45 +153,20 @@ class T1WithToneCfg(ConfigBase):
     ]
 
 
-def restore_t1_with_tone(data: GroupedLoadData[T1WithToneCfg]) -> T1WithToneResult:
-    """Rebuild the exposures and the counts with their classes from a native file."""
-    counts = data.variable("counts")
-    classes = data.run_values.readout_classes("stats.classes")
-    return T1WithToneResult(counts.axes[-1], T1WithToneStats(counts.z, classes=classes))
-
-
 class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
     Options: ClassVar[type[T1WithToneAnalyzeOptions]] = T1WithToneAnalyzeOptions
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[T1WithToneResult, T1WithToneCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="counts",
-                    axes=(
-                        VariableAxisSpec.generated_arange(
-                            label="Population", unit="None"
-                        ),
-                        VariableAxisSpec(
-                            values=(0, 1),
-                            label="Initial State",
-                            unit="None",
-                            dtype=np.int64,
-                        ),
-                        VariableAxisSpec(
-                            field_name="lengths", label="Time", unit="s", scale=1e-6
-                        ),
-                    ),
-                    z=VariableZSpec("stats.sums", label="Class counts", unit="count"),
-                ),
-            ),
-            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-            result_type=T1WithToneResult,
-            cfg_type=T1WithToneCfg,
-            cfg_schema_version="5.0",
-            tag="singleshot/t1/t1_with_tone",
-            result_builder=restore_t1_with_tone,
-        )
+    RUN_SPEC: ClassVar[RunSpec[T1WithToneResult, T1WithToneCfg]] = RunSpec(
+        result_type=T1WithToneResult,
+        cfg_type=T1WithToneCfg,
+        tag="singleshot/t1/t1_with_tone",
+        cfg_schema_version="5.0",
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Time", "s", result.lengths * 1e-6),
+            Axis("Initial State", "None", np.arange(2)),
+            unit="count",
+        ),
     )
 
     def _live_update(
@@ -220,8 +193,9 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
                 ylabel=f"P({labels[column]})",
                 title=("No π pulse", "With π pulse")[preparation],
             )
-            ax.lines[0].set(color=_CLASS_COLORS[column], marker="o", markersize=3)
-            ax.collections[0].set_color(_CLASS_COLORS[column])
+            color = ("tab:blue", "tab:red", "tab:green")[column]
+            ax.lines[0].set(color=color, marker="o", markersize=3)
+            ax.collections[0].set_color(color)
 
         @plots.on_plot_thread
         def update(counts: NDArray[np.float64]):
@@ -290,9 +264,14 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
             dtype=np.float64,
             on_update=self._live_update(context.plots, lengths, reducer.classes),
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
-                sched, program, context.soc, reducer=reducer, rounds=cfg.rounds
+                sched,
+                program,
+                context.soc,
+                out=buffer,
+                reducer=reducer,
+                rounds=cfg.rounds,
             )
         stats = T1WithToneStats(buffer.array, classes=reducer.classes)
         return T1WithToneResult(lengths=lengths, stats=stats)
@@ -333,16 +312,15 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
         first = float(lengths[0])
         programs = {first: build_program(first)}
         reducer = product_sums(programs[first], T1WithToneStats.axes)
-        update = self._live_update(context.plots, lengths, reducer.classes)
         buffer = SignalBuffer(
-            (cfg.rounds, len(lengths), 2, *reducer.feature_shape),
+            (len(lengths), 2, *reducer.feature_shape),
             dtype=np.float64,
-            on_update=lambda data: update(_sum_rounds(data)),
+            on_update=self._live_update(context.plots, lengths, reducer.classes),
         )
         # 3. Reuse one program per duration while adding up the counts of each round.
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             for _, rep in sched.repeat("round", cfg.rounds):
-                for length, step in rep.scan("delay", lengths.tolist()):
+                for i, length, step in rep.scan("delay", lengths.tolist()):
                     if length not in programs:
                         programs[length] = build_program(length)
                     program = programs[length]
@@ -350,10 +328,11 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
                         step,
                         program,
                         context.soc,
+                        out=buffer[i],
+                        accumulate=True,
                         reducer=reducer,
-                        rounds=1,
                     )
-        stats = T1WithToneStats(_sum_rounds(buffer.array), classes=reducer.classes)
+        stats = T1WithToneStats(buffer.array, classes=reducer.classes)
         return T1WithToneResult(lengths=lengths, stats=stats)
 
     def analyze(
@@ -378,7 +357,7 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
         populations, sem = populations[options.skip :], sem[options.skip :]
         labels = s.state.labels
 
-        # 2. Fit both preparations together; 0 is g and 1 is e.
+        # 2. Fit the no-π and with-π preparations together in branch order.
         fit = fit_population_decay(lengths, populations[:, 0], populations[:, 1])
         decay_times = fit.decay_times
 
@@ -406,7 +385,7 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
         curve = fit.curve(dense_time)
         for index, ax in enumerate(fig.axes):
             preparation, column = divmod(index, len(labels))
-            color = _CLASS_COLORS[column]
+            color = ("tab:blue", "tab:red", "tab:green")[column]
             ax.errorbar(
                 lengths,
                 populations[:, preparation, column],

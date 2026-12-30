@@ -7,13 +7,17 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_x180_t1
-from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.stats import (
+    READOUT_CHAIN_STATISTICS,
+    ReadoutChainSums,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -32,27 +36,29 @@ from zcu_lab.v2.chain.report import (
     FittedValueReport,
     PulsedChainAnalysis,
 )
-from zcu_lab.v2.chain.storage import (
-    chain_stat_variables,
-    load_chain_statistics,
-)
 from zcu_lab.v2.chain.t1_wait import T1Sampling, add_t1_wait_sweep
-
-_TITLE = "Readout-chain X180 T1"
-_DELAY_LABEL = "Relaxation delay (µs)"
 
 
 @dataclass(frozen=True)
-class ReadoutChainX180T1Result:
+class ReadoutChainX180T1Result(BaseResult):
     """Actual delays (points,), sums (points, 49), and integer counts (points,)."""
 
-    times: NDArray[np.float64]
+    times: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
     """Swept wait after the X180 module, after hardware rounding, in µs."""
-    sums: NDArray[np.float64]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "sums", dims=("Time", Dim("Statistic", labels=READOUT_CHAIN_STATISTICS))
+        ),
+    ]
     """Normalized IQ statistic sums, or NaNs at points without a completed round."""
-    block_counts: NDArray[np.int64]
+    block_counts: Annotated[
+        NDArray[np.int64], DataMeta("block_counts", dims=("Time",), unit="count")
+    ]
     """Number of read pairs contributing to the per-block terms."""
-    pair_counts: NDArray[np.int64]
+    pair_counts: Annotated[
+        NDArray[np.int64], DataMeta("pair_counts", dims=("Time",), unit="count")
+    ]
     """Number of adjacent pairs of blocks contributing to the across-block terms."""
 
 
@@ -118,33 +124,19 @@ class ReadoutChainX180T1Cfg(ConfigBase):
     ] = 1
 
 
-def _restore_result(
-    data: GroupedLoadData[ReadoutChainX180T1Cfg],
-) -> ReadoutChainX180T1Result:
-    """Restore the delays and three datasets, rejecting mismatched sweep axes."""
-    times, statistics = load_chain_statistics(data)
-    return ReadoutChainX180T1Result(
-        times, statistics.sums, statistics.block_counts, statistics.pair_counts
-    )
-
-
 class ReadoutChainX180T1Exp(
     Experiment[ReadoutChainX180T1Result, ReadoutChainX180T1Cfg]
 ):
     """Drive X180 before each wait and read pair, returning sufficient statistics without raw IQ."""
 
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[ReadoutChainX180T1Result, ReadoutChainX180T1Cfg]
-    ] = GroupedAxesSpec(
-        variables=chain_stat_variables(
-            VariableAxisSpec(field_name="times", label="Time", unit="s", scale=1e-6)
-        ),
-        result_type=ReadoutChainX180T1Result,
-        cfg_type=ReadoutChainX180T1Cfg,
-        cfg_schema_version="2.0",
-        tag="chain/x180_t1",
-        result_builder=_restore_result,
-        labber_layout="independent",
+    RUN_SPEC: ClassVar[RunSpec[ReadoutChainX180T1Result, ReadoutChainX180T1Cfg]] = (
+        RunSpec(
+            tag="chain/x180_t1",
+            result_type=ReadoutChainX180T1Result,
+            cfg_type=ReadoutChainX180T1Cfg,
+            cfg_schema_version="2.0",
+            labber_layout="independent",
+        )
     )
 
     def run(
@@ -164,7 +156,11 @@ class ReadoutChainX180T1Exp(
             builder, cfg.delay, sampling=cfg.sampling, soccfg=context.soccfg
         )
         _, ax = context.plots.subplots(num="measurement", figsize=(12, 9))
-        ax.set(title=_TITLE, xlabel=_DELAY_LABEL, ylabel="Read-pair correlation")
+        ax.set(
+            title="Readout-chain X180 T1",
+            xlabel="Relaxation delay (µs)",
+            ylabel="Read-pair correlation",
+        )
 
         # 2. Start the swept wait after X180; then make two identical reads.
         def drive_and_wait(phase_deg: float) -> None:
@@ -226,7 +222,7 @@ class ReadoutChainX180T1Exp(
             )
             lines.append(f"X180 leakage to f = {percent}")
         fig, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
-        ax.set(title=_TITLE, xlabel=_DELAY_LABEL)
+        ax.set(title="Readout-chain X180 T1", xlabel="Relaxation delay (µs)")
         draw_pulsed_chain_fit(ax, fit, lines)
         fig.show()
         return report

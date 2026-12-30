@@ -23,14 +23,11 @@ from zcu_tools.analysis.fitting.spectrum import (
     fit_spectrum,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -62,6 +59,7 @@ from zcu_lab.v2.support.rabi_duration import (
     fit_duration_rates,
 )
 
+from .._phase_persistence import count_variables
 from .._rabi_scan import RabiScanResult
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 from .._target_state import (
@@ -75,11 +73,16 @@ from .._value_text import with_error
 
 @dataclass(frozen=True)
 class ChevronResult(RabiScanResult):
-    """Common drive frequencies in MHz, played durations in µs and (F, D, 3, 3) counts.
+    """Common drive frequencies in MHz, played durations in µs and (F, D, C1, C2) counts.
 
     The last two stats axes are the saved terminal classes for Qubit1 and Qubit2. Unmeasured
     points are NaN. Counts are float64 totals, not normalized probabilities.
     """
+
+    coordinates: Annotated[
+        NDArray[np.float64],
+        DataMeta("Common drive frequency", dims=("Drive coordinate",), unit="MHz"),
+    ]
 
 
 @dataclass(frozen=True)
@@ -240,22 +243,6 @@ class ChevronCfg(ConfigBase):
         return self
 
 
-def restore_result(data: GroupedLoadData[ChevronCfg]) -> ChevronResult:
-    """Restore summed counts with their frequency and duration axes from a native file.
-
-    Files without sums or saved readout classes raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    return ChevronResult(
-        coordinates=sums.axes[3].astype(np.float64),
-        durations=sums.axes[2].astype(np.float64),
-        stats=PairStats(
-            sums.z, classes=data.run_values.readout_classes("stats.classes")
-        ),
-    )
-
-
 def _return_label(target: TargetState) -> str:
     """Name the joint probability that reads as an unchanged target state."""
     qubit1, qubit2 = return_outcome(target)
@@ -315,40 +302,16 @@ def _build_program(
 class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
     """Scan the drives' common frequency and duration for one target state."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[ChevronResult, ChevronCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="Drive duration",
-                        unit="s",
-                        field_name="durations",
-                        scale=1e-6,
-                    ),
-                    VariableAxisSpec(
-                        label="Common drive frequency",
-                        unit="Hz",
-                        field_name="coordinates",
-                        scale=1e6,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Terminal class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[ChevronResult, ChevronCfg]] = RunSpec(
+        tag="two_qubit/chevron",
         result_type=ChevronResult,
         cfg_type=ChevronCfg,
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
         cfg_schema_version="7.2",
-        tag="two_qubit/chevron",
-        result_builder=restore_result,
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Common drive frequency", "Hz", result.coordinates * 1e6),
+            Axis("Drive duration", "s", result.durations * 1e-6),
+        ),
     )
 
     def run(self, config: ChevronCfg, *, context: RunContext) -> ChevronResult:
@@ -414,16 +377,26 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
             dtype=np.float64,
             on_update=lambda sums: update_view(stats(sums)),
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             if hardware_duration:
                 run_acquire_reduced(
-                    sched, first, context.soc, reducer=reducer, rounds=config.rounds
+                    sched,
+                    first,
+                    context.soc,
+                    out=buffer,
+                    reducer=reducer,
+                    rounds=config.rounds,
                 )
             else:
-                for duration, step in sched.scan("duration", durations.tolist()):
+                for i, duration, step in sched.scan("duration", durations.tolist()):
                     prog = first if duration == first_duration else build(duration)
                     run_acquire_reduced(
-                        step, prog, context.soc, reducer=reducer, rounds=config.rounds
+                        step,
+                        prog,
+                        context.soc,
+                        out=buffer[i],
+                        reducer=reducer,
+                        rounds=config.rounds,
                     )
         return ChevronResult(frequencies, durations, stats(buffer.array))
 

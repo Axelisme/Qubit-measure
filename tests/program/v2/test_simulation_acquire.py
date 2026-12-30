@@ -13,7 +13,7 @@ from zcu_tools.program.acquisition import StoppedPartialAcquireError
 from zcu_tools.program.v2.builder import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
-from zcu_tools.program.v2.read_axes import IQ, Classify, shot_sums, split_sums
+from zcu_tools.program.v2.read_axes import IQ, Classify, IQStats, product_sums
 from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.program.v2.timeline import TimelineProgramV2
 from zcu_tools.simulate.boundary import (
@@ -97,7 +97,7 @@ def test_builder_program_acquires_and_sums_tagged_readouts():
         np.testing.assert_array_equal(averaged[0], 0)
         result = prog.acquire_reduced(
             env.soc,
-            reducer=shot_sums(prog, [IQ("herald"), IQ("signal")]),
+            reducer=product_sums(prog, [IQ("herald"), IQ("signal")]),
             rounds=2,
             progress=False,
         )
@@ -450,7 +450,8 @@ def assert_conditional_sums(value, completed):
     )
     np.testing.assert_array_equal(value, expected)
     with np.errstate(all="raise"):
-        counts, means = split_sums(value)
+        stats = IQStats(value)
+        counts, means = stats.count, stats.mean
     np.testing.assert_array_equal(counts[:, 0], [1 if completed == 1 else 3, 0])
     assert means[0, 0] == (2 - 2j if completed == 1 else 8 - 8j)
     assert np.isnan(means[1, 0].real) and np.isnan(means[1, 0].imag)
@@ -492,7 +493,7 @@ def test_reduced_conditional_hooks_means_and_cancellation(
     materialized = []
     hooks = []
     requests = []
-    reducer = shot_sums(
+    reducer = product_sums(
         prog,
         [
             Classify(

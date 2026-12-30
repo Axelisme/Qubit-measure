@@ -17,7 +17,7 @@ from zcu_tools.cfg_model import (
     Template,
     TemplateDef,
 )
-from zcu_tools.experiment import AxesSpec, ZSpec
+from zcu_tools.experiment import BaseResult, RunSpec
 from zcu_tools.gui.app.measure import Registry
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
@@ -35,7 +35,7 @@ _REVISION = SnapshotRevision(commit="fixture-commit", dirty=False)
 
 
 @dataclass(frozen=True)
-class _ToneResult:
+class _ToneResult(BaseResult):
     data: int
 
 
@@ -69,9 +69,7 @@ def _registry(
         pytest.fail("capturing a Form must not execute Run")
 
     adapter = Adapter(
-        spec=AxesSpec(
-            axes=(),
-            z=ZSpec("data", "data", ""),
+        spec=RunSpec(
             result_type=_ToneResult,
             cfg_type=_ToneCfg,
             tag=_ADAPTER,

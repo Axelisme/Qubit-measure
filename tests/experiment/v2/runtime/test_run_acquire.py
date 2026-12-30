@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from functools import partial
-from typing import Unpack
+from typing import Any, Unpack
 
 import numpy as np
 import pytest
@@ -27,6 +27,7 @@ from zcu_tools.program.acquisition import (
     AcquisitionContractError,
     CancelFlagProtocol,
     ShotReducer,
+    StoppedPartialAcquireError,
 )
 from zcu_tools.program.v2 import TimelineProgramV2
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
@@ -74,12 +75,17 @@ def test_run_acquire_forwards_a_producer_option_named_owner() -> None:
             received.update(kwargs)
             return [np.array([[[1.0, 0.0]]])]
 
-    with Schedule(SignalBuffer((1,)), scope=Scope("run")) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         options = RunOptions[list[NDArray[np.float64]]](
             converter=lambda raw: raw[0][0].dot([1, 1j])
         )
         run_acquire(
-            schedule, TaggedProgram(), object(), options=options, owner="calibration"
+            schedule,
+            TaggedProgram(),
+            object(),
+            out=SignalBuffer((1,)),
+            options=options,
+            owner="calibration",
         )
     assert received["owner"] == "calibration"
 
@@ -101,12 +107,14 @@ def test_default_acquire_retries_readout_failure_once(
 
     # Inject a transport failure without replacing the program's acquire path.
     monkeypatch.setattr(soc, "poll_data", poll)
-    with Schedule(SignalBuffer(()), scope=Scope("run")) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         if failures == 1:
-            np.testing.assert_array_equal(run_acquire(schedule, program, soc), 0j)
+            np.testing.assert_array_equal(
+                run_acquire(schedule, program, soc, out=SignalBuffer(())), 0j
+            )
         else:
             with pytest.raises(RuntimeError, match="exception in readout loop"):
-                run_acquire(schedule, program, soc)
+                run_acquire(schedule, program, soc, out=SignalBuffer(()))
     assert polls == 2
 
 
@@ -151,21 +159,22 @@ def test_producer_failure_propagates_same_exception_after_explicit_retries(
             return np.ones((1,))
 
     program = FailingProgram([np.array([[[3.0, 4.0]]])])
-    sched = Schedule(buffer, scope=root)
+    sched = Schedule(scope=root)
 
     def acquire() -> None:
         options = RunOptions[list[NDArray[np.float64]]](
             retry=retry, converter=lambda raw: raw[0].dot([1, 1j]).reshape(1)
         )
         if mode == "integrated":
-            run_acquire(sched, program, object(), options=options)
+            run_acquire(sched, program, object(), out=buffer, options=options)
         elif mode == "decimated":
-            run_acquire_decimated(sched, program, object(), options=options)
+            run_acquire_decimated(sched, program, object(), out=buffer, options=options)
         else:
             run_acquire_reduced(
                 sched,
                 program,
                 object(),
+                out=buffer,
                 reducer=SumRounds(lambda _iq: np.ones((1,))),
                 options=RunOptions(retry=retry),
             )
@@ -194,13 +203,14 @@ def test_ambiguous_raw_requires_explicit_converter(
     def convert(payload: list[NDArray[np.float64]]) -> NDArray[np.complex128]:
         return sum((adc.sum(axis=0) for adc in payload), np.zeros((2, 2))).dot([1, 1j])
 
-    with Schedule(buffer, scope=Scope("run")) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         run = run_acquire if mode == "integrated" else run_acquire_decimated
         acquire = partial(
             run,
             schedule,
             program,
             "soc",
+            out=buffer,
             options=RunOptions(converter=convert if explicit_converter else None),
         )
         if explicit_converter:
@@ -224,9 +234,9 @@ def test_single_adc_default_converter_preserves_all_signal_axes(
 ) -> None:
     raw = np.arange(np.prod(raw_shape), dtype=np.float64).reshape(raw_shape)
     buffer = SignalBuffer(signal_shape)
-    with Schedule(buffer, scope=Scope("run")) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         run = run_acquire if mode == "integrated" else run_acquire_decimated
-        result = run(schedule, RawProgram([raw]), "soc")
+        result = run(schedule, RawProgram([raw]), "soc", out=buffer)
         expected_iq = raw[0] if mode == "integrated" else raw
         np.testing.assert_array_equal(np.real(result), expected_iq[..., 0])
         np.testing.assert_array_equal(np.imag(result), expected_iq[..., 1])
@@ -264,10 +274,10 @@ def test_run_integrated_writes_scan_slot_and_notifies_live_buffer(
     )
     with (
         use_pbar_factory(recording_pbar_factory(bars)),
-        Schedule(buffer, scope=Scope("run")) as schedule,
+        Schedule(scope=Scope("run")) as schedule,
     ):
-        for _, step in schedule.scan("point", [10, 20]):
-            result = run_acquire(step, program, env.soc, rounds=2)
+        for i, _, step in schedule.scan("point", [10, 20]):
+            result = run_acquire(step, program, env.soc, out=buffer[i], rounds=2)
             np.testing.assert_array_equal(result, np.array(0j))
             assert np.shares_memory(result, buffer.array)
     np.testing.assert_array_equal(buffer.array, [0j, 0j])
@@ -276,6 +286,197 @@ def test_run_integrated_writes_scan_slot_and_notifies_live_buffer(
     rounds_bars = [bar for bar in bars if bar.desc == "rounds"]
     assert len(rounds_bars) == 2
     assert all(not bar.leave and bar.closed for bar in rounds_bars)
+
+
+def test_repeated_acquire_adds_each_acquisition_once_to_explicit_output(
+    simulated_program: tuple[SimulationEnvironment, TimelineProgramV2],
+) -> None:
+    env, program = simulated_program
+    frames: list[np.ndarray] = []
+    buffer = SignalBuffer(
+        (3, 1),
+        dtype=np.float64,
+        update_interval=None,
+        on_update=lambda data: frames.append(data.copy()),
+    )
+    reducer = SumRounds(lambda iq: np.ones((len(iq[0]), 1), dtype=np.float64))
+    with Schedule(scope=Scope("run")) as sched:
+        for _ in sched.repeat("round", 2):
+            run_acquire_reduced(
+                sched,
+                program,
+                env.soc,
+                reducer=reducer,
+                rounds=2,
+                out=buffer[1],
+                accumulate=True,
+            )
+    np.testing.assert_equal(buffer.array, [[np.nan], [4], [np.nan]])
+    np.testing.assert_equal([row[1, 0] for row in frames], [1, 2, 2, 3, 4, 4])
+
+
+class ShotCounter:
+    """Reduced producer delivering a count of three shots per call."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def acquire_reduced[State](
+        self,
+        soc: object,
+        *,
+        reducer: ShotReducer[State],
+        rounds: int = 1,
+        step_rounds: bool = False,
+        **qick_options: object,
+    ) -> NDArray[np.float64]:
+        self.calls += 1
+        return np.array([3.0])
+
+
+@pytest.mark.parametrize(
+    ("completed_calls", "expected"), [(6, [6, 6, 6]), (4, [6, 3, 3]), (2, [3, 3, None])]
+)
+def test_host_rescan_accumulates_each_point_and_stops_between_points(
+    completed_calls: int, expected: list[float | None]
+) -> None:
+    program = ShotCounter()
+    counts = SignalBuffer((3, 1), dtype=np.float64)
+    reducer = SumRounds(lambda iq: iq[0])
+    order: list[str] = []
+    with Schedule(scope=Scope("run")) as sched:
+        for _, rep in sched.repeat("round", 2):
+            for i, point, step in rep.scan("point", "ABC"):
+                run_acquire_reduced(
+                    step,
+                    program,
+                    object(),
+                    reducer=reducer,
+                    out=counts[i],
+                    accumulate=True,
+                )
+                order.append(point)
+                if program.calls == completed_calls:
+                    sched.set_stop()
+    assert "".join(order) == "ABCABC"[:completed_calls]
+    np.testing.assert_equal(
+        counts.array[:, 0], [np.nan if n is None else n for n in expected]
+    )
+
+
+def test_accumulation_starts_each_unmeasured_cell_from_its_first_result() -> None:
+    counts = SignalBuffer((3, 1), dtype=np.float64)
+    with Schedule(scope=Scope("run")) as sched:
+        for rows in (2, 3):
+            run_acquire_reduced(
+                sched,
+                ShotCounter(),
+                object(),
+                reducer=SumRounds(lambda iq: iq[0]),
+                out=counts[:rows],
+                accumulate=True,
+                options=RunOptions(converter=partial(np.full, (rows, 1))),
+            )
+    np.testing.assert_equal(counts.array, [[6], [6], [3]])
+
+
+class FlakyCounter:
+    """Reduced producer whose first attempts fail after delivering five shots.
+
+    stop requests a Schedule stop "with failure", or "in retry" before the first
+    successful attempt completes a round.
+    """
+
+    def __init__(
+        self, sched: Schedule[Any], errors: list[Exception], *, stop: str = "never"
+    ) -> None:
+        self.sched = sched
+        self.errors = errors
+        self.stop = stop
+
+    def acquire_reduced[State](
+        self,
+        soc: object,
+        *,
+        reducer: ShotReducer[State],
+        rounds: int = 1,
+        step_rounds: bool = False,
+        **qick_options: Any,
+    ) -> NDArray[np.float64]:
+        if not self.errors and self.stop == "in retry":
+            self.sched.set_stop()
+            raise StoppedPartialAcquireError("no completed round")
+        qick_options["round_hook"](1, np.array([5.0]), qick_options["cancel_flag"])
+        if self.errors:
+            if self.stop == "with failure":
+                self.sched.set_stop()
+            raise self.errors.pop(0)
+        return np.array([5.0 * rounds])
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, AcquisitionContractError])
+@pytest.mark.parametrize(
+    ("ending", "expected"), [("recovered", 20), ("stopped", 10), ("exhausted", 10)]
+)
+def test_failed_attempts_add_nothing_to_accumulated_output(
+    error_type: type[Exception], ending: str, expected: float
+) -> None:
+    counts = SignalBuffer((1,), dtype=np.float64)
+    counts[...] = np.array([10.0])
+    errors = [error_type(f"attempt {n}") for n in (1, 2)]
+    last = errors[-1]
+    if ending != "exhausted":
+        errors.pop()
+    with Schedule(scope=Scope("run")) as sched:
+        stop = "in retry" if ending == "stopped" else "never"
+        program = FlakyCounter(sched, errors, stop=stop)
+        with (
+            pytest.raises(error_type) if ending == "exhausted" else nullcontext()
+        ) as caught:
+            run_acquire_reduced(
+                sched,
+                program,
+                object(),
+                reducer=SumRounds(lambda iq: iq[0]),
+                out=counts,
+                accumulate=True,
+                rounds=2,
+            )
+        if caught is not None:
+            assert caught.value is last
+    np.testing.assert_array_equal(counts.array, [expected])
+
+
+@pytest.mark.parametrize("live_fails", [False, True])
+def test_overrun_with_concurrent_stop_restores_output_and_keeps_its_error(
+    *, live_fails: bool
+) -> None:
+    error = AcquisitionContractError("too many shots")
+    writes: list[float] = []
+
+    def draw(data: NDArray[np.float64]) -> None:
+        writes.append(float(data[0]))
+        if live_fails and len(writes) == 3:
+            raise LookupError("cannot draw")
+
+    counts = SignalBuffer((1,), dtype=np.float64, on_update=draw, update_interval=None)
+    counts[...] = np.array([10.0])
+
+    with Schedule(scope=Scope("run")) as sched:
+        with pytest.raises(AcquisitionContractError) as caught:
+            run_acquire_reduced(
+                sched,
+                FlakyCounter(sched, [error], stop="with failure"),
+                object(),
+                reducer=SumRounds(lambda iq: iq[0]),
+                out=counts,
+                rounds=2,
+            )
+        assert caught.value is error
+        assert isinstance(error.__cause__, LookupError) == live_fails
+        assert sched.outcome.status == "stopped"
+        np.testing.assert_array_equal(counts.array, [10.0])
+        assert writes == [10.0, 5.0, 10.0]
 
 
 def test_run_reduced_writes_raw_cumulative_sums_by_default(
@@ -293,9 +494,14 @@ def test_run_reduced_writes_raw_cumulative_sums_by_default(
     def count_shots(iq):
         return np.ones((*iq[0].shape[:2], 1), dtype=np.float64).sum(axis=1)
 
-    with Schedule(buffer, scope=Scope("run")) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         result = run_acquire_reduced(
-            schedule, program, env.soc, reducer=SumRounds(count_shots), rounds=2
+            schedule,
+            program,
+            env.soc,
+            out=buffer,
+            reducer=SumRounds(count_shots),
+            rounds=2,
         )
         np.testing.assert_array_equal(result, [4.0])
         assert np.shares_memory(result, buffer.array)
@@ -313,8 +519,8 @@ def test_run_decimated_writes_default_complex_trace_and_live_updates(
         on_update=lambda data: updates.append(data.copy()),
         update_interval=1,
     )
-    with Schedule(buffer, scope=Scope("run")) as schedule:
-        result = run_acquire_decimated(schedule, program, env.soc, rounds=2)
+    with Schedule(scope=Scope("run")) as schedule:
+        result = run_acquire_decimated(schedule, program, env.soc, out=buffer, rounds=2)
         np.testing.assert_array_equal(result, np.zeros((2, samples), dtype=complex))
         assert np.shares_memory(result, buffer.array)
     assert len(updates) == 3
@@ -338,20 +544,29 @@ def test_run_converter_is_selected_by_none_not_callable_truthiness(
         def __call__(self, raw: object) -> np.ndarray:
             return np.array([-7.0])
 
-    with Schedule(buffer, scope=Scope("run")) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         if mode == "integrated":
             result = run_acquire(
-                schedule, program, env.soc, options=RunOptions(converter=Converter())
+                schedule,
+                program,
+                env.soc,
+                out=buffer,
+                options=RunOptions(converter=Converter()),
             )
         elif mode == "decimated":
             result = run_acquire_decimated(
-                schedule, program, env.soc, options=RunOptions(converter=Converter())
+                schedule,
+                program,
+                env.soc,
+                out=buffer,
+                options=RunOptions(converter=Converter()),
             )
         else:
             result = run_acquire_reduced(
                 schedule,
                 program,
                 env.soc,
+                out=buffer,
                 reducer=SumRounds(lambda iq: np.ones((1, 1))),
                 options=RunOptions(converter=Converter()),
             )
@@ -393,13 +608,13 @@ def test_shot_overrun_restarts_all_rounds_and_discards_failed_attempts(
 
     monkeypatch.setattr(soc, "poll_data", poll)
     buffer = SignalBuffer((), dtype=np.complex128)
-    buffer.set(np.array(initial))
+    buffer[...] = np.array(initial)
     bars: list[RecordingProgressBar] = []
     succeeds = retry > 0 and recover
     result = buffer.array
     with (
         use_pbar_factory(recording_pbar_factory(bars)),
-        Schedule(buffer, scope=Scope("run")) as schedule,
+        Schedule(scope=Scope("run")) as schedule,
     ):
         with (
             nullcontext()
@@ -408,13 +623,19 @@ def test_shot_overrun_restarts_all_rounds_and_discards_failed_attempts(
         ):
             if mode == "integrated":
                 result = run_acquire(
-                    schedule, program, soc, rounds=2, options=RunOptions(retry=retry)
+                    schedule,
+                    program,
+                    soc,
+                    out=buffer,
+                    rounds=2,
+                    options=RunOptions(retry=retry),
                 )
             else:
                 result = run_acquire_reduced(
                     schedule,
                     program,
                     soc,
+                    out=buffer,
                     rounds=2,
                     reducer=SumRounds(lambda iq: iq[0][..., 0, 0].sum(axis=1)),
                     options=RunOptions(retry=retry),
@@ -513,12 +734,13 @@ def test_run_integrated_policy_keeps_completed_rounds_and_outcomes(
     with (
         pytest.raises(KeyboardInterrupt) if ending == "interrupt" else nullcontext(),
         use_pbar_factory(recording_pbar_factory(bars)),
-        Schedule(buffer, scope=root) as schedule,
+        Schedule(scope=root) as schedule,
     ):
         result = run_acquire(
             schedule,
             program,
             soc,
+            out=buffer,
             rounds=2,
             options=RunOptions(
                 retry=int(ending == "retry"), converter=convert, stop_condition=stop
@@ -565,17 +787,20 @@ def test_run_rejects_invalid_rounds_before_acquisition(
 ) -> None:
     env, program = simulated_program
     buffer = SignalBuffer((1,))
-    with Schedule(buffer, scope=Scope("run")) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         if mode == "integrated":
-            acquire = partial(run_acquire, schedule, program, env.soc)
+            acquire = partial(run_acquire, schedule, program, env.soc, out=buffer)
         elif mode == "decimated":
-            acquire = partial(run_acquire_decimated, schedule, program, env.soc)
+            acquire = partial(
+                run_acquire_decimated, schedule, program, env.soc, out=buffer
+            )
         else:
             acquire = partial(
                 run_acquire_reduced,
                 schedule,
                 program,
                 env.soc,
+                out=buffer,
                 reducer=SumRounds(lambda iq: np.ones((1, 1))),
             )
         with pytest.raises(ValueError, match="rounds must be a positive integer"):
@@ -614,10 +839,14 @@ def test_run_rejects_options_it_controls_before_calling_the_program(
         def acquire_reduced(self, soc: object, **kwargs: object) -> None:
             calls.append("acquire_reduced")
 
-    reducer = {"reducer": object()} if run is run_acquire_reduced else {}
-    with Schedule(SignalBuffer((1,)), scope=Scope("run")) as schedule:
+    kwargs: dict[str, object] = {}
+    if run is not run_acquire_shots:
+        kwargs["out"] = SignalBuffer((1,))
+    if run is run_acquire_reduced:
+        kwargs["reducer"] = object()
+    with Schedule(scope=Scope("run")) as schedule:
         with pytest.raises(TypeError, match=re.escape(instead)):
-            run(schedule, RecordingProgram(), object(), **reducer, **{option: True})
+            run(schedule, RecordingProgram(), object(), **kwargs, **{option: True})
         assert schedule.outcome.status == "completed"
     assert calls == []
     assert not any("Retrying" in record.message for record in caplog.records)
@@ -630,17 +859,20 @@ def test_run_rejects_negative_retry(
 ) -> None:
     env, program = simulated_program
     buffer = SignalBuffer((1,))
-    with Schedule(buffer, scope=Scope("run")) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         if mode == "integrated":
-            acquire = partial(run_acquire, schedule, program, env.soc)
+            acquire = partial(run_acquire, schedule, program, env.soc, out=buffer)
         elif mode == "decimated":
-            acquire = partial(run_acquire_decimated, schedule, program, env.soc)
+            acquire = partial(
+                run_acquire_decimated, schedule, program, env.soc, out=buffer
+            )
         else:
             acquire = partial(
                 run_acquire_reduced,
                 schedule,
                 program,
                 env.soc,
+                out=buffer,
                 reducer=SumRounds(lambda iq: np.ones((1, 1))),
             )
         with pytest.raises(ValueError, match="retry must be non-negative"):
@@ -678,11 +910,15 @@ def test_run_callback_failure_propagates_without_retry_or_failed_outcome(
             raise cause
 
     buffer = SignalBuffer((1,), update_interval=1, on_update=update)
-    schedule = Schedule(buffer, scope=root)
+    schedule = Schedule(scope=root)
     monkeypatch.setattr(soc, "poll_data", poll)
     with pytest.raises(RuntimeError) as caught, schedule:
         run_acquire(
-            schedule, program, soc, options=RunOptions(converter=convert, retry=2)
+            schedule,
+            program,
+            soc,
+            out=buffer,
+            options=RunOptions(converter=convert, retry=2),
         )
     assert caught.value is cause
     assert calls == 1
@@ -717,11 +953,12 @@ def test_run_accepts_acquire_only_program_and_forwards_native_keywords() -> None
             round_hook(2, raw, cancel_flag)
             return raw
 
-    with Schedule(buffer, scope=Scope("run")) as schedule:
+    with Schedule(scope=Scope("run")) as schedule:
         result = run_acquire(
             schedule,
             AcquireOnly(),
             transport,
+            out=buffer,
             rounds=2,
             custom_native=19,
             options=RunOptions(progress=True),

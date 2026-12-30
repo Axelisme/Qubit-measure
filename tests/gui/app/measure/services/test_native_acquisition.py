@@ -531,7 +531,9 @@ def _assert_saved_acquisition(session: NativeSaveSession, run_id: str) -> RunMet
     stored = load(data_path)
     metadata = metadata_from_container(stored)
     assert metadata.run_id == run_id
-    np.testing.assert_array_equal(stored.vars["data"].values, [1 + 2j, 3 - 4j, 5 + 6j])
+    np.testing.assert_array_equal(
+        stored.vars["signal"].values, [1 + 2j, 3 - 4j, 5 + 6j]
+    )
     return metadata
 
 

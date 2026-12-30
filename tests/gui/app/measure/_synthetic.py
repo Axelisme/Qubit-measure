@@ -14,7 +14,7 @@ from zcu_tools.cfg_model import (
     Range,
 )
 from zcu_tools.core.waveform_format import validate_samples
-from zcu_tools.experiment import AxesSpec, ZSpec
+from zcu_tools.experiment import BaseResult, DataMeta, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -35,8 +35,8 @@ ALIAS_PRESET = {"qubit": "", "resonator": "$qubit.resonator", "flux_dev": ""}
 
 
 @dataclass(frozen=True)
-class SampleResult:
-    data: NDArray[np.float64]
+class SampleResult(BaseResult):
+    data: Annotated[NDArray[np.float64], DataMeta("data", dims=("sample",))]
 
 
 class SampleCfg(ConfigBase):
@@ -90,9 +90,7 @@ def SampleAdapter_get_writeback_items[C: ConfigBase](
 
 
 SampleAdapter = Adapter(
-    spec=AxesSpec(
-        axes=(),
-        z=ZSpec("data", "data", ""),
+    spec=RunSpec(
         result_type=SampleResult,
         cfg_type=SampleCfg,
         tag="test/sample",

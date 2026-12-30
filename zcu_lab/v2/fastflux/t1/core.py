@@ -10,11 +10,10 @@ from numpy.typing import NDArray
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.analysis.fitting import fit_decay
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -30,10 +29,15 @@ from zcu_lab.v2.support import live_heatmap
 
 
 @dataclass(frozen=True)
-class T1Result:
-    gains: NDArray[np.float64]
-    lengths: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class T1Result(BaseResult):
+    """Mean IQ by flux pulse gain (a.u.) and duration (us)."""
+
+    gains: Annotated[NDArray[np.float64], DataMeta("Flux Pulse Gain", unit="a.u.")]
+    lengths: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Flux Pulse Gain", "Time"), unit="a.u."),
+    ]
 
 
 def t1_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -114,18 +118,12 @@ class T1Cfg(ConfigBase):
 
 
 class T1Exp(Experiment[T1Result, T1Cfg]):
-    # inner lengths stores memory us on disk (disk seconds) -> scale=1e-6;
-    # outer gains -> IDENTITY
-    AXES_SPEC: ClassVar[AxesSpec[T1Result, T1Cfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("lengths", label="Time", unit="s", scale=1e-6),
-            AxesSpec.Axis("gains", label="Flux Pulse Gain", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[T1Result, T1Cfg]] = RunSpec(
+        tag="fastflux/t1",
         result_type=T1Result,
         cfg_type=T1Cfg,
         cfg_schema_version="3.0",
-        tag="fastflux/t1",
+        labber_variables=("data",),
     )
 
     def run(self, config: T1Cfg, *, context: RunContext) -> T1Result:
@@ -169,7 +167,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             on_update=update,
         )
 
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # 3. Excite with pi, then vary the flux pulse gain and duration before readout.
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
@@ -182,7 +180,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             builder.emit(Pulse("flux_pulse", cfg.flux_pulse, gain=gain, length=length))
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         return T1Result(gains, lengths, signals_buffer.array)
 

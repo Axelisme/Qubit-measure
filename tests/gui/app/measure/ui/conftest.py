@@ -116,7 +116,7 @@ def populated_browser(
                     "cfg": saved_cfg,
                 },
                 groups={},
-                attrs=ContainerAttrs("3.0", "synthetic-browser", None, {}),
+                attrs=ContainerAttrs("4.0", "synthetic-browser", None, {}),
             ),
         )
         (run / "analysis").mkdir()

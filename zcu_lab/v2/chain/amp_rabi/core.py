@@ -7,13 +7,17 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_amp_rabi
-from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.stats import (
+    READOUT_CHAIN_STATISTICS,
+    ReadoutChainSums,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -34,26 +38,28 @@ from zcu_lab.v2.chain.report import (
     FittedValueReport,
     PulsedChainAnalysis,
 )
-from zcu_lab.v2.chain.storage import (
-    chain_stat_variables,
-    load_chain_statistics,
-)
-
-_TITLE = "Readout-chain amplitude Rabi"
-_GAIN_LABEL = "Pulse gain (a.u.)"
 
 
 @dataclass(frozen=True)
-class ReadoutChainAmpRabiResult:
+class ReadoutChainAmpRabiResult(BaseResult):
     """Actual gains (points,), sums (points, 49), and integer counts (points,)."""
 
-    amps: NDArray[np.float64]
+    amps: Annotated[NDArray[np.float64], DataMeta("Gain")]
     """Drive gain as a full-scale fraction, after hardware rounding."""
-    sums: NDArray[np.float64]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "sums", dims=("Gain", Dim("Statistic", labels=READOUT_CHAIN_STATISTICS))
+        ),
+    ]
     """Normalized IQ statistics, or NaNs at points without a completed round."""
-    block_counts: NDArray[np.int64]
+    block_counts: Annotated[
+        NDArray[np.int64], DataMeta("block_counts", dims=("Gain",), unit="count")
+    ]
     """Number of read pairs contributing to the per-block terms."""
-    pair_counts: NDArray[np.int64]
+    pair_counts: Annotated[
+        NDArray[np.int64], DataMeta("pair_counts", dims=("Gain",), unit="count")
+    ]
     """Number of adjacent pairs of blocks contributing to the across-block terms."""
 
 
@@ -110,33 +116,19 @@ class ReadoutChainAmpRabiCfg(ConfigBase):
     ] = 1
 
 
-def _restore_result(
-    data: GroupedLoadData[ReadoutChainAmpRabiCfg],
-) -> ReadoutChainAmpRabiResult:
-    """Restore actual gains and the three aligned datasets or reject mismatched axes."""
-    amps, statistics = load_chain_statistics(data)
-    return ReadoutChainAmpRabiResult(
-        amps, statistics.sums, statistics.block_counts, statistics.pair_counts
-    )
-
-
 class ReadoutChainAmpRabiExp(
     Experiment[ReadoutChainAmpRabiResult, ReadoutChainAmpRabiCfg]
 ):
     """Sweep drive gain and infer transition probabilities without retaining raw IQ."""
 
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[ReadoutChainAmpRabiResult, ReadoutChainAmpRabiCfg]
-    ] = GroupedAxesSpec(
-        variables=chain_stat_variables(
-            VariableAxisSpec(field_name="amps", label="Gain", unit="")
-        ),
-        result_type=ReadoutChainAmpRabiResult,
-        cfg_type=ReadoutChainAmpRabiCfg,
-        cfg_schema_version="2.0",
-        tag="chain/amp_rabi",
-        result_builder=_restore_result,
-        labber_layout="independent",
+    RUN_SPEC: ClassVar[RunSpec[ReadoutChainAmpRabiResult, ReadoutChainAmpRabiCfg]] = (
+        RunSpec(
+            tag="chain/amp_rabi",
+            result_type=ReadoutChainAmpRabiResult,
+            cfg_type=ReadoutChainAmpRabiCfg,
+            cfg_schema_version="2.0",
+            labber_layout="independent",
+        )
     )
 
     def run(
@@ -153,7 +145,11 @@ class ReadoutChainAmpRabiExp(
             cfg.gain, "gain", {"soccfg": context.soccfg, "gen_ch": cfg.qub_pulse.ch}
         )
         _, ax = context.plots.subplots(num="measurement", figsize=(12, 9))
-        ax.set(title=_TITLE, xlabel=_GAIN_LABEL, ylabel="Read-pair correlation")
+        ax.set(
+            title="Readout-chain amplitude Rabi",
+            xlabel="Pulse gain (a.u.)",
+            ylabel="Read-pair correlation",
+        )
 
         # 2. Play a gain-swept pulse before each pair of identical reads.
         builder = TimelineBuilder(
@@ -211,7 +207,7 @@ class ReadoutChainAmpRabiExp(
 
         # 2. Compare the measured transition probabilities with the fitted Rabi curve.
         fig, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
-        ax.set(title=_TITLE, xlabel=_GAIN_LABEL)
+        ax.set(title="Readout-chain amplitude Rabi", xlabel="Pulse gain (a.u.)")
         markers = draw_rabi_markers(ax, fit.pi_gain, fit.pi2_gain)
         draw_pulsed_chain_fit(
             ax,

@@ -1,4 +1,4 @@
-"""Container wire validation shared by one-shot and append I/O."""
+"""HDF5 primitives and validation for Native containers and Labber channels."""
 
 from __future__ import annotations
 
@@ -11,13 +11,11 @@ import numpy as np
 from pydantic import TypeAdapter
 
 from .container_models import (
-    Axis,
     ContainerAttrs,
     FormatError,
     JsonObject,
     JsonScalar,
     Variable,
-    VariableSchema,
 )
 from .container_references import retarget_references
 from .native_nodes import known_node
@@ -33,7 +31,7 @@ def name_segment(name: str) -> None:
         raise ValueError(f"invalid name: {name!r}")
 
 
-def version_minor(version: str, major: int = 3) -> int:
+def version_minor(version: str, major: int) -> int:
     """Validate major.minor and return its minor, raising FormatError otherwise."""
     match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version)
     if match is None or int(match[1]) != major:
@@ -108,12 +106,12 @@ def text_attr(node: h5.Group | h5.Dataset, name: str) -> str:
     return value
 
 
-def root_attrs(file: h5.File) -> ContainerAttrs:
-    """Read a major-3 header and finite scalar extensions or raise FormatError."""
+def root_attrs(file: h5.File, *, major: int) -> ContainerAttrs:
+    """Read a header of the selected major and finite scalar extensions."""
     if text_attr(file, "format") != "zcu.container":
         raise FormatError("expected format zcu.container")
     version = text_attr(file, "format_version")
-    version_minor(version)
+    version_minor(version, major)
     extra: dict[str, JsonScalar] = {}
     attributes = file.attrs
     for key in attributes:
@@ -137,9 +135,9 @@ def root_attrs(file: h5.File) -> ContainerAttrs:
     )
 
 
-def write_attrs(file: h5.File, attrs: ContainerAttrs) -> None:
-    """Write validated major-3 root attributes, refusing reserved extra keys."""
-    version_minor(attrs.format_version)
+def write_attrs(file: h5.File, attrs: ContainerAttrs, *, major: int) -> None:
+    """Write a header of the selected major, refusing reserved extra keys."""
+    version_minor(attrs.format_version, major)
     file.attrs.update(
         format="zcu.container",
         format_version=attrs.format_version,
@@ -184,19 +182,24 @@ def validate_variable(variable: Variable) -> None:
             raise ValueError(f"{axis.name}: axis dtype must be numeric")
 
 
-def _write_array(group: h5.Group, name: str, array: np.ndarray) -> h5.Dataset:
+def write_array(
+    group: h5.Group, name: str, array: np.ndarray, *, dtype: np.dtype | None = None
+) -> h5.Dataset:
+    """Store values, keeping same-shape dataset references and existing attributes."""
+    expected_dtype = array.dtype if dtype is None else dtype
     dataset = known_node(group, name)
     if (
         isinstance(dataset, h5.Dataset)
         and dataset.shape == array.shape
-        and dataset.dtype == array.dtype
+        and dataset.dtype == expected_dtype
+        and (dtype is None or dataset.dtype.metadata == expected_dtype.metadata)
     ):
         dataset[()] = array
         return dataset
     if isinstance(dataset, h5.Dataset) and dataset.shape == array.shape:
         # HDF5 dtype is immutable. Keep the old object live until refs move.
         temporary = f".{name}-{uuid4().hex}"
-        replacement = group.create_dataset(temporary, data=array)
+        replacement = group.create_dataset(temporary, data=array, dtype=dtype)
         replacement.attrs.update(dataset.attrs)
         retarget_references(dataset, replacement)
         del group[name]
@@ -204,81 +207,4 @@ def _write_array(group: h5.Group, name: str, array: np.ndarray) -> h5.Dataset:
         return replacement
     if name in group:
         del group[name]
-    return group.create_dataset(name, data=array)
-
-
-def write_axes(group: h5.Group, values: h5.Dataset, axes: tuple[Axis, ...]) -> None:
-    """Write axis coordinates/units and attach their scales in NumPy order.
-
-    group is the variable's axes namespace. values has no attached scales yet.
-    Both preallocated append and full-array writers use this wire rule.
-    """
-    for index, axis in enumerate(axes):
-        dataset = _write_array(group, axis.name, axis.values)
-        dataset.attrs["unit"] = axis.unit
-        dataset.make_scale(axis.name)
-        values.dims[index].attach_scale(dataset)
-
-
-def write_variable(group: h5.Group, variable: Variable) -> None:
-    """Update a validated variable, retaining unchanged-shape/dtype datasets."""
-    old_values = known_node(group, "values")
-    if isinstance(old_values, h5.Dataset):
-        for dimension in old_values.dims:
-            for scale in tuple(dimension.values()):
-                dimension.detach_scale(scale)
-    values = _write_array(group, "values", variable.values)
-    values.attrs["unit"] = variable.unit
-    axes = group.require_group("axes")
-    names = {axis.name for axis in variable.axes}
-    for name in tuple(axes):
-        if name not in names:
-            del axes[name]
-    write_axes(axes, values, variable.axes)
-
-
-def variable_parts(
-    group: h5.Group, *, arrays: bool
-) -> tuple[h5.Dataset, tuple[Axis, ...]]:
-    """Read local variable schema, optionally loading coordinates, never values."""
-    values = known_node(group, "values")
-    if not isinstance(values, h5.Dataset) or values.dtype.kind not in "iufc":
-        raise FormatError(f"{group.name}: missing numeric values dataset")
-    axes: list[Axis] = []
-    for index, size in enumerate(values.shape):
-        scales = list(values.dims[index].values())
-        if len(scales) != 1:
-            raise FormatError(f"{values.name}: expected one scale per dimension")
-        scale = scales[0]
-        if scale.name is None:
-            raise FormatError(f"{values.name}: unnamed axis")
-        name = scale.name.rsplit("/", 1)[-1]
-        name_segment(name)
-        if (
-            scale.file.id != group.file.id
-            or scale.shape != (size,)
-            or scale.dtype.kind not in "iufc"
-        ):
-            raise FormatError(f"{values.name}: invalid axis shape or dtype")
-        axes.append(
-            Axis(
-                name,
-                text_attr(scale, "unit"),
-                np.asarray(scale[()]) if arrays else np.empty(0, dtype=scale.dtype),
-            )
-        )
-    if len({axis.name for axis in axes}) != len(axes):
-        raise FormatError(f"{values.name}: duplicate axis names")
-    return values, tuple(axes)
-
-
-def read_variable(group: h5.Group) -> Variable:
-    """Decode a local variable group, detaching its coordinates and values."""
-    values, axes = variable_parts(group, arrays=True)
-    return Variable(np.asarray(values[()]), axes, text_attr(values, "unit"))
-
-
-def variable_schema(group: h5.Group) -> VariableSchema:
-    """Read a variable declaration without loading values or coordinates."""
-    values, axes = variable_parts(group, arrays=False)
-    return VariableSchema(values.shape, axes, values.dtype, text_attr(values, "unit"))
+    return group.create_dataset(name, data=array, dtype=dtype)

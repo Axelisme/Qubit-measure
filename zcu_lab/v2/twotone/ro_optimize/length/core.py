@@ -12,34 +12,70 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_time
-from zcu_tools.experiment.v2.utils.snr import snr_as_signal
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     LogSweepCfg,
     Pulse,
     PulseReadout,
     Reset,
     TimelineBuilder,
-    shot_sums,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 from zcu_tools.utils.process import SmoothingOptions, SmoothMethod, smooth_signal1d
 
 from zcu_lab.v2.support import live_line
 
+from .._stats import ReadoutStats, check_score_source, readout_scores
+
 
 @dataclass(frozen=True)
-class LengthResult:
-    """ADC integration windows in us and moment-SNR scores (length,)."""
+class LengthResult(BaseResult):
+    """ADC windows in µs and pooled cubic g/e statistics from complete sweeps.
 
-    lengths: NDArray[np.float64]
-    signals: NDArray[np.float64]
+    skew_penalty records the scoring weight. Score-only sources have saved_scores
+    without statistics or a penalty. Incomplete sweeps do not contribute to stats.
+    """
+
+    lengths: Annotated[NDArray[np.float64], DataMeta("Readout Length", unit="us")]
+    saved_scores: Annotated[
+        NDArray[np.float64] | None,
+        DataMeta("Signal", dims=("Readout Length",), unit="a.u."),
+    ] = None
+    stats: Annotated[
+        ReadoutStats | None,
+        DataMeta(
+            "IQ sums", dims=("Readout Length", Dim("Prepared State", labels=("g", "e")))
+        ),
+    ] = None
+    skew_penalty: Annotated[float | None, DataMeta("Skew penalty")] = None
+
+    def validate(self) -> None:
+        """Raise ValueError unless given g/e sums with a penalty or scores alone."""
+        super().validate()
+        check_score_source(self.stats, self.saved_scores, self.skew_penalty)
+
+    @property
+    def signals(self) -> NDArray[np.float64]:
+        """Return the SNR in window order, using the recorded penalty for cubic statistics."""
+        return readout_scores(
+            self.stats, self.saved_scores, self.skew_penalty, ge_axis=1
+        )
+
+
+def _labber_scores(result: LengthResult) -> dict[str, Variable]:
+    axis = Axis("Readout Length", "s", result.lengths * 1e-6)
+    return {"data": Variable(result.signals, (axis,), "a.u.")}
 
 
 @pydantic_dataclass(frozen=True)
@@ -126,14 +162,12 @@ class LengthCfg(ConfigBase):
 class LengthExp(Experiment[LengthResult, LengthCfg]):
     Options: ClassVar[type[LengthAnalyzeOptions]] = LengthAnalyzeOptions
 
-    # lengths stored in seconds on disk -> scale=1e-6 (disk = memory * 1e-6)
-    AXES_SPEC: ClassVar[AxesSpec[LengthResult, LengthCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("lengths", label="Readout Length", unit="s", scale=1e-6),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
+    RUN_SPEC: ClassVar[RunSpec[LengthResult, LengthCfg]] = RunSpec(
+        tag="twotone/ge/ro_optimize/length",
         result_type=LengthResult,
         cfg_type=LengthCfg,
         cfg_schema_version="3.1",
-        tag="twotone/ge/ro_optimize/length",
+        labber_builder=_labber_scores,
     )
 
     def run(
@@ -169,7 +203,6 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         pulse_length = float(lengths.max()) + 0.11
 
         # 2. Display the score for each integration window, not averaged state IQ.
-        signals = np.full(lengths.shape, np.nan, dtype=np.float64)
         update = _show_live_snr(context.plots, lengths)
 
         # 3. Reuse each compiled window and its reducer across sweeps.
@@ -188,11 +221,12 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                 builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
             builder.emit(PulseReadout("readout", readout))
             program = builder.build()
-            return program, shot_sums(program, [IQ("readout", order=3)])
+            return program, product_sums(program, ReadoutStats.axes)
 
         # Each row holds the ten cubic IQ sums for each of g and e.
         round_sums = SignalBuffer((len(lengths), 2, 10), dtype=np.float64)
-        pooled_sums = np.zeros_like(round_sums.array)
+        pooled_sums = np.full_like(round_sums.array, np.nan)
+        has_complete_sweep = False
         stopped = False
 
         def mark_stopped() -> None:
@@ -202,18 +236,18 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
 
         options = RunOptions(on_stop=mark_stopped)
         length_values = lengths.tolist()
-        with Schedule(round_sums, scope=context.scope) as sched:
-            for _ in sched.repeat("round", cfg.rounds):
+        with Schedule(scope=context.scope) as sched:
+            for _, rep in sched.repeat("round", cfg.rounds):
                 completed = 0
                 # Scan the same row slots each round. Never merge a partially replaced buffer.
-                for length, step in sched.scan("length", length_values):
+                for i, length, step in rep.scan("length", length_values):
                     program, reducer = prepare(length)
                     run_acquire_reduced(
                         step,
                         program,
                         soc,
+                        out=round_sums[i],
                         reducer=reducer,
-                        rounds=1,
                         options=options,
                         **(acquire_kwargs or {}),
                     )
@@ -222,13 +256,20 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                     completed += 1
                 if completed != len(length_values):
                     break
-                pooled_sums += round_sums.array
-                signals = snr_as_signal(
-                    pooled_sums, ge_axis=1, skew_penalty=cfg.skew_penalty
+                if not has_complete_sweep:
+                    pooled_sums[:] = round_sums.array
+                    has_complete_sweep = True
+                else:
+                    pooled_sums += round_sums.array
+                update(
+                    readout_scores(
+                        ReadoutStats(pooled_sums), None, cfg.skew_penalty, ge_axis=1
+                    )
                 )
-                update(signals)
 
-        return LengthResult(lengths, signals)
+        return LengthResult(
+            lengths, stats=ReadoutStats(pooled_sums), skew_penalty=cfg.skew_penalty
+        )
 
     def analyze(
         self,

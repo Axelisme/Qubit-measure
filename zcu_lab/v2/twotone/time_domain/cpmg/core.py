@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar
@@ -17,22 +17,21 @@ from qick import QickConfig
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.analysis.fitting import fit_decay, fit_decay_fringe
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import LabberPayload
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils import make_sweep
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import (
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
     Schedule,
     SignalBuffer,
+    run_acquire,
 )
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
@@ -49,16 +48,27 @@ from zcu_tools.utils.process import rotate2real
 
 
 @dataclass(frozen=True)
-class CPMG_Result:
+class CPMG_Result(BaseResult):
     """Mean complex IQ for each pi-pulse count and total evolution time.
 
     ns lists pi-pulse counts. delays holds each count's quantized time grid in
-    us; signals has the same (count, time index) shape. IQ is not population.
+    us; signals and requested_delays use the same (count, time index) shape.
+    Requested times in us are absent in historical files. IQ is not population.
     """
 
-    ns: NDArray[np.int64]
-    delays: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    ns: Annotated[NDArray[np.int64], DataMeta("Number of Pi", unit="count")]
+    delays: Annotated[
+        NDArray[np.float64],
+        DataMeta("Actual time", dims=("Number of Pi", "Time point"), unit="us"),
+    ]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Number of Pi", "Time point"), unit="a.u."),
+    ]
+    requested_delays: Annotated[
+        NDArray[np.float64] | None,
+        DataMeta("Requested time", dims=("Number of Pi", "Time point"), unit="us"),
+    ] = None
 
 
 @validated_dataclass(frozen=True)
@@ -188,99 +198,15 @@ def _summarize_t2(
     )
 
 
-CPMG_LENGTHS_VARIABLE = "lengths"
-CPMG_SIGNALS_VARIABLE = "signals"
-CPMG_GROUPED_VARIABLES = (CPMG_LENGTHS_VARIABLE, CPMG_SIGNALS_VARIABLE)
-
-
-def cpmg_result_to_grouped_payloads(result: CPMG_Result) -> dict[str, LabberPayload]:
-    """Map CPMG count and time arrays to the declared grouped storage payloads."""
-    return CPMG_GROUPED_AXES_SPEC.payloads_from_result(result)
-
-
-def _validate_cpmg_arrays(
-    times: NDArray[np.int64],
-    lengths: NDArray[np.float64],
-    signals: NDArray[np.complex128],
-) -> None:
-    """Reject saved arrays that do not match this experiment's result layout."""
-    if times.ndim != 1:
-        raise ValueError(f"CPMG ns must be 1-D, got shape {times.shape}")
-    if lengths.ndim != 2:
-        raise ValueError(f"CPMG delays must be 2-D, got shape {lengths.shape}")
-    if signals.shape != lengths.shape:
-        raise ValueError(
-            "CPMG signals shape must match delays shape "
-            f"(got signals={signals.shape}, delays={lengths.shape})"
-        )
-    if lengths.shape[0] != times.shape[0]:
-        raise ValueError(
-            "CPMG delays first dimension must match ns length "
-            f"(got delays={lengths.shape}, ns={times.shape})"
-        )
-
-
-def _validate_cpmg_result(result: CPMG_Result) -> None:
-    """Reject saved arrays that do not match this experiment's result layout."""
-    _validate_cpmg_arrays(
-        np.asarray(result.ns, dtype=np.int64),
-        np.asarray(result.delays, dtype=np.float64),
-        np.asarray(result.signals, dtype=np.complex128),
+def _labber_curves(result: CPMG_Result) -> Mapping[str, Variable]:
+    axes = (
+        Axis("Number of Pi", "a.u.", result.ns),
+        Axis("Time Index", "a.u.", np.arange(result.delays.shape[1])),
     )
-
-
-def _build_cpmg_result(data: GroupedLoadData[CPMG_Cfg]) -> CPMG_Result:
-    """Restore the experiment result from its saved variables and axis coordinates."""
-    lengths_variable = data.variable(CPMG_LENGTHS_VARIABLE)
-    signals_variable = data.variable(CPMG_SIGNALS_VARIABLE)
-    ns = lengths_variable.axes[1].astype(np.int64)
-    delays = lengths_variable.z.astype(np.float64)
-    signals = signals_variable.z.astype(np.complex128)
-    _validate_cpmg_arrays(ns, delays, signals)
-    return CPMG_Result(
-        ns=ns,
-        delays=delays,
-        signals=signals,
-    )
-
-
-_CPMG_VARIABLE_AXES = (
-    VariableAxisSpec.generated_arange(label="Time Index", unit="a.u.", dtype=np.int64),
-    VariableAxisSpec(
-        label="Number of Pi", unit="a.u.", field_name="ns", dtype=np.int64
-    ),
-)
-CPMG_GROUPED_AXES_SPEC = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable=CPMG_LENGTHS_VARIABLE,
-            axes=_CPMG_VARIABLE_AXES,
-            z=VariableZSpec(
-                field_name="delays",
-                label="Length",
-                unit="s",
-                scale=1e-6,
-                dtype=np.float64,
-            ),
-        ),
-        VariableSpec(
-            variable=CPMG_SIGNALS_VARIABLE,
-            axes=_CPMG_VARIABLE_AXES,
-            z=VariableZSpec(
-                field_name="signals",
-                label="Signal",
-                unit="a.u.",
-                dtype=np.complex128,
-            ),
-        ),
-    ),
-    result_type=CPMG_Result,
-    cfg_type=CPMG_Cfg,
-    cfg_schema_version="4.0",
-    tag="twotone/ge/cpmg",
-    result_builder=_build_cpmg_result,
-    result_validator=_validate_cpmg_result,
-)
+    return {
+        "lengths": Variable(result.delays * 1e-6, axes, "s"),
+        "signals": Variable(result.signals, axes, "a.u."),
+    }
 
 
 def _prepare_delays(
@@ -497,7 +423,13 @@ def _plot_coherence(
 
 
 class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
-    AXES_SPEC: ClassVar[GroupedAxesSpec[CPMG_Result, CPMG_Cfg]] = CPMG_GROUPED_AXES_SPEC
+    RUN_SPEC: ClassVar[RunSpec[CPMG_Result, CPMG_Cfg]] = RunSpec(
+        result_type=CPMG_Result,
+        cfg_type=CPMG_Cfg,
+        cfg_schema_version="4.0",
+        tag="twotone/ge/cpmg",
+        labber_builder=_labber_curves,
+    )
 
     Options: ClassVar[type[CPMGAnalyzeOptions]] = CPMGAnalyzeOptions
 
@@ -533,7 +465,7 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
         times = np.array(cfg.count, dtype=np.int64)
 
         windows, lengths = _prepare_delays(cfg, times, soccfg)
-        length_idxs = np.arange(windows[0].expts, dtype=np.int64)
+        requested_delays = np.stack([sweep2array(window) for window in windows])
 
         # 2. Track mean IQ and the SNR used to stop averaging each decay curve.
         current_snr = 0.0
@@ -545,18 +477,18 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
 
         update = _live_plot(context.plots, times, lengths)
         signals_buffer = SignalBuffer(
-            (len(times), len(length_idxs)),
+            lengths.shape,
             on_update=lambda data: update_viewer(data),
         )
         # 3. Measure refocused coherence versus evolution time for each pi-pulse count.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
 
             def update_viewer(data: NDArray[np.complex128]) -> None:
                 """Refresh contrast and recent traces on their own time grids."""
                 update((cpmg_signal2real(data), current_snr))
 
             # Scan pi-pulse counts on the host; sweep evolution time on the board.
-            for idx, (time_value, step) in enumerate(sched.scan("count", times)):
+            for idx, time_value, step in sched.scan("count", times):
                 time = int(time_value)
                 pi2_pulse = cfg.pi2_pulse
                 pi_pulse = cfg.pi_pulse
@@ -605,10 +537,11 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
                     step,
                     prog,
                     soc,
+                    out=signals_buffer[idx],
                     rounds=cfg.rounds,
                     options=RunOptions(
                         stop_condition=snr_checker(
-                            signals_buffer[step],
+                            signals_buffer.array[idx],
                             earlystop_snr,
                             lambda x: rotate2real(x).real,
                             after_check=update_snr,
@@ -622,6 +555,7 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
             ns=times,
             delays=lengths,
             signals=signals_buffer.array,
+            requested_delays=requested_delays,
         )
 
     def analyze(

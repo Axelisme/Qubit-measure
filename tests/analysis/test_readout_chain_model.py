@@ -67,7 +67,7 @@ def test_finite_sums_match_a_block_by_block_oracle(epsilon: float) -> None:
     pair_paths[..., :4] = pair_paths[..., 20:45] = 0
     block_rewards = np.einsum("ij,ijf->if", flip, block_paths)
     distribution = initial
-    expected = np.zeros((len(lengths), READOUT_CHAIN_STATISTICS))
+    expected = np.zeros((len(lengths), len(READOUT_CHAIN_STATISTICS)))
     for i, (drive, length) in enumerate(zip(transitions, lengths, strict=True)):
         next_read_pair = flip @ drive
         pair_rewards = np.einsum(
@@ -100,7 +100,7 @@ def _path_statistics(
     reads[:, 0, :reads_per_path, 0] = values.real
     reads[:, 0, :reads_per_path, 1] = values.imag
     return readout_chain_round_sums(reads).sums.reshape(
-        (*(states,) * reads_per_path, READOUT_CHAIN_STATISTICS)
+        (*(states,) * reads_per_path, len(READOUT_CHAIN_STATISTICS))
     )
 
 

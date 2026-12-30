@@ -233,7 +233,7 @@ async def measure_mux_t1(
     save_native(
         record,
         scope.dir / "t1.h5",
-        spec=MuxT1Exp.AXES_SPEC,
+        spec=MuxT1Exp.RUN_SPEC,
         snapshot=env.snapshot,
         identity=scope.identity,
         completion="stopped" if record.facts.stopped else "complete",
@@ -341,7 +341,7 @@ async def measure_mux_echo(
     save_native(
         record,
         scope.dir / "t2echo.h5",
-        spec=MuxT2EchoExp.AXES_SPEC,
+        spec=MuxT2EchoExp.RUN_SPEC,
         snapshot=env.snapshot,
         identity=scope.identity,
         completion="stopped" if record.facts.stopped else "complete",

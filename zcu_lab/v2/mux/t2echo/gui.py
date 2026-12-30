@@ -167,7 +167,7 @@ def _summary_lines(source: MuxT2EchoRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=replace(MuxT2EchoExp.AXES_SPEC, save_stem=mux_save_stem),
+    spec=replace(MuxT2EchoExp.RUN_SPEC, save_stem=mux_save_stem),
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

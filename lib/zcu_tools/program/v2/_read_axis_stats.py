@@ -28,11 +28,9 @@ class IQ:
     read names one logical compiled readout, present once on each Branch path.
     tone is None for PulseReadout or a zero-based MuxReadout cfg tone position.
     None also selects a mux's only tone; multi-tone mux requires an explicit
-    position and lists available tones on error. By default values use normalized
-    ADC coordinates without IQ-offset subtraction. offset_corrected=True
-    subtracts the native QICK offset from I and Q before forming moments.
-    shot_sums accepts that opt-in only for one quadratic axis on a single ADC
-    with one integrated read per shot and no registered shot masks.
+    position and lists available tones on error. offset_corrected (default
+    True) subtracts the native QICK offset from both I and Q before forming
+    moments. False keeps normalized ADC coordinates for this axis only.
     The integer constants name the feature columns in order.
     """
 
@@ -51,7 +49,7 @@ class IQ:
     read: str
     tone: int | None = None
     order: Literal[2, 3] = 2
-    offset_corrected: bool = field(default=False, kw_only=True)
+    offset_corrected: bool = field(default=True, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.order not in (2, 3):
@@ -79,7 +77,7 @@ class Classify:
     None also selects a mux's only tone; multi-tone mux requires an explicit
     position and lists available tones on error.
     classifier overrides that read's calibration; None selects its cfg calibration.
-    Missing calibration and circle radius raise ValueError at shot_sums construction.
+    Missing calibration and circle radius raise ValueError at product_sums construction.
     Calibration is detached. In a ProductSums subclass the declaration says only
     which read to look at; the classes come with the data.
     """

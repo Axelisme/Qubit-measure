@@ -218,7 +218,7 @@ def assert_loaded_rpc_save_preserves_complete_data(
     stored = load(path)
     assert metadata_from_container(stored) == metadata
     np.testing.assert_array_equal(
-        next(iter(stored.vars.values())).values, [1 + 2j, 3 - 4j, 5 + 6j]
+        stored.vars["signal"].values, [1 + 2j, 3 - 4j, 5 + 6j]
     )
     assert session.entry.ledger.events()[:-1] == events
 

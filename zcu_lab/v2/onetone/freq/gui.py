@@ -42,9 +42,6 @@ from zcu_lab.v2.support.resonator import finite_real, route_matched_delay
 OneToneFreqRunResult: TypeAlias = RunRecord[FreqCfg, FreqResult]
 SamplingMode: TypeAlias = Literal["linear", "homophasal"]
 
-_EDELAY_PARAMETER_PATH = "resonator.ext.edelay"
-_DEFAULT_MAX_EDELAY_SEARCH_RADIUS = 100.0
-
 
 @dataclass
 class OneToneFreqAnalyzeParams:
@@ -158,7 +155,7 @@ def _analyze_options(
     route = _readout_route(source)
     if env.parameters is None or route is None:
         return OneToneFreqAnalyzeParams()
-    lookup = env.parameters.lookup(f"${_EDELAY_PARAMETER_PATH}")
+    lookup = env.parameters.lookup("$resonator.ext.edelay")
     seed = route_matched_delay(lookup.value, route) if lookup.present else None
     return OneToneFreqAnalyzeParams(edelay=seed)
 
@@ -179,9 +176,7 @@ def _analyze(
     params = req.analyze_params
     route = _readout_route(req.run_result)
     edelay_seed = params.edelay
-    max_search_radius = (
-        _DEFAULT_MAX_EDELAY_SEARCH_RADIUS if edelay_seed is None else None
-    )
+    max_search_radius = 100.0 if edelay_seed is None else None
     answer = FreqExp().analyze(
         req.run_result,
         FreqAnalyzeOptions(
@@ -269,7 +264,7 @@ def _get_writeback_items(
         res_ch, ro_ch = route
         items.append(
             ParameterWriteback(
-                target_name=f"${_EDELAY_PARAMETER_PATH}",
+                target_name="$resonator.ext.edelay",
                 description="Route-qualified resonator electrical-delay calibration",
                 proposed_value={
                     "edelay": edelay,
@@ -327,7 +322,7 @@ def _summary_lines(source: OneToneFreqRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=FreqExp.AXES_SPEC,
+    spec=FreqExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

@@ -11,11 +11,16 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import fitlor
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -31,10 +36,15 @@ from zcu_lab.v2.support import live_heatmap
 
 
 @dataclass(frozen=True)
-class FreqResult:
-    lengths: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class FreqResult(BaseResult):
+    """Mean IQ by qubit probe wait (us) and carrier frequency (MHz)."""
+
+    lengths: Annotated[NDArray[np.float64], DataMeta("Wait Time", unit="us")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Wait Time", "Frequency"), unit="a.u."),
+    ]
 
 
 @dataclass(frozen=True)
@@ -82,18 +92,12 @@ class FreqCfg(ConfigBase):
 
 
 class FreqExp(Experiment[FreqResult, FreqCfg]):
-    # inner freqs stores MHz on disk (disk Hz) -> scale=1e6;
-    # outer lengths stores us on disk (disk s) -> scale=1e-6
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("lengths", label="Wait Time", unit="s", scale=1e-6),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="fastflux/distortion/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
-        tag="fastflux/distortion/freq",
+        labber_variables=("data",),
     )
 
     def run(self, config: FreqCfg, *, context: RunContext) -> FreqResult:
@@ -147,7 +151,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             on_update=update,
         )
 
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # 3. Probe during the flux transient and read out after all timing branches.
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
@@ -164,7 +168,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             builder.join("flux", "probe", "readout_wait", into="default")
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         return FreqResult(lengths, freqs, signals_buffer.array)
 

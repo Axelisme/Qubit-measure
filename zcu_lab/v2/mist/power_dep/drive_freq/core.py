@@ -9,11 +9,16 @@ from matplotlib.artist import Artist
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -26,20 +31,17 @@ from zcu_tools.program.v2 import (
 
 from zcu_lab.v2.support import live_heatmap
 
-_TITLE = "MIST frequency map"
-_FREQ_LABEL = "Probe carrier frequency (MHz)"
-_GAIN_LABEL = "Probe gain (a.u.)"
-_SHIFT_LABEL = "Magnitude of mean IQ shift (a.u.)"
-_CMAP = "viridis"
-
 
 @dataclass(frozen=True)
-class DriveFreqResult:
+class DriveFreqResult(BaseResult):
     """Probe gains, frequencies in MHz, and mean complex IQ [frequency, gain]."""
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains: Annotated[NDArray[np.float64], DataMeta("Pulse gain", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Pulse frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Pulse frequency", "Pulse gain"), unit="a.u."),
+    ]
 
 
 def drivefreq_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -124,17 +126,11 @@ class DriveFreqCfg(ConfigBase):
 
 
 class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
-    # signals is [frequency, gain], so gain is the inner-first storage axis.
-    AXES_SPEC: ClassVar[AxesSpec[DriveFreqResult, DriveFreqCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("gains", label="Pulse gain", unit="a.u."),
-            AxesSpec.Axis("freqs", label="Pulse frequency", unit="Hz", scale=1e6),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[DriveFreqResult, DriveFreqCfg]] = RunSpec(
         result_type=DriveFreqResult,
         cfg_type=DriveFreqCfg,
-        cfg_schema_version="3.0",
         tag="mist/",
+        cfg_schema_version="3.0",
     )
 
     def run(
@@ -170,16 +166,16 @@ class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
 
         fig, ax = context.plots.subplots(num="measurement", figsize=(8, 4))
         ax.set(
-            xlabel=_FREQ_LABEL,
-            ylabel=_GAIN_LABEL,
-            title=_TITLE,
+            xlabel="Probe carrier frequency (MHz)",
+            ylabel="Probe gain (a.u.)",
+            title="MIST frequency map",
         )
         ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
         ax.grid(False)
         viewer = live_heatmap(ax)
         image = ax.images[0]
-        image.set_cmap(_CMAP)
-        fig.colorbar(image, ax=ax, label=_SHIFT_LABEL)
+        image.set_cmap("viridis")
+        fig.colorbar(image, ax=ax, label="Magnitude of mean IQ shift (a.u.)")
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.complex128]) -> Iterable[Artist]:
@@ -197,7 +193,7 @@ class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
         )
 
         # 2. Bind frequency and gain sweeps to the same probe pulse.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # 3. Reset and initialize before each frequency/gain-swept probe and readout.
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
@@ -210,7 +206,7 @@ class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
             builder.emit(Pulse("probe_pulse", cfg.probe_pulse, freq=freq, gain=gain))
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         # 4. Preserve complex IQ; the baseline-subtracted magnitude is a view.
         return DriveFreqResult(gains=gains, freqs=freqs, signals=signals_buffer.array)
@@ -238,10 +234,14 @@ class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
 
         # 2. Show MIST contrast over probe frequency and gain without a population fit.
         fig, ax = plots.subplots(num="fit", figsize=config.figsize)
-        ax.set(xlabel=_FREQ_LABEL, ylabel=_GAIN_LABEL, title=_TITLE)
+        ax.set(
+            xlabel="Probe carrier frequency (MHz)",
+            ylabel="Probe gain (a.u.)",
+            title="MIST frequency map",
+        )
         ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
         ax.grid(False)
         image = ax.pcolormesh(
-            freqs, gains, real_signals.T, shading="nearest", cmap=_CMAP
+            freqs, gains, real_signals.T, shading="nearest", cmap="viridis"
         )
-        fig.colorbar(image, ax=ax, label=_SHIFT_LABEL)
+        fig.colorbar(image, ax=ax, label="Magnitude of mean IQ shift (a.u.)")

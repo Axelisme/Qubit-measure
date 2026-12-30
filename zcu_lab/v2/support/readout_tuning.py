@@ -7,14 +7,14 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_normalization import ReadoutNormalizer
 from zcu_tools.analysis.readout_tuning import (
+    FIVE_READ_STATISTICS,
     ReadoutTuningAnalysis,
     readout_tuning_sums,
 )
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import LogSweepCfg, PulseReadout
 
-SUM_COUNT = 56
-_REFERENCE_BLOCKS = 4
+SUM_COUNT = len(FIVE_READ_STATISTICS)
 
 
 type ReadoutAxis = Literal["Frequency", "Gain", "Length"]
@@ -115,7 +115,7 @@ def tuning_reducer(adc: int) -> AdditiveShotReducer:
     their mean IQ and divide by their scalar RMS distance to that mean for
     all reads. A missing ADC, masked shots, or a zero or nonfinite scale raises.
     """
-    normalize = ReadoutNormalizer(reference_reps=_REFERENCE_BLOCKS)
+    normalize = ReadoutNormalizer(reference_reps=4)
 
     def round_sums(shots: ShotIQ, mask: NDArray[np.bool_]) -> NDArray[np.float64]:
         if not mask.all():

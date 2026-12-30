@@ -1331,7 +1331,7 @@ ml.register_module(
 
 ## Amplitude Rabi
 
-Use 1.01 times the length-calibrated π pulse for the cosine envelope. The gain sweep retains its signed endpoints.
+Use 1.01 times the length-calibrated π pulse for the cosine envelope. The gain sweep retains its signed endpoints. Native saves the full sweep and shot sums. Read mean IQ from `result.stats.iq.mean`; skipping points in analysis does not trim the saved sweep.
 
 ```python
 from zcu_lab.v2.twotone.rabi.amp_rabi.core import AmpRabiCfg, AmpRabiExp
@@ -1353,6 +1353,7 @@ amp_rabi_run = amp_rabi_exp.run(cfg)
 ```
 
 ```python
+mean_iq = amp_rabi_run.result.stats.iq.mean
 amp_rabi_fit = amp_rabi_exp.analyze(AmpRabiExp.Options(skip=1), source=amp_rabi_run)
 amp_rabi_saved = amp_rabi_exp.save_run(
     save_point, source=amp_rabi_run, figures=amp_rabi_fit.figures,
@@ -2064,16 +2065,16 @@ exp_cfg = {
     "relax_delay": 10.5,  # us
     # "relax_delay": 3 * md.t1,  # us
 }
-cfg = make_cfg(exp_cfg, ze.twotone.reset.bath.freq.core.FreqGainCfg, env, overrides={'reps': 1000, 'rounds': 100})
+cfg = make_cfg(exp_cfg, ze.twotone.reset.bath.FreqGainCfg, env, overrides={'reps': 1000, 'rounds': 100})
 
-bathreset_freq_exp = nb_adapter(ze.twotone.reset.bath.freq.core.FreqGainExp())
+bathreset_freq_exp = nb_adapter(ze.twotone.reset.bath.FreqGainExp())
 _ = bathreset_freq_exp.run(cfg)
 ```
 
 ```python .noeval
 %matplotlib inline
 
-bathreset_freq_analysis = bathreset_freq_exp.analyze(ze.twotone.reset.bath.freq.core.FreqGainExp.Options(smooth=1))
+bathreset_freq_analysis = bathreset_freq_exp.analyze(ze.twotone.reset.bath.FreqGainExp.Options(smooth=1))
 md.bathreset_gain = bathreset_freq_analysis.result.gain
 md.bathreset_freq = bathreset_freq_analysis.result.freq
 fig = bathreset_freq_analysis.figures["fit"]
@@ -3391,16 +3392,16 @@ exp_cfg = {
     "sweep": make_sweep(1.0, 20, 101),
     # "sweep": make_sweep(0.01*t1, 5 * t1, 51),
 }
-cfg = make_cfg(exp_cfg, ze.twotone.time_domain.t1.core.T1WithToneCfg, env, overrides={'reps': 1000, 'rounds': 10})
+cfg = make_cfg(exp_cfg, ze.twotone.time_domain.T1WithToneCfg, env, overrides={'reps': 1000, 'rounds': 10})
 
-t1_with_tone_exp = nb_adapter(ze.twotone.time_domain.t1.core.T1WithToneExp())
+t1_with_tone_exp = nb_adapter(ze.twotone.time_domain.T1WithToneExp())
 _ = t1_with_tone_exp.run(cfg)
 ```
 
 ```python .noeval
 %matplotlib inline
 
-t1_with_tone_analysis = t1_with_tone_exp.analyze(ze.twotone.time_domain.t1.core.T1WithToneExp.Options(dual_exp=False))
+t1_with_tone_analysis = t1_with_tone_exp.analyze(ze.twotone.time_domain.T1WithToneExp.Options(dual_exp=False))
 md.t1_with_tone = t1_with_tone_analysis.result.t1
 fig = t1_with_tone_analysis.figures["fit"]
 md.t1_with_tone
@@ -3444,9 +3445,9 @@ exp_cfg = {
         "length": make_sweep(1.0, 30, 501),
     },
 }
-cfg = make_cfg(exp_cfg, ze.twotone.time_domain.t1.core.ScanT1WithToneCfg, env, overrides={'reps': 100, 'rounds': 100})
+cfg = make_cfg(exp_cfg, ze.twotone.time_domain.ScanT1WithToneCfg, env, overrides={'reps': 100, 'rounds': 100})
 
-t1_with_tone_sweep_exp = nb_adapter(ze.twotone.time_domain.t1.core.ScanT1WithToneExp())
+t1_with_tone_sweep_exp = nb_adapter(ze.twotone.time_domain.ScanT1WithToneExp())
 _ = t1_with_tone_sweep_exp.run(cfg)
 ```
 
@@ -3621,7 +3622,7 @@ t1_saved.accept(
     source=t1_fit.source,
     records={
         qub_name: {
-            "experiment": T1Exp.AXES_SPEC.tag,
+            "experiment": T1Exp.RUN_SPEC.tag,
             "freq_mhz": sample_qubit.freq,
             "t1_us": t1_fit.result.t1,
             "t1_err_us": t1_fit.result.t1_err,
@@ -4355,9 +4356,7 @@ mist_exp.save(
 
 # FastFlux
 
-```python .noeval
-
-```
+Notebook `save` exports the `data` channel to Labber. To reopen a Native `data.h5` in the notebook, call `load` on the matching FastFlux adapter. [Fastflux storage history](../docs/storage-format-history/2026-12-29-fastflux-native-arrays.md) lists the coordinate units and the Native versions each adapter accepts.
 
 ## Twotone
 

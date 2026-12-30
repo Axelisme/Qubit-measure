@@ -62,14 +62,17 @@ sim_flxs = np.linspace(-0.05, 0.55, 200)
 
 # Process data
 
+Choose the Native 4 `data.h5` from a One-tone flux sweep. The [notebook loader](../../../lib/zcu_tools/notebook/README.md#共用實驗入口) does not read older Native files or Labber logs.
+
 ```python
 %matplotlib widget
-filepath = r"..\..\..\Database\Q12_2D[4]\Q4\2025\11\Data_1127\R4_flux_1.hdf5"
+filepath = Path("path/to/one-tone-flux-run/data.h5")
 
 from zcu_tools.notebook.flux_dep import FluxDepAnalyzer, FluxDepPickerOptions
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 
-flux_run = ze.onetone.flux_dep.core.FluxDepExp().load(Path(filepath))
+flux_exp = nb_adapter(ze.onetone.flux_dep.core.FluxDepExp())
+flux_run = flux_exp.load(filepath)
 spectrum = flux_run.result
 flxs, fpts, signals = spectrum.values, spectrum.freqs, spectrum.signals
 flux_analyzer = FluxDepAnalyzer()
@@ -88,13 +91,13 @@ period = selection.result.flux_period
 1e3 * mA_c, 1e3 * mA_e
 ```
 
+Choose the Native 4 `data.h5` for each Dispersive and AC Stark run.
+
 ```python
 %matplotlib inline
-filepath = (
-    r"..\..\..\Database\Q12_2D[4]\Q4\2025\11\Data_1114\R4_dispersive@4.000mA_1.hdf5"
-)
+filepath = Path("path/to/two-tone-dispersive-run/data.h5")
 exp = nb_adapter(ze.twotone.dispersive.core.DispersiveExp())
-dispersive_run = exp.load(Path(filepath))
+dispersive_run = exp.load(filepath)
 fpts, signals = dispersive_run.result.freqs, dispersive_run.result.signals
 dispersive_analysis = exp.analyze(ze.twotone.dispersive.core.DispersiveExp.Options())
 chi, kappa = dispersive_analysis.result.chi, dispersive_analysis.result.avg_fwhm
@@ -102,12 +105,10 @@ fig = dispersive_analysis.figures["fit"]
 ```
 
 ```python
-filepath = (
-    r"..\..\..\Database\Q12_2D[4]\Q4\2025\11\Data_1114\Q4_ac_stark@4.000mA_1.hdf5"
-)
+filepath = Path("path/to/two-tone-ac-stark-run/data.h5")
 
 exp = nb_adapter(ze.twotone.ac_stark.core.AcStarkExp())
-ac_stark_run = exp.load(Path(filepath))
+ac_stark_run = exp.load(filepath)
 pdrs, fpts, signals = ac_stark_run.result.gains, ac_stark_run.result.freqs, ac_stark_run.result.signals
 ac_stark_analysis = exp.analyze(
     ze.twotone.ac_stark.core.AcStarkExp.Options(chi=chi, kappa=kappa, cutoff=0.04)
@@ -116,26 +117,23 @@ ac_coeff = ac_stark_analysis.result.ac_coeff
 fig = ac_stark_analysis.figures["fit"]
 ```
 
+Set `filepaths` to the Native 4 `mist/flux_dep` runs to compare with the simulation.
+
 ```python
 from zcu_lab.v2.mist.flux_dep.core import mist_signal2real
 
-filepaths = [
-    # r"..\..\..\Database\Q12_2D[4]\Q4\2025\11\Data_1116\Q4_mist_flux_bare@-4.990mA_1.hdf5",
-    r"../../../Database/Q12_2D[5]/Q1/Q1_mist_over_flux@-7.000mA_1.hdf5"
-]
+mist_exp = nb_adapter(ze.mist.flux_dep.core.FluxDepExp())
+filepaths = [Path("path/to/mist-flux-run/data.h5")]
 
 ac_coeff = 1e3
 
 fig = go.Figure()
 
 for filepath in filepaths:
-    mist_run = ze.mist.flux_dep.core.FluxDepExp().load(Path(filepath))
-    signals, As, pdrs = mist_run.result.signals, mist_run.result.values, mist_run.result.gains
-
-    flxs = value2flux(As, mA_c, period)
-    photons = ac_coeff * pdrs**2
-
-    real_signals = mist_signal2real(signals.astype(np.complex128))
+    mist = mist_exp.load(filepath).result
+    flxs = value2flux(mist.values, mA_c, period)
+    photons = ac_coeff * mist.gains**2
+    real_signals = mist_signal2real(mist.signals)
 
     fig.add_trace(
         go.Heatmap(
@@ -198,16 +196,11 @@ map_flxs = 1 - sim_flxs
 fig = make_subplots(rows=3, cols=1, shared_xaxes=True)
 fig.update_layout(height=600, margin=dict(t=10, b=20, l=20))
 
-from zcu_lab.v2.mist.flux_dep.core import mist_signal2real
-
 for filepath in filepaths:
-    mist_run = ze.mist.flux_dep.core.FluxDepExp().load(Path(filepath))
-    signals, As, pdrs = mist_run.result.signals, mist_run.result.values, mist_run.result.gains
-
-    flxs = value2flux(As, mA_c, period)
-    photons = ac_coeff * pdrs**2
-
-    real_signals = mist_signal2real(signals.astype(np.complex128))
+    mist = mist_exp.load(filepath).result
+    flxs = value2flux(mist.values, mA_c, period)
+    photons = ac_coeff * mist.gains**2
+    real_signals = mist_signal2real(mist.signals)
     fig.add_trace(
         go.Heatmap(
             x=flxs,

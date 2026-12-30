@@ -327,7 +327,7 @@ def _summary_lines(source: RunRecord[MuxGECfg, MuxGEResult]) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=replace(MuxGEExp.AXES_SPEC, save_stem=mux_save_stem),
+    spec=replace(MuxGEExp.RUN_SPEC, save_stem=mux_save_stem),
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

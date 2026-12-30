@@ -13,14 +13,13 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.analysis.fitting.spectrum import SpectrumFit
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -53,11 +52,12 @@ from .._conditional_spectra import (
     return_spectra,
     summarize_dips,
 )
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
-class SpectroscopyResult:
+class SpectroscopyResult(BaseResult):
     """Unnormalized float64 counts (2, 2, F, C1, C2) and their F probe RFs in MHz.
 
     The first two stats axes are the prepared Qubit1 and Qubit2 state (g, e);
@@ -66,8 +66,21 @@ class SpectroscopyResult:
     stay NaN. No shots or IQ are retained.
     """
 
-    frequencies: NDArray[np.float64]
-    stats: PairStats
+    frequencies: Annotated[NDArray[np.float64], DataMeta("Probe frequency", unit="MHz")]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                Dim("Prepared Qubit1", labels=("g", "e")),
+                Dim("Prepared Qubit2", labels=("g", "e")),
+                "Probe frequency",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 class SpectroscopyCfg(ConfigBase):
@@ -176,27 +189,6 @@ class SpectroscopyCfg(ConfigBase):
         return self
 
 
-def restore_result(data: GroupedLoadData[SpectroscopyCfg]) -> SpectroscopyResult:
-    """Restore summed counts and their frequency axis from a native file.
-
-    Files without counts or their class labels raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    classes = data.run_values.readout_classes("stats.classes")
-    return SpectroscopyResult(
-        frequencies=sums.axes[2].astype(np.float64),
-        stats=PairStats(sums.z, classes=classes),
-    )
-
-
-_STATES = ("gg", "ge", "eg", "ee")  # Prepared Qubit1, Qubit2 in count order.
-_RETURNS = ("ee", "eg", "ge", "gg")  # What the double Xπ makes of each state.
-_MARKERS = ("o", "s", "^", "D")
-_MARKER_SIZE = 4
-_CAP_SIZE = 1.6
-
-
 def _label_axes(ax: Axes, *, corrected: bool) -> None:
     """Label the spectrum axes shared by Run and Analyze."""
     ax.set_xlabel("Common probe RF frequency (MHz)")
@@ -209,52 +201,17 @@ def _label_axes(ax: Axes, *, corrected: bool) -> None:
 class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
     """Compare the transition frequencies that start from gg, ge, eg and ee."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[SpectroscopyResult, SpectroscopyCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="sums",
-                    axes=(
-                        VariableAxisSpec.generated_arange(
-                            label="terminal_qubit2", unit=""
-                        ),
-                        VariableAxisSpec.generated_arange(
-                            label="terminal_qubit1", unit=""
-                        ),
-                        VariableAxisSpec(
-                            label="Probe frequency",
-                            unit="Hz",
-                            field_name="frequencies",
-                            scale=1e6,
-                        ),
-                        VariableAxisSpec(
-                            label="Prepared Qubit2",
-                            unit="",
-                            values=(0, 1),
-                            dtype=np.int64,
-                        ),
-                        VariableAxisSpec(
-                            label="Prepared Qubit1",
-                            unit="",
-                            values=(0, 1),
-                            dtype=np.int64,
-                        ),
-                    ),
-                    z=VariableZSpec(
-                        field_name="stats.sums",
-                        label="Joint class counts",
-                        unit="",
-                        dtype=np.float64,
-                    ),
-                ),
-            ),
-            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-            result_type=SpectroscopyResult,
-            cfg_type=SpectroscopyCfg,
-            cfg_schema_version="10.1",
-            tag="two_qubit/conditional_spectroscopy",
-            result_builder=restore_result,
-        )
+    RUN_SPEC: ClassVar[RunSpec[SpectroscopyResult, SpectroscopyCfg]] = RunSpec(
+        tag="two_qubit/conditional_spectroscopy",
+        result_type=SpectroscopyResult,
+        cfg_type=SpectroscopyCfg,
+        cfg_schema_version="10.1",
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Prepared Qubit1", "", np.arange(2)),
+            Axis("Prepared Qubit2", "", np.arange(2)),
+            Axis("Probe frequency", "Hz", result.frequencies * 1e6),
+        ),
     )
 
     def run(
@@ -330,14 +287,17 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
         )
         fig.suptitle("Conditional spectroscopy", fontsize=15)
         _label_axes(ax, corrected=corrected)
+        # Prepared Qubit1, Qubit2 in count order.
+        states = ("gg", "ge", "eg", "ee")
+        # Two Xπ pulses flip both bits before readout.
         traces = [
-            live_errorbar(
-                ax, label=f"{state} → P({back})", capsize=_CAP_SIZE, marker=marker
+            live_errorbar(ax, label=f"{state} → P({back})", capsize=1.6, marker=marker)
+            for state, back, marker in zip(
+                states, reversed(states), ("o", "s", "^", "D"), strict=True
             )
-            for state, back, marker in zip(_STATES, _RETURNS, _MARKERS, strict=True)
         ]
         for line in ax.get_lines():
-            line.set_markersize(_MARKER_SIZE)
+            line.set_markersize(4)
         ax.legend(loc="lower left", title="Preparation → readout", title_fontsize=10)
         fig.show()
 
@@ -355,11 +315,12 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 context.soc,
+                out=buffer,
                 reducer=reducer,
                 rounds=config.rounds,
                 options=RunOptions(),
@@ -407,6 +368,7 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
         ax, table = fig.axes
         fig.suptitle("Conditional spectroscopy", fontsize=15)
         _label_axes(ax, corrected=corrected)
+        markers = ("o", "s", "^", "D")
         for state, fit in enumerate(fits):
             fitted = not isinstance(fit, str)
             ax.errorbar(
@@ -414,17 +376,17 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
                 values[state],
                 yerr=errors[state],
                 color=f"C{state}",
-                marker=_MARKERS[state],
-                markersize=_MARKER_SIZE,
+                marker=markers[state],
+                markersize=4,
                 linestyle="none" if fitted else "-",
                 linewidth=0.9,
-                capsize=_CAP_SIZE,
+                capsize=1.6,
                 alpha=0.65,
             )
             if fitted:
                 _draw_fit(ax, fit, f"C{state}")
         _draw_legend(ax, fits)
-        _draw_tables(table, fits)
+        _draw_tables(table, fits, markers)
         return summarize_dips(fits)
 
 
@@ -464,7 +426,9 @@ def _draw_legend(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
     ax.legend(handles=handles, loc="lower left")
 
 
-def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
+def _draw_tables(
+    ax: Axes, fits: tuple[SpectrumFit | str, ...], markers: tuple[str, ...]
+) -> None:
     """List each state's fit on the left and its signed detunings on the right.
 
     A detuning is the column's fitted center minus the row's. A state without a
@@ -484,7 +448,9 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
     )
     columns = (0.075, 0.216, 0.365, 0.507, 0.635, 0.709, 0.790, 0.871, 0.952)
     headers = ("Prep → readout", "Fit window", "Center ± SE", "FWHM ± SE", "Target")
-    for x, header in zip(columns, (*headers, *_STATES), strict=True):
+    states = ("gg", "ge", "eg", "ee")
+    returns = states[::-1]
+    for x, header in zip(columns, (*headers, *states), strict=True):
         ax.text(
             x, 4.5, header, fontsize=10, fontweight="bold", ha="center", va="center"
         )
@@ -492,8 +458,8 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
         y = 3.5 - row
         if row % 2:
             ax.axhspan(y - 0.5, y + 0.5, color="#f3f7fa", linewidth=0, zorder=0)
-        ax.plot(0.019, y, marker=_MARKERS[row], color=f"C{row}", markersize=6)
-        name = f"{_STATES[row]} → P({_RETURNS[row]})"
+        ax.plot(0.019, y, marker=markers[row], color=f"C{row}", markersize=6)
+        name = f"{states[row]} → P({returns[row]})"
         if isinstance(fit, str):
             cells = [name, "", fit, ""]
         else:
@@ -503,7 +469,7 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
                 f"{fit.freq:.3f} ± {fit.freq_err:.3f}",
                 f"{fit.fwhm:.3f} ± {fit.fwhm_err:.3f}",
             ]
-        cells.append(_STATES[row])
+        cells.append(states[row])
         for column, other in enumerate(fits):
             if column == row:
                 cells.append("—")

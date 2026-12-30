@@ -520,7 +520,7 @@ def _features() -> _FeaturePlan:
             right.append(polynomials.index(b))
             owner.append(i)
             signs.append(sign)
-    collect = np.zeros((READOUT_CHAIN_STATISTICS, len(signs)))
+    collect = np.zeros((len(READOUT_CHAIN_STATISTICS), len(signs)))
     collect[owner, np.arange(len(signs))] = signs
     return _FeaturePlan(
         tuple(polynomials), np.array(left), np.array(right), collect, np.array(paired)
@@ -546,7 +546,7 @@ def _sweep_reward_plan() -> _SweepRewardPlan:
     features = _features()
     terms = np.stack((features.right, features.left), axis=-1)
     unique, inverse = np.unique(terms, axis=0, return_inverse=True)
-    collect = np.zeros((READOUT_CHAIN_STATISTICS, len(unique)))
+    collect = np.zeros((len(READOUT_CHAIN_STATISTICS), len(unique)))
     np.add.at(collect.T, inverse, features.collect.T)
     right, left = unique.T
     ids, starts, counts = np.unique(right, return_index=True, return_counts=True)

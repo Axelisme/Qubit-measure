@@ -108,7 +108,7 @@ def native_devices(
     """Copy the last saved acquisition's complete device snapshot, or null.
 
     files follow scientific acquisition order, including rejected/partial traces.
-    Explicit references are checked through the native owner, never inferred by
+    Check every reference as Native major 4, never infer files by
     scanning. Missing/malformed native files raise; no live capture substitutes.
     """
     devices: dict[str, JsonObject] | None = None

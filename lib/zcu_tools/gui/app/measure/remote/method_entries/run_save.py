@@ -38,13 +38,13 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "run_save:h_tab_load_data",
         MethodSpec(
             30.0,
-            "Load an exact native result file and its original history into an "
+            "Load an exact Native 4 result file and its original history into an "
             "already-open adapter tab. The tab "
             "then has a run result and can be analyzed without a SoC connection. "
             "Form input stays unchanged. cfg_issue is null when typed cfg is "
             "available, or a readable reason when valid data loads without cfg. "
-            "Read the file's original raw cfg offline in Container.docs through the "
-            "public datafile.load API; the GUI has no raw cfg inspection "
+            "Read the original cfg offline with zcu_tools.datafile.read_doc(path, "
+            "'cfg'); the GUI has no raw cfg inspection "
             "entry point. analysis_error "
             "reports analysis preparation failure without undoing the load; "
             "has_analyze_params is false until preparation succeeds.",

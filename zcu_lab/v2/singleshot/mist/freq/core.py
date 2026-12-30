@@ -13,45 +13,53 @@ from zcu_tools.analysis.shot_uncertainty import (
 )
 from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.datafile import Axis
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     PulseReadout,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules.readout import (
     require_circle_classifiers,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 
+from zcu_lab.v2.singleshot._calibration_labber import count_variables
+from zcu_lab.v2.singleshot.mist.statistics import (
+    MIST_LABELS,
+    MISTStats,
+)
 from zcu_lab.v2.support import live_errorbar
-
-POPULATION_STATES = (0, 1, 2)
-POPULATION_COUNT = len(POPULATION_STATES)
 
 
 @dataclass(frozen=True)
-class FreqResult:
+class FreqResult(BaseResult):
     """Rounded freqs in MHz and class counts (Nfreq, 3).
 
-    The final state axis is [g,e,other], with fixed coordinates [0,1,2].
+    The final state axis of stats is labelled g/e/Other.
     Counts sum over shots and completed rounds, without normalization.
     Unmeasured points remain NaN after cancellation.
     """
 
-    freqs: NDArray[np.float64]
-    counts: NDArray[np.float64]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Drive Freq", unit="MHz")]
+    stats: Annotated[
+        MISTStats,
+        DataMeta("Class counts", dims=("Drive Freq", "Readout class"), unit="count"),
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -124,24 +132,16 @@ class FreqCfg(ConfigBase):
 class FreqDepExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                values=POPULATION_STATES,
-                label="Population",
-                unit="None",
-                dtype=np.int64,
-            ),
-            AxesSpec.Axis(
-                "freqs", label="Drive Freq", unit="Hz", scale=1e6, dtype=np.float64
-            ),
-        ),
-        z=AxesSpec.Z("counts", label="Counts", unit="shots", dtype=np.float64),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="singleshot/mist/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
-        data_variable=DataVariable("counts"),
         cfg_schema_version="4.0",
-        tag="singleshot/mist/freq",
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Drive Freq", "Hz", result.freqs * 1e6),
+            unit="shots",
+        ),
     )
 
     def run(self, cfg: FreqCfg, *, context: RunContext) -> FreqResult:
@@ -161,9 +161,6 @@ class FreqDepExp(Experiment[FreqResult, FreqCfg]):
         cfg = deepcopy(cfg)
         # 2. Keep the G/E/Other contract for every declared ADC.
         require_circle_classifiers(cfg.readout)
-        read_axis = Classify(
-            "readout",
-        )
 
         freqs = sweep2array(
             cfg.freq,
@@ -176,7 +173,7 @@ class FreqDepExp(Experiment[FreqResult, FreqCfg]):
         figure, ax = context.plots.subplots(num="measurement", layout="constrained")
         figure.suptitle("MIST probe spectrum")
         ax.set(xlabel="MIST drive RF frequency (MHz)", ylabel="Outcome probability")
-        viewer = live_errorbar(ax, num_lines=POPULATION_COUNT)
+        viewer = live_errorbar(ax, num_lines=len(MIST_LABELS))
         for line, bars, label, color in zip(
             ax.lines,
             ax.collections,
@@ -198,36 +195,33 @@ class FreqDepExp(Experiment[FreqResult, FreqCfg]):
 
         figure.show()
         buffer = SignalBuffer(
-            (len(freqs), POPULATION_COUNT),
+            (len(freqs), len(MIST_LABELS)),
             dtype=np.float64,
             on_update=update,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            freq_sweep = cfg.freq
-
-            # Repeat reset/preparation/probe/readout at each hardware sweep point.
-            builder = TimelineBuilder(
-                soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-            )
-            freq = builder.add_sweep("freq", freq_sweep)
-            if cfg.reset is not None:
-                builder.emit(Reset("reset", cfg.reset))
-            builder.emit(Pulse("init_pulse", cfg.init_pulse))
-            builder.emit(Pulse("probe_pulse", cfg.probe_pulse, freq=freq))
-            builder.emit(Readout("readout", cfg.readout))
-            prog = builder.build()
+        # Repeat reset/preparation/probe/readout at each hardware sweep point.
+        builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+        freq = builder.add_sweep("freq", cfg.freq)
+        if cfg.reset is not None:
+            builder.emit(Reset("reset", cfg.reset))
+        builder.emit(Pulse("init_pulse", cfg.init_pulse))
+        builder.emit(Pulse("probe_pulse", cfg.probe_pulse, freq=freq))
+        builder.emit(Readout("readout", cfg.readout))
+        prog = builder.build()
+        reducer = product_sums(prog, MISTStats.axes)
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 soc,
-                reducer=shot_sums(prog, [read_axis]),
+                out=buffer,
+                reducer=reducer,
                 rounds=cfg.rounds,
             )
 
         # 4. Keep the unnormalized G/E/Other counts in the saved Result.
-        counts = buffer.array
-
-        return FreqResult(freqs=freqs, counts=counts)
+        stats = MISTStats(buffer.array, classes=reducer.classes)
+        return FreqResult(freqs=freqs, stats=stats)
 
     def analyze(
         self,
@@ -245,13 +239,8 @@ class FreqDepExp(Experiment[FreqResult, FreqCfg]):
         """
         # 1. Normalize G/E/Other counts and apply optional confusion correction.
         result = source.result
-        freqs, populations = result.freqs, result.counts
+        freqs, populations = result.freqs, result.stats.sums
         populations = populations / populations.sum(axis=-1, keepdims=True)
-        if populations.shape[-1] != POPULATION_COUNT:
-            raise ValueError(
-                "Expected [g,e,other] populations; legacy G/E files are unsupported. "
-                "Acquire a new run."
-            )
 
         classified = populations
         populations = correct_populations(
@@ -260,7 +249,7 @@ class FreqDepExp(Experiment[FreqResult, FreqCfg]):
         confusion_matrix = (
             None if populations is classified else options.confusion_matrix
         )
-        sem = corrected_population_sem(result.counts, confusion_matrix)
+        sem = corrected_population_sem(result.stats.sums, confusion_matrix)
 
         # 2. Show all three populations versus probe frequency, without a spectral fit.
         _, ax = plots.subplots(

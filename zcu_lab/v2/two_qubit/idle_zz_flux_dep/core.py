@@ -12,14 +12,13 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -46,11 +45,12 @@ from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
 from .._coupler_bias import bias_before_run, bias_display
 from .._idle_ramsey import BranchFit, fit_branch, target_contrast, zz_shift_khz
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
-class IdleZZFluxDepResult:
+class IdleZZFluxDepResult(BaseResult):
     """Unnormalized float64 counts, biases in source units and actual delays in µs.
 
     stats axes are bias, spectator (I then Xπ), delay, Qubit1 class, Qubit2
@@ -58,9 +58,22 @@ class IdleZZFluxDepResult:
     cancellation; unmeasured points stay NaN. No shots or IQ are retained.
     """
 
-    dc_values: NDArray[np.float64]
-    delays: NDArray[np.float64]
-    stats: PairStats
+    dc_values: Annotated[NDArray[np.float64], DataMeta("DC source value", unit="a.u.")]
+    delays: Annotated[NDArray[np.float64], DataMeta("Delay", unit="us")]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                "DC source value",
+                Dim("Spectator preparation", labels=("I", "Xπ")),
+                "Delay",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -244,32 +257,6 @@ class IdleZZFluxDepCfg(ConfigBase):
         return pi2, spectator
 
 
-def restore_result(data: GroupedLoadData[IdleZZFluxDepCfg]) -> IdleZZFluxDepResult:
-    """Restore summed counts with their bias and delay axes from a native file.
-
-    Files without counts or their class labels raise ValueError. No raw IQ
-    is reconstructed.
-    """
-    sums = data.variable("sums")
-    classes = data.run_values.readout_classes("stats.classes")
-    return IdleZZFluxDepResult(
-        dc_values=sums.axes[4].astype(np.float64),
-        delays=sums.axes[2].astype(np.float64),
-        stats=PairStats(sums.z, classes=classes),
-    )
-
-
-_BRANCH_NAMES = ("I", "Xπ")
-_BRANCH_COLORS = ("#1268b6", "#d64b0b")
-_BRANCH_MARKERS = ("o", "^")
-_DIFFERENCE_COLOR = "#037c70"
-_ZERO_LINE_COLOR = "#5a7080"
-_CAP_SIZE = 2.2
-# Simulated noise alone gives 2 to 4; a contrast amplitude of 0.02 at 10,000
-# shots per point gives more than 20.
-_MIN_FRINGE_F = 8
-
-
 def _draw_title(fig: Figure) -> None:
     # An explicit y would stop the layout from reserving room for the title.
     fig.suptitle(
@@ -292,7 +279,9 @@ def _is_usable(fit: BranchFit, detune: float) -> bool:
     and flatten the trend. A faster fringe means that the qubit's shift exceeds
     the detuning, so the sign is a guess.
     """
-    return fit.fringe_f >= _MIN_FRINGE_F and fit.frequency_mhz <= 2 * abs(detune)
+    # Simulated noise alone gives 2 to 4; a contrast amplitude of 0.02 at 10,000
+    # shots per point gives more than 20.
+    return fit.fringe_f >= 8 and fit.frequency_mhz <= 2 * abs(detune)
 
 
 def _show_live(
@@ -319,14 +308,14 @@ def _show_live(
     )
     top, middle, bottom = fig.axes
     display = bias_display(dc_values, cfg.dc_unit)
-    top.set_prop_cycle(color=_BRANCH_COLORS)
-    middle.set_prop_cycle(color=[_DIFFERENCE_COLOR])
+    top.set_prop_cycle(color=("#1268b6", "#d64b0b"))
+    middle.set_prop_cycle(color=["#037c70"])
     _draw_title(fig)
     top.set_title(_pair_text(cfg), loc="left")
     top.set_title("±1 shot SEM", loc="right", fontsize=12)
     top.set_ylabel(f"{cfg.target.capitalize()} contrast\nC = P(e) − P(g)")
     middle.set_ylabel("ΔC  (Xπ − I)")
-    middle.axhline(0, color=_ZERO_LINE_COLOR, linestyle=(0, (4, 4)), linewidth=1.3)
+    middle.axhline(0, color="#5a7080", linestyle=(0, (4, 4)), linewidth=1.3)
     bottom.set_ylabel(f"Coupler bias ({display.unit})")
     bottom.set_xlabel("Ramsey delay (µs)", fontsize=15)
     bottom.grid(False)
@@ -337,13 +326,13 @@ def _show_live(
         live_errorbar(
             top,
             label=f"{_spectator(cfg)}: {name}",
-            capsize=_CAP_SIZE,
+            capsize=2.2,
             marker=marker,
         )
-        for name, marker in zip(_BRANCH_NAMES, _BRANCH_MARKERS, strict=True)
+        for name, marker in (("I", "o"), ("Xπ", "^"))
     ]
     top.get_lines()[0].set_markerfacecolor("white")  # Visible under triangles.
-    latest_difference = live_errorbar(middle, capsize=_CAP_SIZE)
+    latest_difference = live_errorbar(middle, capsize=2.2)
     difference_map = live_heatmap(bottom)
     image = bottom.images[0]
     fig.colorbar(image, ax=bottom, label="ΔC  (Xπ − I)", pad=0.02)
@@ -377,46 +366,17 @@ def _show_live(
 class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
     """Compare the target's Ramsey fringes with the spectator in I and Xπ at each bias."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[IdleZZFluxDepResult, IdleZZFluxDepCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="sums",
-                    axes=(
-                        VariableAxisSpec.generated_arange(
-                            label="terminal_qubit2", unit=""
-                        ),
-                        VariableAxisSpec.generated_arange(
-                            label="terminal_qubit1", unit=""
-                        ),
-                        VariableAxisSpec(
-                            label="Delay", unit="s", field_name="delays", scale=1e-6
-                        ),
-                        VariableAxisSpec(
-                            label="Spectator state (0=I, 1=Xπ)",
-                            unit="",
-                            values=(0, 1),
-                            dtype=np.int64,
-                        ),
-                        VariableAxisSpec(
-                            label="DC source value", unit="a.u.", field_name="dc_values"
-                        ),
-                    ),
-                    z=VariableZSpec(
-                        field_name="stats.sums",
-                        label="Class counts",
-                        unit="",
-                        dtype=np.float64,
-                    ),
-                ),
-            ),
-            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-            result_type=IdleZZFluxDepResult,
-            cfg_type=IdleZZFluxDepCfg,
-            cfg_schema_version="1.1",
-            tag="two_qubit/idle_zz_flux_dep",
-            result_builder=restore_result,
-        )
+    RUN_SPEC: ClassVar[RunSpec[IdleZZFluxDepResult, IdleZZFluxDepCfg]] = RunSpec(
+        tag="two_qubit/idle_zz_flux_dep",
+        result_type=IdleZZFluxDepResult,
+        cfg_type=IdleZZFluxDepCfg,
+        cfg_schema_version="1.1",
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("DC source value", "a.u.", result.dc_values),
+            Axis("Spectator state (0=I, 1=Xπ)", "", np.arange(2)),
+            Axis("Delay", "s", result.delays * 1e-6),
+        ),
     )
 
     def run(
@@ -475,8 +435,8 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for dc_value, step in sched.scan("dc", dc_values.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, dc_value, step in sched.scan("dc", dc_values.tolist()):
                 set_flux(
                     context.devices[config.dc_device],
                     dc_value,
@@ -487,6 +447,7 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
                     step,
                     prog,
                     context.soc,
+                    out=buffer[i],
                     reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),
@@ -554,15 +515,15 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
         display = bias_display(result.dc_values, cfg.dc_unit)
         biases_shown = result.dc_values * display.factor
         ax.set_xlabel(f"Coupler bias ({display.unit})", fontsize=15)
-        ax.axhline(0, color=_ZERO_LINE_COLOR, linestyle=(0, (4, 4)), linewidth=1.3)
+        ax.axhline(0, color="#5a7080", linestyle=(0, (4, 4)), linewidth=1.3)
         ax.errorbar(
             biases_shown,
             shifts,
             yerr=errors,
-            color=_DIFFERENCE_COLOR,
+            color="#037c70",
             marker="o",
             markersize=5.5,
-            capsize=_CAP_SIZE,
+            capsize=2.2,
         )
         # Keep the whole scan in view when the first or last biases have no ζ.
         ax.update_datalim([(value, 0.0) for value in biases_shown], updatey=False)

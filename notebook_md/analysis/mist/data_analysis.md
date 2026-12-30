@@ -73,12 +73,12 @@ if "sample_f" in allows:
 
 # Dispersive shift
 
+Use the Native 4 `data.h5` for each Dispersive, CKP, and AC Stark run. The [notebook loader](../../../lib/zcu_tools/notebook/README.md#共用實驗入口) does not read older Native files or Labber logs.
+
 ```python
-filepath = (
-    r"../../../Database/Q12_2D[5]/Q1/Q1_dispersive_shift_gain0.050@-2.600mA_3.hdf5"
-)
+filepath = Path("path/to/two-tone-dispersive-run/data.h5")
 exp = nb_adapter(ze.twotone.dispersive.core.DispersiveExp())
-dispersive_run = exp.load(Path(filepath))
+dispersive_run = exp.load(filepath)
 dispersive_analysis = exp.analyze(ze.twotone.dispersive.core.DispersiveExp.Options())
 chi, kappa = dispersive_analysis.result.chi, dispersive_analysis.result.avg_fwhm
 fig = dispersive_analysis.figures["fit"]
@@ -87,10 +87,10 @@ fig.savefig(image_dir / "dispersive_shift.png")
 
 # CKP
 
-Load one canonical CKP file containing the `Initial State` axis. Replace the example path with a file saved by the current CKP experiment; the old pair of ground/excited files is not this schema.
+Load one canonical CKP file whose `data` array has the `Initial State` dimension. Replace the example path with a file saved by the current CKP experiment; the old pair of ground/excited files is not this schema.
 
 ```python
-filepath = result_dir / "data" / "ckp.hdf5"
+filepath = Path("path/to/ckp-run/data.h5")
 exp = nb_adapter(ze.twotone.ckp.core.CKP_Exp())
 ckp_run = exp.load(filepath)
 ckp_analysis = exp.analyze(None)
@@ -102,12 +102,10 @@ fig.savefig(image_dir / "dispersive_shift.png")
 # AC stark shift
 
 ```python
-filepath = (
-    r"../../../Database/Q12_2D[6]/Q1/2026/01/Data_0131/Q1_ac_stark@1.800mA_1.hdf5"
-)
+filepath = Path("path/to/two-tone-ac-stark-run/data.h5")
 
 exp = nb_adapter(ze.twotone.ac_stark.core.AcStarkExp())
-ac_stark_run = exp.load(Path(filepath))
+ac_stark_run = exp.load(filepath)
 ac_stark_analysis = exp.analyze(
     ze.twotone.ac_stark.core.AcStarkExp.Options(chi=chi, kappa=kappa, cutoff=0.1)
 )
@@ -118,11 +116,11 @@ fig.savefig(image_dir / "ac_stark.png")
 
 # Power dep
 
-Set `filepath` to a new native `singleshot/mist/power` run containing `counts`
-shaped `(Ngain, 3)` in `[g,e,other]` order. Analyze normalizes each point before
-confusion correction and photon-number conversion. Files storing the former
-`data` or `signals` variable fail Load with an error naming the missing `counts`
-variable. Acquire a new run instead of converting old fractions to shot counts.
+Set `filepath` to a Native 4 `singleshot/mist/power` run with `Class counts`
+and a labelled g/e/Other axis.
+Analyze normalizes each point before optional confusion correction and
+photon-number conversion. For older `data` or `signals` files containing only
+fractions, acquire a new run rather than converting fractions to counts.
 
 ```python
 %matplotlib inline
@@ -151,16 +149,11 @@ with np.load(sim_filepath) as data:
     sim_populations = data["populations_over_flx"]
 ```
 
+Set each list to the Native 4 `mist/flux_dep` runs for that preparation. Use an empty list for an unmeasured preparation. The heatmaps use the recorded flux values and gains.
+
 ```python
-filepaths = [
-    r"../../../Database/Q12_2D[5]/Q1/Q1_mist_over_flux@-7.000mA_1.hdf5",
-    r"../../../Database/Q12_2D[5]/Q1/Q1_autofluxdep_onlyfreq@-2.500mA_mist_g_signals_g_2.hdf5",
-    # r"../../../Database/Q12_2D[5]/Q1/Q1_mist_over_flux@-2.600mA_1.hdf5",
-    # r"../../../Database/Q12_2D[5]/Q1/Q1_autofluxdep_onlyfreq@-2.500mA_mist_e_signals_e_2.hdf5",
-]
-e_filepaths = [
-    r"../../../Database/Q12_2D[5]/Q1/Q1_autofluxdep_onlyfreq@-2.500mA_mist_e_signals_e_2.hdf5"
-]
+filepaths = [Path("path/to/ground-mist-flux-run/data.h5")]
+e_filepaths = [Path("path/to/excited-mist-flux-run/data.h5")]
 
 # ac_coeff = 1e4
 map_flxs = 1 - sim_flxs
@@ -169,14 +162,13 @@ from zcu_tools.notebook.analysis.mist.branch import plot_cn_with_mist
 from zcu_tools.notebook.analysis.fluxdep import add_secondary_xaxis
 from plotly.subplots import make_subplots
 
-exp = ze.mist.flux_dep.core.FluxDepExp()
+mist_exp = nb_adapter(ze.mist.flux_dep.core.FluxDepExp())
 
 # The notebook owns this Plotly composition; the core returns numerical records.
 fig = make_subplots(rows=2, cols=1, vertical_spacing=0.1)
 for row, paths in enumerate((filepaths, e_filepaths), start=1):
     for filepath in paths:
-        mist_run = exp.load(Path(filepath))
-        mist = mist_run.result
+        mist = mist_exp.load(filepath).result
         fig.add_trace(
             go.Heatmap(
                 x=value2flux(mist.values, mA_c, period),

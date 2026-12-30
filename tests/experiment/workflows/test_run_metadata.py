@@ -44,14 +44,14 @@ def test_explicit_completion_and_core_metadata_survive_native_save(
         identity=workflows.RunIdentity(
             "0123456789abcdef0123456789abcdef", history.provenance
         ),
-        experiment_tag=core.AXES_SPEC.tag,
+        experiment_tag=core.RUN_SPEC.tag,
         snapshot=history.snapshot,
         completion=completion,
     )
     assert record.result is source.result
     content = RunMetadataContent(record.metadata)
     assert content.run_id == "0123456789abcdef0123456789abcdef-000003-7"
-    assert content.experiment == core.AXES_SPEC.tag
+    assert content.experiment == core.RUN_SPEC.tag
     assert content.snapshot == history.snapshot
     assert content.started_at == "2026-10-22T01:02:03+00:00"
     assert content.finished_at == "2026-10-22T01:02:05+00:00"
@@ -61,7 +61,7 @@ def test_explicit_completion_and_core_metadata_survive_native_save(
         "author": "kept",
     }
     path = tmp_path / "measurement.h5"
-    save_run(record, path, spec=core.AXES_SPEC)
+    save_run(record, path, spec=core.RUN_SPEC)
     saved = datafile.load(path).docs["metadata"]
     assert isinstance(saved, dict)
     assert saved["completion"] == completion

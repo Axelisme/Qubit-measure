@@ -4,10 +4,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.experiment.axes_spec import AxesSpec, GroupedAxesSpec
 from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.operations import RunFunction
 from zcu_tools.experiment.run_core import run_core
+from zcu_tools.experiment.run_spec import RunSpec
 from zcu_tools.experiment.scope import Scope
 from zcu_tools.plotting.plots import Plots
 
@@ -54,7 +54,7 @@ class NativeOutput[Cfg: ConfigBase, Result]:
     """Native destination: relative filename and the core's serialization spec."""
 
     filename: str
-    spec: AxesSpec[Result, Cfg] | GroupedAxesSpec[Result, Cfg]
+    spec: RunSpec[Result, Cfg]
 
 
 async def acquire_saved[Cfg: ConfigBase, Result](

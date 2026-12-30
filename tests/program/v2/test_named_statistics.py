@@ -137,8 +137,8 @@ def test_iq_stats_rejects_invalid_width_and_unavailable_cubic_fields() -> None:
 def test_joint_read_views_use_same_shot_products_and_class_counts() -> None:
     class Heralded(read_axes.ProductSums):
         herald = read_axes.Classify("herald")
-        pre = read_axes.IQ("pre")
-        post = read_axes.IQ("post")
+        pre = read_axes.IQ("pre", offset_corrected=False)
+        post = read_axes.IQ("post", offset_corrected=False)
 
     prog = build_reads(
         "herald", "pre", "post", classifier=LinearClassifier(angle=0.0, threshold=0.0)

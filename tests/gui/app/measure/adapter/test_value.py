@@ -60,7 +60,7 @@ def test_registry_publishes_an_immutable_value_and_rejects_invalid_registrations
     None
 ):
     definition = adapter.Adapter(
-        spec=SavingCore.AXES_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=saving_form,
         run=saving_run,
         guide=None,
@@ -89,7 +89,7 @@ def test_generated_options_and_post_options_use_the_declared_source_and_primary(
     None
 ):
     definition = adapter.Adapter(
-        spec=SavingCore.AXES_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=saving_form,
         run=saving_run,
         guide=None,

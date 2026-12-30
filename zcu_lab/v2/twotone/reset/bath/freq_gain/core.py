@@ -10,11 +10,11 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from qick.asm_v2 import QickSweep1D
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.datafile import Axis
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -28,20 +28,35 @@ from zcu_tools.program.v2 import (
 from zcu_tools.utils.process import SmoothingOptions, SmoothMethod, smooth_signal_nd
 
 from zcu_lab.v2.support import live_heatmap
-
-_TITLE = "Bath reset cavity sweep"
-_XLABEL = "Cavity drive RF frequency (MHz)"
-_YLABEL = "Cavity drive gain (a.u.)"
-_COLOR_LABEL = "Opposite-phase IQ contrast (a.u.²)"
+from zcu_lab.v2.twotone.reset._iq import reset_labber_signal
 
 
 @dataclass(frozen=True)
-class FreqGainResult:
+class FreqGainResult(BaseResult):
     """Mean IQ (phase, gain, frequency); phases are offsets in degrees, freqs in MHz."""
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains: Annotated[NDArray[np.float64], DataMeta("Cavity drive Gain", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Cavity Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=(
+                Dim(
+                    "Pi2 Phase",
+                    labels=(
+                        "Offset 0 deg",
+                        "Offset 90 deg",
+                        "Offset 180 deg",
+                        "Offset 270 deg",
+                    ),
+                ),
+                "Cavity drive Gain",
+                "Cavity Frequency",
+            ),
+            unit="a.u.",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True)
@@ -141,30 +156,17 @@ class FreqGainCfg(ConfigBase):
 class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
     Options: ClassVar[type[FreqGainAnalyzeOptions]] = FreqGainAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[FreqGainResult, FreqGainCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                "freqs",
-                label="Cavity Frequency",
-                unit="Hz",
-                scale=1e6,
-                dtype=np.float64,
-            ),
-            AxesSpec.Axis(
-                "gains", label="Cavity drive Gain", unit="a.u.", dtype=np.float64
-            ),
-            AxesSpec.Axis(
-                values=(0.0, 90.0, 180.0, 270.0),
-                label="Pi2 Phase",
-                unit="deg",
-                dtype=np.float64,
-            ),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[FreqGainResult, FreqGainCfg]] = RunSpec(
+        tag="twotone/reset/bath/freq_gain",
         result_type=FreqGainResult,
         cfg_type=FreqGainCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/bath/freq_gain",
+        labber_builder=lambda result: reset_labber_signal(
+            result.signals,
+            Axis("Pi2 Phase", "deg", np.arange(4) * 90.0),
+            Axis("Cavity drive Gain", "a.u.", result.gains),
+            Axis("Cavity Frequency", "Hz", result.freqs * 1e6),
+        ),
     )
 
     def run(
@@ -202,9 +204,13 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         # 2. Display opposite-phase contrast while retaining all four complex IQ planes.
         plots = context.plots
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Cavity drive RF frequency (MHz)",
+            ylabel="Cavity drive gain (a.u.)",
+            title="Bath reset cavity sweep",
+        )
         viewer = live_heatmap(ax)
-        fig.colorbar(ax.images[0], ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(ax.images[0], ax=ax, label="Opposite-phase IQ contrast (a.u.²)")
         ax.grid(False)
 
         @plots.on_plot_thread
@@ -216,7 +222,7 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         signals_buffer = SignalBuffer((4, len(gains), len(freqs)), on_update=update)
 
         # 3. Resolve reset tomography across cavity gain and frequency in one program.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -237,7 +243,9 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
                 )
             )
             builder.emit(Readout("readout", cfg.readout))
-            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(
+                sched, builder.build(), soc, out=signals_buffer, rounds=cfg.rounds
+            )
 
         return FreqGainResult(
             gains=gains,
@@ -283,7 +291,7 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
 
         viewer = live_heatmap(ax)
         (image,) = viewer.set(freqs, gains, bathreset_signal2real(signals).T)
-        fig.colorbar(image, ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(image, ax=ax, label="Opposite-phase IQ contrast (a.u.²)")
         ax.grid(False)
         ax.scatter(
             freq_opt,
@@ -294,7 +302,11 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
             marker="*",
             label=f"Selected cavity drive = {freq_opt:.3f} MHz, {gain_opt:.4g} a.u.",
         )
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Cavity drive RF frequency (MHz)",
+            ylabel="Cavity drive gain (a.u.)",
+            title="Bath reset cavity sweep",
+        )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16))
         fig.tight_layout()
 

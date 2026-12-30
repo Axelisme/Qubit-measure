@@ -128,7 +128,7 @@ async def measure_echo(
         partial(run_t2echo, retry=settings.acquire_retry),
         cfg,
         name="Echo",
-        output=NativeOutput(filename="t2echo.h5", spec=T2EchoExp.AXES_SPEC),
+        output=NativeOutput(filename="t2echo.h5", spec=T2EchoExp.RUN_SPEC),
     )
     if acquisition.result is None:
         return EchoResult(

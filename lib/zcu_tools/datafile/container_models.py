@@ -18,8 +18,9 @@ JsonObject = dict[str, JsonValue]
 class ContainerAttrs:
     """Root attributes for detached containers and lossless save.
 
-    format_version is a major.minor string in major 3. producer identifies the
-    writer. kind is an optional opaque producer-defined label. extra preserves
+    format_version is a major.minor string matching the selected native codec.
+    producer identifies the writer. kind is an optional opaque producer-defined
+    label. extra preserves
     unknown finite JSON scalar attributes; reserved header keys are forbidden.
     Native load retains the header version. read_labber constructs a new
     container with version 3.0; it does not read a native header.
@@ -62,12 +63,10 @@ class Variable:
 
 @dataclass(frozen=True)
 class VariableSchema:
-    """The variable schema returned by inspect.
+    """A numeric Labber channel declaration with axes in NumPy order.
 
-    shape lists nonnegative NumPy dimension sizes. axes describes each dimension
-    in that order. dtype must be integer, floating or complex. unit is the value
-    unit, or empty for unitless values.
-    Inspect returns axes with empty values: it does not read coordinate arrays.
+    shape gives the step counts; axes describe each dimension. dtype is
+    numeric and unit is the value unit, or empty for unitless values.
     """
 
     shape: tuple[int, ...]
@@ -105,15 +104,30 @@ class Container:
 
 
 @dataclass(frozen=True)
+class DataArraySchema:
+    """One Native dataset's shape, ordered names, on-disk dtype and value unit.
+
+    Repeated dimension names are allowed. Scalar shape and dims are both ().
+    The empty unit means unitless. String dtype describes storage, not the
+    Unicode width of decoded values.
+    """
+
+    shape: tuple[int, ...]
+    dims: tuple[str, ...]
+    dtype: np.dtype[np.generic]
+    unit: str
+
+
+@dataclass(frozen=True)
 class ContainerInfo:
     """Header and schemas without loading variable or coordinate array values.
 
-    vars maps names to declarations (axes have empty coordinate arrays). docs
+    vars maps dataset names to their declarations. docs
     lists document names in file order. groups lists opaque subtree names.
     attrs holds all root attributes, as in Container.
     """
 
-    vars: Mapping[str, VariableSchema]
+    vars: Mapping[str, DataArraySchema]
     docs: tuple[str, ...]
     groups: tuple[str, ...]
     attrs: ContainerAttrs

@@ -119,9 +119,7 @@ def test_call_delivers_the_original_experiment_exception_to_the_author(
     cause = OSError("acquire disconnected")
 
     def acquire(ctx: CallContext) -> int:
-        buffer = SignalBuffer((1,))
-
-        with Schedule(buffer, scope=ctx.scope):
+        with Schedule(scope=ctx.scope):
             raise cause
         return 99
 
@@ -172,13 +170,14 @@ def test_nested_scope_completion_preserves_outcome_and_next_operation_is_clean(
         acquire_decimated = acquire
 
     def operation(ctx: CallContext) -> int:
-        with Schedule(SignalBuffer(1), scope=ctx.scope) as schedule:
+        with Schedule(scope=ctx.scope) as schedule:
             assert schedule.stop is not ctx.scope.stop, "Schedule must own a child"
             if failed:
                 run_acquire(
                     schedule,
                     Program(),
                     "soc",
+                    out=SignalBuffer(1),
                     options=RunOptions(
                         retry=1, converter=lambda raw: raw[0][0].dot([1, 1j])
                     ),
@@ -363,9 +362,9 @@ def test_author_failure_retains_files_without_committing(
 def test_data_driven_early_return_with_nan_slots_is_not_partial(rig: Rig) -> None:
     def acquire(ctx: CallContext) -> int:
         buffer = SignalBuffer((3,))
-        with Schedule(buffer, scope=ctx.scope) as schedule:
-            for _value, step in schedule.scan("sample", (0, 1, 2)):
-                step.set_data(np.complex128(2))
+        with Schedule(scope=ctx.scope) as schedule:
+            for i, _, _step in schedule.scan("sample", (0, 1, 2)):
+                buffer[i] = np.complex128(2)
                 break
         assert np.isnan(buffer.array[1:]).all()
         return 7
@@ -412,10 +411,14 @@ def test_program_failures_keep_their_classification_and_do_not_repeat_build_or_c
 
     def operation(ctx: CallContext) -> int:
         buffer = SignalBuffer((1,))
-        with Schedule(buffer, scope=ctx.scope) as schedule:
+        with Schedule(scope=ctx.scope) as schedule:
             program = Program("soccfg")
             run_acquire(
-                schedule, program, "soc", options=RunOptions(converter=convert, retry=1)
+                schedule,
+                program,
+                "soc",
+                out=buffer,
+                options=RunOptions(converter=convert, retry=1),
             )
         return 99
 
@@ -457,12 +460,13 @@ def test_program_stop_keeps_partial_delivery_without_failed_outcome(
 
     def operation(ctx: CallContext) -> int:
         buffer = SignalBuffer((1,))
-        with Schedule(buffer, scope=ctx.scope) as schedule:
+        with Schedule(scope=ctx.scope) as schedule:
             acquire = run_acquire if mode == "integrated" else run_acquire_decimated
             acquire(
                 schedule,
                 Program(),
                 "soc",
+                out=buffer,
                 options=RunOptions(converter=lambda raw: raw[0][0].dot([1, 1j])),
             )
         return 99

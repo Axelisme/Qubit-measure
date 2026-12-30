@@ -80,7 +80,7 @@ def test_generated_options_supply_schema_and_edits_until_source_replacement() ->
         return Options(scale)
 
     definition = adapter.Adapter(
-        spec=SavingCore.AXES_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=saving_form,
         run=saving_run,
         guide=None,

@@ -29,12 +29,17 @@ def copy_array_exact(target: NDArray[Any], value: NDArray[Any]) -> None:
 
     Raise ValueError with both shapes before writing when shapes differ.
     """
-    if np.shape(value) != target.shape:
+    require_same_shape(target, value)
+    np.copyto(dst=target, src=value)
+
+
+def require_same_shape(target: NDArray[Any], value: NDArray[Any]) -> None:
+    """Reject broadcasting before a write or an addition changes the target."""
+    if value.shape != target.shape:
         raise ValueError(
             "Array write requires matching shapes; "
-            f"target shape={target.shape}, value shape={np.shape(value)}"
+            f"target shape={target.shape}, value shape={value.shape}"
         )
-    np.copyto(dst=target, src=value)
 
 
 def set_target(target: Any, value: Any) -> None:

@@ -1,12 +1,13 @@
 """Gain variant of the T1WithToneSweep experiment."""
 
+from dataclasses import dataclass as result_dataclass
 from typing import Annotated, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass
 from zcu_tools.cfg_model import FieldMeta
-from zcu_tools.experiment import AxesSpec
+from zcu_tools.experiment import DataMeta, Dim, RunSpec
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import SweepCfg
@@ -15,7 +16,8 @@ from .core import (
     T1WithToneSweepBase,
     T1WithToneSweepCommonCfg,
     T1WithToneSweepResult,
-    tone_sweep_axes,
+    T1WithToneSweepStats,
+    tone_sweep_run_spec,
 )
 
 
@@ -45,7 +47,24 @@ class T1WithToneSweepGainCfg(T1WithToneSweepCommonCfg):
     gain: Annotated[SweepCfg, FieldMeta(label="Gain", unit="a.u.")]
 
 
-class T1WithToneSweepGainExp(T1WithToneSweepBase[T1WithToneSweepGainCfg]):
+@result_dataclass(frozen=True)
+class T1WithToneSweepGainResult(T1WithToneSweepResult):
+    """T1 tone sweep with probe gain in a.u. as the outer coordinate."""
+
+    xs: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
+    stats: Annotated[
+        T1WithToneSweepStats,
+        DataMeta(
+            "Class counts",
+            dims=("Gain", Dim("Initial State", size=2), "Time", "Readout class"),
+            unit="count",
+        ),
+    ]
+
+
+class T1WithToneSweepGainExp(
+    T1WithToneSweepBase[T1WithToneSweepGainResult, T1WithToneSweepGainCfg]
+):
     """Measure relaxation versus probe length and probe gain."""
 
     Options: ClassVar[type[T1WithToneSweepGainAnalyzeOptions]] = (
@@ -56,11 +75,13 @@ class T1WithToneSweepGainExp(T1WithToneSweepBase[T1WithToneSweepGainCfg]):
     _scan_label: ClassVar[str] = "Probe gain (a.u.)"
     _title: ClassVar[str] = "Single-shot T1 gain sweep"
 
-    AXES_SPEC: ClassVar[AxesSpec[T1WithToneSweepResult, T1WithToneSweepGainCfg]] = (
-        tone_sweep_axes(
+    RUN_SPEC: ClassVar[RunSpec[T1WithToneSweepGainResult, T1WithToneSweepGainCfg]] = (
+        tone_sweep_run_spec(
+            T1WithToneSweepGainResult,
             T1WithToneSweepGainCfg,
             tag="singleshot/t1_tone_sweep/gain",
-            outer_axis=AxesSpec.Axis("xs", label="Sweep Value", unit="a.u."),
+            sweep_unit="a.u.",
+            sweep_scale=1.0,
         )
     )
 
@@ -76,7 +97,7 @@ class T1WithToneSweepGainExp(T1WithToneSweepBase[T1WithToneSweepGainCfg]):
 
     def analyze(
         self,
-        source: RunRecord[T1WithToneSweepGainCfg, T1WithToneSweepResult],
+        source: RunRecord[T1WithToneSweepGainCfg, T1WithToneSweepGainResult],
         options: T1WithToneSweepGainAnalyzeOptions,
         *,
         plots: Plots,

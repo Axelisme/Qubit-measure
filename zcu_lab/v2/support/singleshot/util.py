@@ -11,7 +11,6 @@ from zcu_tools.program.v2 import TimelineProgramV2
 from zcu_tools.program.v2.modules.readout import (
     PulseReadoutCfg,
     ReadoutCfg,
-    centroid3_classifier,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,21 +52,6 @@ def readout_confusion_matrix(cfg: PulseReadoutCfg | None) -> NDArray[np.float64]
         raise ValueError(
             "Population correction requires other; linear has only g/e states"
         )
-    return _usable_saved_matrix(classifier.confusion_matrix)
-
-
-def centroid3_confusion_matrix(
-    cfg: PulseReadoutCfg, *, ro_ch: int
-) -> NDArray[np.float64] | None:
-    """Read optional saved g/e/f correction for already classified counts.
-
-    A declared ADC without a classifier has no matrix. A singular matrix warns
-    and is treated as absent. A wrong classifier type or unknown ADC still
-    raises ValueError. Run uses the strict centroid3_classifier instead.
-    """
-    if cfg.ro_ch == ro_ch and cfg.classifier is None:
-        return None
-    classifier = centroid3_classifier(cfg, ro_ch=ro_ch)
     return _usable_saved_matrix(classifier.confusion_matrix)
 
 

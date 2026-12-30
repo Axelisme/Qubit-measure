@@ -13,11 +13,21 @@ from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.fitting import PeakCandidate
 from zcu_tools.analysis.fitting.spectrum import SpectrumFitOptions, fit_spectrum
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.plotting.plots import Plots
@@ -28,11 +38,13 @@ from zcu_lab.v2.support import live_line
 
 
 @dataclass(frozen=True)
-class FreqResult:
+class FreqResult(BaseResult):
     """Drive frequencies in MHz and mean complex readout IQ, both shaped (Nfreq,)."""
 
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128], DataMeta("data", dims=("Frequency",), unit="a.u.")
+    ]
 
 
 @validated_dataclass(frozen=True)
@@ -174,14 +186,12 @@ class FreqCfg(ConfigBase):
 class FreqExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
-    # freq stores MHz on disk -> scale=IDENTITY (1.0)
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("freqs", label="Frequency", unit="MHz"),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="twotone/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
-        tag="twotone/freq",
+        labber_variables=("data",),
     )
 
     def run(
@@ -234,7 +244,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         )
 
         # 3. Probe the initialized qubit across frequencies until rounds finish or SNR suffices.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -253,10 +263,11 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 sched,
                 prog,
                 soc,
+                out=signals_buffer,
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
-                        signals_buffer.at(),
+                        signals_buffer.array,
                         cfg.earlystop_snr,
                         lambda data: rotate2real(data).real,
                     ),

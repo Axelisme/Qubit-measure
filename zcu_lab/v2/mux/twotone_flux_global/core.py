@@ -10,8 +10,7 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field, StrictInt, model_validator
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import Experiment
-from zcu_tools.experiment.axes_spec import GroupedAxesSpec
+from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils.sweep import make_sweep
@@ -45,7 +44,7 @@ from zcu_lab.v2.support.mux import averaged_mux_signal
 from zcu_lab.v2.support.mux_flux import (
     MuxFluxResult,
     completed_tone_map,
-    mux_flux_spec,
+    mux_flux_run_spec,
 )
 from zcu_lab.v2.support.mux_sweep_cfg import (
     MuxDriveToneCfg,
@@ -240,13 +239,8 @@ def _plot_flux_maps_and_make_updater(
 class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
     """Set DC, settle, acquire spectra and preserve completed flux points."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[MuxFluxResult, TwotoneFluxGlobalCfg]] = (
-        mux_flux_spec(
-            TwotoneFluxGlobalCfg,
-            tag="mux/twotone_flux_global",
-            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
-            cfg_schema_version="6.0",
-        )
+    RUN_SPEC: ClassVar[RunSpec[MuxFluxResult, TwotoneFluxGlobalCfg]] = (
+        mux_flux_run_spec(TwotoneFluxGlobalCfg, tag="mux/twotone_flux_global")
     )
 
     def run(
@@ -323,7 +317,7 @@ class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
                 stopped = True
 
             acquired = SignalBuffer((cfg.expts, len(indices)))
-            with Schedule(acquired, scope=context.scope) as sched:
+            with Schedule(scope=context.scope) as sched:
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.reps,
@@ -351,6 +345,7 @@ class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
                     sched,
                     prog,
                     context.soc,
+                    out=acquired,
                     rounds=cfg.rounds,
                     options=RunOptions(
                         converter=partial(averaged_mux_signal, prog, readout_module),
@@ -359,7 +354,7 @@ class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
                 )
             if stopped or context.scope.stop.is_set():
                 continue
-            spectrum = acquired.data.T
+            spectrum = acquired.array.T
             nonfinite = ~np.isfinite(spectrum)
             if nonfinite.any():
                 row, column = np.argwhere(nonfinite)[0]

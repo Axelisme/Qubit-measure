@@ -13,13 +13,14 @@ from numpy.typing import NDArray
 from pydantic import AfterValidator
 from zcu_tools.analysis.fitting import HangerModel, TransmissionModel
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import (
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
     Schedule,
     SignalBuffer,
+    run_acquire,
 )
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
@@ -39,10 +40,13 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class PowerDepResult:
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class PowerDepResult(BaseResult):
+    gains: Annotated[NDArray[np.float64], DataMeta("Power", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Power", "Frequency"), unit="a.u."),
+    ]
 
 
 def gaindep_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -264,17 +268,11 @@ class _PowerMap:
 
 
 class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
-    # freqs stored as Hz on disk (MHz * 1e6); gains stored as-is (IDENTITY)
-    AXES_SPEC: ClassVar[AxesSpec[PowerDepResult, PowerDepCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("gains", label="Power", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[PowerDepResult, PowerDepCfg]] = RunSpec(
         result_type=PowerDepResult,
         cfg_type=PowerDepCfg,
-        cfg_schema_version="3.0",
         tag="onetone/power_dep",
+        cfg_schema_version="3.0",
     )
 
     def run(self, config: PowerDepCfg, *, context: RunContext) -> PowerDepResult:
@@ -333,8 +331,8 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
             (len(gains), len(freqs)),
             on_update=update,
         )
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for _, step in sched.scan("gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, gain, step in sched.scan("gain", gains.tolist()):
                 current_snr = None
                 # Repeat reset/readout across frequency at this fixed gain.
                 builder = TimelineBuilder(
@@ -346,15 +344,16 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
                 if cfg.reset is not None:
                     builder.emit(Reset("reset", cfg.reset))
                 builder.emit(
-                    PulseReadout("readout", cfg.readout, freq=freq, gain=step.value),
+                    PulseReadout("readout", cfg.readout, freq=freq, gain=gain),
                 )
                 run_acquire(
                     step,
                     builder.build(),
                     soc,
+                    out=signals_buffer[i],
                     options=RunOptions(
                         stop_condition=snr_checker(
-                            signals_buffer[step],
+                            signals_buffer.array[i],
                             cfg.earlystop_snr,
                             gaindep_signal2real,
                             after_check=update_snr,
@@ -364,7 +363,6 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
                 )
 
         # 3. Keep the acquired complex response, not the normalized preview.
-        signals_buffer.trigger_update(flush=True)
         return PowerDepResult(
             gains=gains,
             freqs=freqs,

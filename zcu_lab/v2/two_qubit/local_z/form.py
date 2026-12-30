@@ -14,14 +14,11 @@ from zcu_lab.v2.support.measure.paired_qubits import captured_qubits
 from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
-    PairPulse,
     classified_pair_readout,
     pair_relax_delay,
 )
 from .._readout import MuxResetCfg
 from .core import LocalZCfg
-
-_PLAYED: tuple[PairPulse, ...] = ("x90_qubit1", "x90_qubit2")
 
 
 class LocalZInput(ConfigBase):
@@ -102,7 +99,7 @@ class LocalZForm(CalibratedPairForm[LocalZInput]):
         self._calibrations = PairCalibrations(
             ctx.parameters,
             self._qubits,
-            _PLAYED,
+            ("x90_qubit1", "x90_qubit2"),
             classified_pair_readout(ctx.parameters, self._qubits),
         )
         super().__init__(
@@ -127,13 +124,14 @@ class LocalZForm(CalibratedPairForm[LocalZInput]):
         inp = super().to_cfg(value, env)
         if isinstance(inp, FormErrors):
             return inp
-        errors = self._calibrations.missing(_PLAYED)
+        pulses = self._calibrations.pulses
+        errors = self._calibrations.missing(pulses)
         if errors:
             return FormErrors(errors)
         try:
             cfg = LocalZCfg.model_validate(
                 {
-                    **{name: self._calibrations.pulses[name].cfg for name in _PLAYED},
+                    **{name: pulse.cfg for name, pulse in pulses.items()},
                     "reset": inp.reset,
                     "gate": inp.gate,
                     "readout": self._calibrations.readout.cfg,

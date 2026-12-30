@@ -15,26 +15,37 @@ from matplotlib.artist import Artist
 from matplotlib.ticker import MaxNLocator, ScalarFormatter
 from numpy.typing import NDArray
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    default_raw2signal_fn,
+    run_acquire,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal, snr_checker
 from zcu_tools.program.v2 import (
-    IQ,
     Pulse,
     Readout,
     Reset,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
     sweep2param,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 from zcu_tools.utils.process import minus_background, rotate2real
 
-from zcu_lab.v2.support import live_heatmap, live_line
+from zcu_lab.v2.support import live_errorbar, live_heatmap, live_line
 from zcu_lab.v2.twotone.freq.core import FreqCfg, FreqResult
-from zcu_lab.v2.twotone.rabi.amp_rabi.core import AmpRabiCfg, AmpRabiResult
+from zcu_lab.v2.twotone.rabi.amp_rabi.core import (
+    AmpRabiCfg,
+    AmpRabiResult,
+    AmpRabiStats,
+    rabi_contrast_with_sem,
+)
 from zcu_lab.v2.twotone.rabi.len_rabi.core import LenRabiCfg, LenRabiResult
+from zcu_lab.v2.twotone.ro_optimize._stats import ReadoutStats
 from zcu_lab.v2.twotone.ro_optimize.freq_gain.core import FreqGainCfg, FreqGainResult
 
 
@@ -96,7 +107,7 @@ def run_freq(
         on_update=update,
     )
 
-    with Schedule(signals_buffer, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
         freq_sweep = cfg.freq
         freq_param = builder.add_sweep("freq", freq_sweep)
@@ -113,11 +124,12 @@ def run_freq(
             sched,
             prog,
             soc,
+            out=signals_buffer,
             rounds=cfg.rounds,
             options=RunOptions(
                 retry=retry,
                 stop_condition=snr_checker(
-                    signals_buffer.at(),
+                    signals_buffer.array,
                     cfg.earlystop_snr,
                     lambda data: rotate2real(data).real,
                 ),
@@ -185,7 +197,7 @@ def _run_len_rabi_fpga(
         (len(lengths),),
         on_update=update,
     )
-    with Schedule(signals, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
         )
@@ -200,15 +212,16 @@ def _run_len_rabi_fpga(
             sched,
             prog,
             context.soc,
+            out=signals,
             rounds=cfg.rounds,
             options=RunOptions(
                 retry=retry,
                 stop_condition=snr_checker(
-                    signals.at(), cfg.earlystop_snr, rabi_signal2real
+                    signals.array, cfg.earlystop_snr, rabi_signal2real
                 ),
             ),
         )
-    return LenRabiResult(lengths=lengths, signals=signals.array)
+    return LenRabiResult(lengths=lengths, average=signals.array)
 
 
 def _run_len_rabi_host(
@@ -216,10 +229,15 @@ def _run_len_rabi_host(
 ) -> LenRabiResult:
     programs: dict[float, TimelineProgramV2] = {}
 
-    def average_round(signals: NDArray[np.complex128]) -> NDArray[np.complex128]:
-        mask = np.any(~np.isnan(signals), axis=0)
-        mean = np.full(signals.shape[1], np.nan, dtype=np.complex128)
-        mean[mask] = np.nanmean(signals[:, mask], axis=0)
+    def round_with_count(raw: list[NDArray[np.float64]]) -> NDArray[np.complex128]:
+        """Pair one round's mean IQ with a count of one, so rounds can be added."""
+        return np.array([default_raw2signal_fn(raw).item(), 1.0])
+
+    def mean_iq(totals: NDArray[np.complex128]) -> NDArray[np.complex128]:
+        """Average the acquired rounds; unmeasured lengths stay NaN."""
+        mean = np.full(len(lengths), np.nan, dtype=np.complex128)
+        measured = ~np.isnan(totals[:, 1])
+        mean[measured] = totals[measured, 0] / totals[measured, 1]
         return mean
 
     fig, ax = context.plots.subplots(num="measurement")
@@ -229,22 +247,19 @@ def _run_len_rabi_host(
     viewer = live_line(ax)
 
     @context.plots.on_plot_thread
-    def update(data):
-        return viewer.set(lengths, rabi_signal2real(average_round(data)))
+    def update(totals: NDArray[np.complex128]) -> tuple[Artist, ...]:
+        return viewer.set(lengths, rabi_signal2real(mean_iq(totals)))
 
     fig.show()
-    signals = SignalBuffer(
-        (cfg.rounds, len(lengths)),
-        on_update=update,
-    )
+    totals = SignalBuffer((len(lengths), 2), on_update=update)
     check_snr = snr_checker(
-        signals.at(),
+        totals.array,
         cfg.earlystop_snr,
-        lambda data: rabi_signal2real(average_round(data)),
+        lambda data: rabi_signal2real(mean_iq(data)),
     )
-    with Schedule(signals, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         for _, rep in sched.repeat("round", cfg.rounds):
-            for length, step in rep.scan("length", lengths.tolist()):
+            for i, length, step in rep.scan("length", lengths.tolist()):
                 length_key = float(length)
                 if length_key not in programs:
                     builder = TimelineBuilder(
@@ -260,12 +275,14 @@ def _run_len_rabi_host(
                     step,
                     programs[length_key],
                     context.soc,
-                    rounds=1,
-                    options=RunOptions(retry=retry),
+                    out=totals[i],
+                    accumulate=True,
+                    options=RunOptions(retry=retry, converter=round_with_count),
                 )
-            if check_snr():
+            # A stopped or cancelled acquisition leaves its length unmeasured.
+            if np.isfinite(totals.array).all() and check_snr():
                 break
-    return LenRabiResult(lengths=lengths, signals=average_round(signals.array))
+    return LenRabiResult(lengths=lengths, average=mean_iq(totals.array))
 
 
 def run_amp_rabi(
@@ -277,10 +294,10 @@ def run_amp_rabi(
     """Measure Rabi oscillations versus qubit drive gain at fixed duration.
 
     Reset, apply the optional init pulse, play the gain-swept qubit
-    pulse, then read out. Return gains and mean complex IQ; subsequent
-    analysis uses the oscillation period to infer pi and pi/2 gains.
-    retry retries transient acquisition failures; earlystop_snr stops
-    averaging at completed-round boundaries. None disables SNR early stop.
+    pulse, then read out. Return quantized gains and offset-corrected shot
+    sums; analysis reads mean IQ from those sums. retry sets the transient
+    acquisition retry count. earlystop_snr checks completed rounds and is
+    disabled when None.
     """
     # Prepare the hardware gain grid and display the mean IQ projection.
     cfg = deepcopy(cfg)
@@ -293,47 +310,50 @@ def run_amp_rabi(
     )
 
     fig, ax = context.plots.subplots(num="measurement")
-    ax.set(xlabel="Pulse gain", ylabel="Amplitude")
+    ax.set(xlabel="Pulse gain (a.u.)", ylabel="IQ projection (a.u.)")
     ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
     ax.grid()
-    viewer = live_line(ax)
+    viewer = live_errorbar(ax)
 
     @context.plots.on_plot_thread
-    def update(data):
-        return viewer.set(gains, rabi_signal2real(data))
+    def update(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
+        contrast, sem = rabi_contrast_with_sem(AmpRabiStats(sums).iq)
+        return viewer.set(gains, contrast, sem)
 
     fig.show()
-    signals_buffer = SignalBuffer(
-        (len(gains),),
-        on_update=update,
-    )
 
     # Keep pulse duration fixed while the FPGA sweeps its rotation amplitude.
-    with Schedule(signals_buffer, scope=context.scope) as sched:
-        builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
-        gain_sweep = cfg.gain
-        gain_param = builder.add_sweep("gain", gain_sweep)
-
-        if cfg.reset is not None:
-            builder.emit(cfg.reset.build("reset"))
-        builder.emit(Pulse("init_pulse", cfg.init_pulse))
-        builder.emit(Pulse("qub_pulse", cfg.qub_pulse, gain=gain_param))
-        builder.emit(Readout("readout", cfg.readout))
-        prog = builder.build()
-        run_acquire(
+    builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+    gain_param = builder.add_sweep("gain", cfg.gain)
+    if cfg.reset is not None:
+        builder.emit(cfg.reset.build("reset"))
+    builder.emit(Pulse("init_pulse", cfg.init_pulse))
+    builder.emit(Pulse("qub_pulse", cfg.qub_pulse, gain=gain_param))
+    builder.emit(Readout("readout", cfg.readout))
+    prog = builder.build()
+    reducer = product_sums(prog, AmpRabiStats.axes)
+    buffer = SignalBuffer(
+        (len(gains), *reducer.feature_shape), dtype=np.float64, on_update=update
+    )
+    with Schedule(scope=context.scope) as sched:
+        run_acquire_reduced(
             sched,
             prog,
             soc,
+            out=buffer,
+            reducer=reducer,
             rounds=cfg.rounds,
             options=RunOptions(
                 retry=retry,
                 stop_condition=snr_checker(
-                    signals_buffer.at(), cfg.earlystop_snr, rabi_signal2real
+                    buffer.array,
+                    cfg.earlystop_snr,
+                    lambda sums: rabi_signal2real(AmpRabiStats(sums).iq.mean),
                 ),
             ),
         )
 
-    return AmpRabiResult(amps=gains, signals=signals_buffer.array)
+    return AmpRabiResult(amps=gains, stats=AmpRabiStats(buffer.array))
 
 
 def run_freq_gain(
@@ -366,7 +386,7 @@ def run_freq_gain(
         {"soccfg": soccfg, "gen_ch": cfg.readout.gen_ch},
     )
 
-    # Retain one separation score per frequency/gain pair.
+    # Display the separation score, but retain its cubic IQ statistics.
     fig, ax = context.plots.subplots(num="measurement")
     ax.set(xlabel="Frequency (MHz)", ylabel="Gain (a.u.)")
     formatter = ScalarFormatter(useMathText=True)
@@ -376,18 +396,19 @@ def run_freq_gain(
     heatmap = live_heatmap(ax)
 
     @context.plots.on_plot_thread
-    def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
-        return heatmap.set(freqs, gains, np.abs(data))
+    def update(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
+        score = snr_as_signal(sums, skew_penalty=cfg.skew_penalty)
+        return heatmap.set(freqs, gains, np.abs(score))
 
     fig.show()
-    signals_buffer = SignalBuffer(
-        (len(freqs), len(gains)),
+    moments = SignalBuffer(
+        (2, len(freqs), len(gains), 10),
         dtype=np.float64,
         on_update=update,
     )
 
     # Compare pulse-off/on branches while sweeping both readout knobs in hardware.
-    with Schedule(signals_buffer, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         freq_sweep = cfg.freq
         freq_param = sweep2param("freq", freq_sweep)
         cfg.readout.set_param("freq", freq_param)
@@ -413,18 +434,12 @@ def run_freq_gain(
             sched,
             program,
             soc,
-            reducer=shot_sums(program, [IQ("readout", order=3)]),
+            out=moments,
+            reducer=product_sums(program, ReadoutStats.axes),
             rounds=cfg.rounds,
-            options=RunOptions(
-                retry=retry,
-                converter=lambda sums: snr_as_signal(
-                    sums,
-                    skew_penalty=cfg.skew_penalty,
-                ),
-            ),
+            options=RunOptions(retry=retry),
         )
 
-    # Return the moment-derived score; raw shots and IQ moments are not retained.
-    signals = signals_buffer.array
-
-    return FreqGainResult(freqs, gains, signals)
+    return FreqGainResult(
+        freqs, gains, stats=ReadoutStats(moments.array), skew_penalty=cfg.skew_penalty
+    )

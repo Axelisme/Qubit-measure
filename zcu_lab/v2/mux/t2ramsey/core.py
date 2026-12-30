@@ -90,24 +90,15 @@ A finite fit is not a calibration-quality guarantee.
 
 ## Native source persistence
 
-`save_run(source, path, spec=MuxT2RamseyExp.AXES_SPEC)` validates source.metadata
-against RunMetadata and stores full cfg, inactive tones, original
-indices, shared requested delay, IQ, actual detunes and source frequencies.
-Available shot moments are stored on the same tone and delay grid as IQ.
-Native files without moments load as mean-only records and Analyze omits bars.
-Time and frequency use seconds and Hz on disk, us and MHz in memory.
-`save_run` writes only native data and returns None. `save(source, path)` is
-the separate Labber export. The grouped axes spec declares the Labber
-`independent` layout. Both formats preserve IQ on the delay/tone grid and detune
-and source frequency on the tone-only grid. Labber does not export shot moments.
-The Labber writer uses the declared grids without broadcasting per-tone values,
-splitting files or falling back to another layout.
-For multi-output saving and per-output SaveReport status/errors, see
-`save_artifacts` in lib/zcu_tools/experiment/README.md, section "實驗介面與資料".
-Recipe completion alone does not prove that every output saved.
-`load_run(path)` restores an explicit source; changing a current cfg does not
-retarget or alter its analysis. The caller sets complete/partial/stopped metadata
-from the run outcome, not from the existence of IQ.
+Use `MuxT2RamseyExp.RUN_SPEC` with `save_run` and `load_run`. Native keeps the
+full cfg, including source carriers and inactive tones, plus original tone
+indices, shared requested delay and actual detune per tone. Native stores shot
+sums on the tone/delay grid or only mean IQ for a mean-only source. Analyze
+omits shot SEM when sums are unavailable. Delay and detune use seconds and Hz
+on disk, us and MHz in memory. Labber exports only the historical mean-IQ
+`signals` log on the tone/delay grid. Neither Load nor Analyze uses the
+current cfg to fill gaps. The caller sets completion metadata from the run
+outcome, not from the existence of IQ.
 
 This core produces no proposal. A later calibration caller must require a usable
 fringe fit, source frequency and actual detune before considering a Ramsey
@@ -126,8 +117,7 @@ from pydantic import Field, StrictInt, model_validator
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import Experiment
-from zcu_tools.experiment.axes_spec import GroupedAxesSpec
+from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
@@ -140,21 +130,20 @@ from zcu_tools.program.v2 import (
     SweepCfg,
     TimelineBuilder,
     mux_iq_sums,
-    split_sums,
 )
 from zcu_tools.program.v2.modules import (
     MuxReadout,
     MuxReadoutCfg,
 )
+from zcu_tools.program.v2.read_axes import IQStats
 
-from zcu_lab.v2.mux._moments import project_iq, validate_iq_moments
+from zcu_lab.v2.mux._moments import MuxIQStats, project_iq, validate_iq_moments
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.detune import actual_detune
 from zcu_lab.v2.support.mux import MuxFitFailure
 from zcu_lab.v2.support.mux_coherence import (
     MuxCoherenceResult,
     MuxCoherenceToneCfg,
-    validate_coherence_result,
     validate_coherence_scan,
 )
 from zcu_lab.v2.support.mux_coherence_analysis import (
@@ -162,10 +151,7 @@ from zcu_lab.v2.support.mux_coherence_analysis import (
     fit_coherence_trace,
     prepare_coherence_trace,
 )
-from zcu_lab.v2.support.mux_coherence_persistence import coherence_spec
-
-_IQ_LABEL = "IQ projection (a.u.)"
-_DELAY_LABEL = "Requested free-evolution delay (µs)"
+from zcu_lab.v2.support.mux_coherence_persistence import coherence_run_spec
 
 
 @validated_dataclass(frozen=True)
@@ -273,7 +259,9 @@ def _show_live(plots: Plots, cfg: MuxT2RamseyCfg, times: NDArray[np.float64]):
     for index in cfg.participants:
         fig, ax = plots.subplots(num=f"measurement_{index}", layout="constrained")
         fig.suptitle(f"Mux Ramsey · {cfg.tones[index].name}")
-        ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(
+            xlabel="Requested free-evolution delay (µs)", ylabel="IQ projection (a.u.)"
+        )
         viewer = live_errorbar(ax)
         for artist in viewer.set(empty, empty, empty):
             if isinstance(artist, Line2D):
@@ -284,7 +272,7 @@ def _show_live(plots: Plots, cfg: MuxT2RamseyCfg, times: NDArray[np.float64]):
 
     @plots.on_plot_thread
     def update(data: NDArray[np.float64]):
-        _, means = split_sums(data)
+        means = IQStats(data).mean
         artists = []
         for row, viewer in enumerate(viewers):
             real, sem = project_iq(means[:, row], data[:, row])
@@ -326,8 +314,8 @@ def _plot_fit(
 class MuxT2RamseyExp(Experiment[MuxCoherenceResult, MuxT2RamseyCfg]):
     """Measure mux Ramsey fringes and fit each participating qubit's T2*."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[MuxCoherenceResult, MuxT2RamseyCfg]] = (
-        coherence_spec(MuxT2RamseyCfg, tag="mux/time_domain/t2ramsey")
+    RUN_SPEC: ClassVar[RunSpec[MuxCoherenceResult, MuxT2RamseyCfg]] = (
+        coherence_run_spec(MuxT2RamseyCfg, tag="mux/time_domain/t2ramsey")
     )
 
     Options: ClassVar[type[T2RamseyAnalyzeOptions]] = T2RamseyAnalyzeOptions
@@ -372,7 +360,7 @@ class MuxT2RamseyExp(Experiment[MuxCoherenceResult, MuxT2RamseyCfg]):
         moments = SignalBuffer(
             (times.size, len(indices), 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # Each stage starts all drives together and waits for its longest pulse.
             builder = TimelineBuilder(
                 context.soccfg,
@@ -418,17 +406,16 @@ class MuxT2RamseyExp(Experiment[MuxCoherenceResult, MuxT2RamseyCfg]):
                 sched,
                 prog,
                 context.soc,
+                out=moments,
                 reducer=mux_iq_sums(prog, "readout"),
                 rounds=cfg.rounds,
             )
-        moments.trigger_update(flush=True)
-        _, means = split_sums(moments.array)
         return MuxCoherenceResult(
             np.asarray(indices, dtype=np.int64),
             times,
-            means.T,
+            None,
             detunes,
-            moments.array.transpose(1, 0, 2).copy(),
+            stats=MuxIQStats(moments.array.transpose(1, 0, 2).copy()),
         )
 
     def analyze(
@@ -453,15 +440,17 @@ class MuxT2RamseyExp(Experiment[MuxCoherenceResult, MuxT2RamseyCfg]):
         """
         # 1. Validate the saved source before opening per-tone fit figures.
         data = source.result
-        validate_coherence_result(data)
-        validate_iq_moments(data.iq_moments, data.signals)
+        data.validate()
+        sums = None if data.stats is None else data.stats.sums
+        signals = data.signals
+        validate_iq_moments(sums, signals)
         outcomes: list[MuxCoherenceFit | MuxFitFailure] = []
         for row, raw_index in enumerate(data.tone_indices):
             trace = prepare_coherence_trace(
-                int(raw_index), data.times, data.signals[row], skip=0
+                int(raw_index), data.times, signals[row], skip=0
             )
-            finite = np.isfinite(data.signals[row])
-            moments = None if data.iq_moments is None else data.iq_moments[row][finite]
+            finite = np.isfinite(signals[row])
+            moments = None if sums is None else sums[row][finite]
             name = (
                 f"Tone {raw_index}"
                 if source.cfg is None
@@ -470,7 +459,10 @@ class MuxT2RamseyExp(Experiment[MuxCoherenceResult, MuxT2RamseyCfg]):
             fig, ax = plots.subplots(
                 num=f"fit_{trace.index}", figsize=(8, 5), layout="constrained"
             )
-            ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+            ax.set(
+                xlabel="Requested free-evolution delay (µs)",
+                ylabel="IQ projection (a.u.)",
+            )
             fig.suptitle(f"Mux Ramsey · {name}")
             projected = None
             try:

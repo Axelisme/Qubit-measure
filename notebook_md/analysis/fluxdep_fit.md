@@ -110,8 +110,8 @@ picker cells for other sources to accumulate scans, in acquisition order.
 source_key = str(source_path.expanduser().resolve())
 spec_type = "OneTone"  # or "TwoTone"
 device = "coil"
-variable = "signals"   # native variable name
-axis = "flux_dev"      # native device axis name
+variable = "data"  # Native one-tone and two-tone flux scans.
+axis = "Flux device value"  # Dimension name, not the instrument name.
 transpose_labber = False
 flux_jump = False
 

@@ -89,9 +89,6 @@ class RBArm:
 # An action contains the signed images of labels 1..15 under U P U†.
 # This action is faithful modulo global phase, including Pauli sign flips.
 _PauliAction = tuple[int, ...]
-_IDENTITY: _PauliAction = tuple(range(1, 16))
-# CZ sends XI to XZ and IX to ZX. Products fix the signs.
-_CZ_ACTION: _PauliAction = (13, 14, 3, 7, 10, -9, 4, 11, -6, 5, 8, 12, 1, 2, 15)
 
 
 @dataclass(frozen=True)
@@ -99,6 +96,7 @@ class _CliffordGroup:
     actions: tuple[_PauliAction, ...]
     decompositions: tuple[tuple[TwoQubitGate, ...], ...]
     index_by_action: Mapping[_PauliAction, int]
+    cz: Clifford
 
 
 def _require_nonnegative_int(value: object, name: str) -> None:
@@ -138,7 +136,9 @@ def _generator_actions() -> tuple[_PauliAction, ...]:
             target = 4 * abs(image) + right if qubit == 0 else 4 * left + abs(image)
             action.append(sign * target)
         actions.append(tuple(action))
-    return (*actions, _CZ_ACTION)
+    # CZ sends XI to XZ and IX to ZX. Products fix the signs.
+    cz = (13, 14, 3, 7, 10, -9, 4, 11, -6, 5, 8, 12, 1, 2, 15)
+    return (*actions, cz)
 
 
 def _minimal_words(
@@ -182,8 +182,9 @@ def _minimal_words(
 @cache
 def _group() -> _CliffordGroup:
     """Assign indices in BFS order, then cache their minimum-cost words."""
-    actions = [_IDENTITY]
-    indices = {_IDENTITY: 0}
+    identity = tuple(range(1, 16))
+    actions = [identity]
+    indices = {identity: 0}
     successors: list[tuple[int, ...]] = []
     pending = deque([0])
     generators = _generator_actions()
@@ -209,7 +210,10 @@ def _group() -> _CliffordGroup:
             indices[_compose_actions(x180, action)] for x180 in x180s
         )
     return _CliffordGroup(
-        tuple(actions), _minimal_words(successors), MappingProxyType(indices)
+        tuple(actions),
+        _minimal_words(successors),
+        MappingProxyType(indices),
+        cz=Clifford(indices[generators[-1]]),
     )
 
 
@@ -291,7 +295,6 @@ def _build_arm(
     *,
     interleaved: bool,
 ) -> RBArm:
-    cz = Clifford(_group().index_by_action[_CZ_ACTION])
     cliffords: list[tuple[TwoQubitGate, ...]] = []
     products = [
         Clifford(0)
@@ -300,7 +303,7 @@ def _build_arm(
         gates, step = decompose_clifford(clifford), clifford
         if interleaved:
             gates += (TwoQubitGate.CZ,)
-            step = compose_cliffords(cz, clifford)
+            step = compose_cliffords(_group().cz, clifford)
         cliffords.append(gates)
         products.append(compose_cliffords(step, products[-1]))
     recoveries = {d: decompose_clifford(inverse_clifford(products[d])) for d in depths}

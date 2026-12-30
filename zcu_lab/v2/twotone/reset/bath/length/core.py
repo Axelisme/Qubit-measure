@@ -10,23 +10,20 @@ from numpy.typing import NDArray
 from qick.asm_v2 import QickSweep1D
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem, propagated_iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     BathReset,
     Pulse,
     Readout,
@@ -34,22 +31,48 @@ from zcu_tools.program.v2 import (
     SweepCfg,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQ, IQStats, product_sums
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.twotone.reset._iq import (
+    ResetStats,
+    reset_labber_signal,
+    reset_mean,
+)
 from zcu_lab.v2.twotone.reset._projection import principal_iq_direction
 
 
 @dataclass(frozen=True)
-class LengthResult:
+class LengthResult(BaseResult):
     """Qubit-tone lengths in us and mean IQ (length, absolute pi/2 phase in degrees)."""
 
-    lengths: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    # [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] per duration and phase.
-    iq_moments: NDArray[np.float64] | None = None
+    lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="us")]
+    stats: Annotated[
+        ResetStats | None,
+        DataMeta(
+            "IQ sums",
+            dims=(
+                "Length",
+                Dim("Pi2 Phase", labels=("0 deg", "90 deg", "180 deg", "270 deg")),
+            ),
+        ),
+    ] = None
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta("Average IQ", dims=("Length", "Pi2 Phase"), unit="a.u."),
+    ] = None
+
+    def validate(self) -> None:
+        """Raise ValueError for inconsistent IQ sources."""
+        super().validate()
+        if self.stats is None or self.average is not None:
+            reset_mean(self.stats, self.average)
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Mean complex IQ on the scan grid, including average-only points."""
+        return reset_mean(self.stats, self.average)
 
 
 def bathreset_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -150,79 +173,17 @@ class LengthCfg(ConfigBase):
     ]
 
 
-_PHASES = (0.0, 90.0, 180.0, 270.0)
-_MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
-_MEAN_AXES = (
-    VariableAxisSpec(values=_PHASES, label="Pi2 Phase", unit="deg", dtype=np.float64),
-    VariableAxisSpec(
-        field_name="lengths", label="Length", unit="s", scale=1e-6, dtype=np.float64
-    ),
-)
-_XLABEL = "Qubit-tone duration (µs)"
-_CONTRAST_LABEL = "Opposite-phase IQ contrast (a.u.²)"
-_TITLE = "Bath reset duration"
-
-
-def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
-    """Restore historical phase means and optional moments on the same grid."""
-    mean = data.variable("data")
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return LengthResult(mean.axes[1], mean.z)
-    if not np.array_equal(moments.axes[0], _MOMENT_COLUMNS) or not all(
-        np.array_equal(one, other)
-        for one, other in zip(mean.axes, moments.axes[1:], strict=True)
-    ):
-        raise ValueError("iq_moments axes do not match the IQ duration and phase grid")
-    return LengthResult(mean.axes[1], mean.z, moments.z)
-
-
-def _combine_outer_rounds(
-    outer_moments: NDArray[np.float64],
-) -> tuple[NDArray[np.complex128], NDArray[np.float64]]:
-    """Keep the historical equal-weight mean of the completed outer slots.
-
-    Pool shot sums only where nonempty outer slots have equal counts. A
-    stopped inner acquisition can leave a partial slot; its mean still gets
-    one outer vote, so pooled SEM would describe a different estimator.
-    """
-    counts, means = split_sums(outer_moments)
-    present = np.isfinite(means)
-    count = present.sum(axis=0)
-    avg = np.full(means.shape[1:], np.nan + 1j * np.nan, dtype=np.complex128)
-    np.divide(np.nansum(means, axis=0), count, out=avg, where=count > 0)
-    largest = np.max(np.where(present, counts, 0.0), axis=0)
-    poolable = (count > 0) & np.all(~present | (counts == largest), axis=0)
-    return avg, np.where(poolable[..., None], np.nansum(outer_moments, axis=0), np.nan)
-
-
 class LengthExp(Experiment[LengthResult, LengthCfg]):
-    # ADR-0063: retain the original phase-resolved data and Labber log.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[LengthResult, LengthCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                _MEAN_AXES,
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    *_MEAN_AXES,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[LengthResult, LengthCfg]] = RunSpec(
+        tag="twotone/reset/bath/length",
         result_type=LengthResult,
         cfg_type=LengthCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/bath/length",
-        result_builder=_restore,
-        labber_variables=("data",),
+        labber_builder=lambda result: reset_labber_signal(
+            result.signals,
+            Axis("Length", "s", result.lengths * 1e-6),
+            Axis("Pi2 Phase", "deg", np.arange(4) * 90.0),
+        ),
     )
 
     def run(
@@ -244,8 +205,6 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         # 1. Prepare qubit-tone lengths while preserving the cavity-tone duration offset.
         cfg = deepcopy(config)
         soc, soccfg = context.soc, context.soccfg
-
-        rounds = cfg.rounds  # round loop is driven by Schedule.repeat below
 
         length_sweep = cfg.length
         tested_reset = cfg.tested_reset
@@ -274,19 +233,22 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
             layout="constrained",
         )
         contrast_ax, projection_ax = fig.axes
-        fig.suptitle(_TITLE)
-        contrast_ax.set_ylabel(_CONTRAST_LABEL)
+        fig.suptitle("Bath reset duration")
+        contrast_ax.set_ylabel("Opposite-phase IQ contrast (a.u.²)")
         contrast = live_errorbar(contrast_ax)
-        projection_ax.set(xlabel=_XLABEL, ylabel="Mean IQ on principal axis (a.u.)")
-        viewer = live_errorbar(projection_ax, num_lines=4)
-        for line, phase in zip(projection_ax.lines, _PHASES, strict=True):
+        projection_ax.set(
+            xlabel="Qubit-tone duration (µs)", ylabel="Mean IQ on principal axis (a.u.)"
+        )
+        phases = (0.0, 90.0, 180.0, 270.0)
+        viewer = live_errorbar(projection_ax, num_lines=len(phases))
+        for line, phase in zip(projection_ax.lines, phases, strict=True):
             line.set_label(f"π/2 at {phase:g}°")
         projection_ax.legend(loc="upper right", ncols=4)
 
         @plots.on_plot_thread
-        def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
+        def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Update tomography contrast and projected phase means with shot SEM."""
-            signals, moments = _combine_outer_rounds(data)
+            signals = IQStats(moments).mean
             direction = principal_iq_direction(signals)
             projected = direction[0] * signals.real + direction[1] * signals.imag
             sem = iq_shot_sem(moments, direction=direction)
@@ -301,15 +263,15 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
 
         fig.show()
         buffer = SignalBuffer(
-            (rounds, len(lengths), len(_PHASES), len(_MOMENT_COLUMNS)),
+            (len(lengths), len(phases), IQ.Q2 + 1),
             dtype=np.float64,
             on_update=update,
         )
 
         # 3. Resolve four-phase tomography versus tone duration while retaining the cavity offset.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for _, rep in sched.repeat("rounds", rounds):
-                for length, step in rep.scan("length", lengths.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for _, rep in sched.repeat("rounds", cfg.rounds):
+                for i, length, step in rep.scan("length", lengths.tolist()):
                     program = prog_cache.get(length)
                     if program is None:
                         builder = TimelineBuilder(
@@ -317,7 +279,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                             reps=cfg.reps,
                             relax_delay=cfg.relax_delay,
                         )
-                        builder.add_loop("phase", 4)
+                        builder.add_loop("phase", len(phases))
                         if cfg.reset is not None:
                             builder.emit(Reset("reset", cfg.reset))
                         builder.emit(Pulse("init_pulse", cfg.init_pulse))
@@ -327,22 +289,24 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                                 cfg.tested_reset,
                                 qub_length=length,
                                 res_length=length + length_diff,
-                                pi2_phase=QickSweep1D("phase", 0.0, 270.0),
+                                pi2_phase=QickSweep1D("phase", phases[0], phases[-1]),
                             )
                         )
                         builder.emit(Readout("readout", cfg.readout))
                         program = builder.build()
                         prog_cache[length] = program
 
-                        reducers[length] = shot_sums(
-                            program, (IQ("readout", offset_corrected=True),)
-                        )
+                        reducers[length] = product_sums(program, ResetStats.axes)
 
                     run_acquire_reduced(
-                        step, program, soc, reducer=reducers[length], rounds=cfg.rounds
+                        step,
+                        program,
+                        soc,
+                        out=buffer[i],
+                        accumulate=True,
+                        reducer=reducers[length],
                     )
-        signals, moments = _combine_outer_rounds(buffer.array)
-        return LengthResult(lengths, signals, moments)
+        return LengthResult(lengths, ResetStats(buffer.array))
 
     def analyze(
         self,
@@ -369,16 +333,16 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
             num="fit", nrows=3, sharex=True, figsize=(8, 8), layout="constrained"
         )
         contrast_ax, i_ax, q_ax = fig.axes
-        fig.suptitle(_TITLE)
+        fig.suptitle("Bath reset duration")
         contrast_sem = (
             None
-            if result.iq_moments is None
-            else _contrast_sem(signals, result.iq_moments)
+            if result.stats is None
+            else _contrast_sem(signals, result.stats.readout.sums)
         )
         contrast_ax.errorbar(
             lens, real_signals, yerr=contrast_sem, fmt=".-", markersize=5
         )
-        contrast_ax.set_ylabel(_CONTRAST_LABEL)
+        contrast_ax.set_ylabel("Opposite-phase IQ contrast (a.u.²)")
         # Show both readout quadratures so the components behind the invariant contrast remain visible.
         for ax, values, direction in (
             (i_ax, signals.real, (1.0, 0.0)),
@@ -386,10 +350,12 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         ):
             sem = (
                 np.full(values.shape, np.nan)
-                if result.iq_moments is None
-                else iq_shot_sem(result.iq_moments, direction=direction)
+                if result.stats is None
+                else iq_shot_sem(result.stats.readout.sums, direction=direction)
             )
-            for phase, means, errors in zip(_PHASES, values.T, sem.T, strict=True):
+            for phase, means, errors in zip(
+                (0, 90, 180, 270), values.T, sem.T, strict=True
+            ):
                 ax.errorbar(
                     lens,
                     means,
@@ -399,5 +365,5 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                     label=f"π/2 at {phase:g}°",
                 )
         i_ax.set_ylabel("Mean IQ real (a.u.)")
-        q_ax.set(xlabel=_XLABEL, ylabel="Mean IQ imaginary (a.u.)")
+        q_ax.set(xlabel="Qubit-tone duration (µs)", ylabel="Mean IQ imaginary (a.u.)")
         q_ax.legend(loc="upper right", ncols=4)

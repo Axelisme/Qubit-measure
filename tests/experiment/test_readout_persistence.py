@@ -2,9 +2,11 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 from zcu_tools.cfg_model import (
     Centroid3Classifier,
     CircleClassifier,
@@ -14,7 +16,14 @@ from zcu_tools.cfg_model import (
 from zcu_tools.cfg_model import (
     ModuleCfgFactory as CoreModuleCfgFactory,
 )
-from zcu_tools.experiment import AxesSpec, Axis, RunRecord, ZSpec, load_run, save_run
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    RunRecord,
+    RunSpec,
+    load_run,
+    save_run,
+)
 from zcu_tools.program.v2.modules import ModuleCfgFactory, readout
 
 from tests._native_support import native_metadata
@@ -27,16 +36,14 @@ class ReadoutCfg(ConfigBase):
 
 
 @dataclass
-class ReadoutResult:
+class ReadoutResult(BaseResult):
     """points are dimensionless indices; signal holds dimensionless ADC means."""
 
-    points: np.ndarray
-    signal: np.ndarray
+    points: Annotated[NDArray[np.float64], DataMeta("Point")]
+    signal: Annotated[NDArray[np.float64], DataMeta("signal", dims=("Point",))]
 
 
-SPEC = AxesSpec(
-    axes=(Axis("points", "Point", ""),),
-    z=ZSpec("signal", "Signal", ""),
+SPEC = RunSpec(
     result_type=ReadoutResult,
     cfg_type=ReadoutCfg,
     tag="test/readout-calibration",

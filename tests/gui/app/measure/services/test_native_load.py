@@ -8,8 +8,8 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 from qtpy.QtWidgets import QApplication
+from zcu_tools import datafile
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
-from zcu_tools.datafile import load, save
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.records import RunRecord
@@ -151,17 +151,16 @@ def _native_controls(
 def test_native_load_uses_recorded_parameters_without_prevalidating_unused_metadata(
     role_load_session: NativeSaveSession, defect: str
 ) -> None:
-    from zcu_tools.datafile import save
 
     session = role_load_session
     path = session.native_data_path
-    stored = load(path)
+    stored = datafile.load(path)
     metadata = stored.docs["metadata"]
     metadata["parameter_snapshot"] = capture_parameters(
         capture_focus(session.context)
     ).model_dump(mode="json")
     metadata[defect] = "malformed-unused"
-    save(path, stored, replace=True)
+    datafile.save(path, stored, replace=True)
     before = path.read_bytes()
     session.context.clear_context()
 
@@ -176,7 +175,7 @@ def test_native_load_uses_recorded_parameters_without_prevalidating_unused_metad
     with pytest.raises(ValueError, match=f"metadata.*{defect}"):
         getattr(RunMetadataContent(record.metadata), defect)
     with pytest.raises(ValueError, match="metadata"):
-        metadata_from_container(load(path))
+        metadata_from_container(datafile.load(path))
     assert path.read_bytes() == before
 
 
@@ -191,11 +190,10 @@ def test_native_load_uses_recorded_parameters_without_prevalidating_unused_metad
 def test_native_load_with_a_grouped_library_keeps_analysis_and_explains_writeback(
     role_load_session: NativeSaveSession, target: str, proposed: bool
 ) -> None:
-    from zcu_tools.datafile import save
 
     session = role_load_session
     path = session.native_data_path
-    stored = load(path)
+    stored = datafile.load(path)
     recorded = capture_parameters(capture_focus(session.context)).model_dump(
         mode="json"
     )
@@ -208,7 +206,7 @@ def test_native_load_with_a_grouped_library_keeps_analysis_and_explains_writebac
     }
     recorded["point"]["components"]["Q1"]["module"] = {"x180": "Q1.pulses.pi"}
     stored.docs["metadata"]["parameter_snapshot"] = recorded
-    save(path, stored, replace=True)
+    datafile.save(path, stored, replace=True)
 
     def proposals(request: object) -> list[WritebackItem]:
         del request
@@ -257,14 +255,13 @@ def test_native_load_with_a_grouped_library_keeps_analysis_and_explains_writebac
 def test_native_load_rejects_malformed_recorded_snapshot_without_empty_fallback(
     role_load_session: NativeSaveSession,
 ) -> None:
-    from zcu_tools.datafile import save
 
     session = role_load_session
     tab = session.state.get_tab("tab")
     previous = tab.run
-    stored = load(session.native_data_path)
+    stored = datafile.load(session.native_data_path)
     stored.docs["metadata"]["parameter_snapshot"] = "not-a-snapshot"
-    save(session.native_data_path, stored, replace=True)
+    datafile.save(session.native_data_path, stored, replace=True)
     before = session.native_data_path.read_bytes()
 
     with pytest.raises(LoadDataError, match="parameter_snapshot") as caught:
@@ -675,7 +672,7 @@ def test_native_load_retains_history_and_resaves_captured_source(
             "Historical unknown evidence must be saveable"
         )
         path = session.native_data_path
-        stored = load(path)
+        stored = datafile.load(path)
         events = session.entry.ledger.events()
         service = LoadService(
             session.state, plan_layout=session.save_service.plan_layout
@@ -706,7 +703,7 @@ def test_native_load_retains_history_and_resaves_captured_source(
         report = session.save()
 
         assert report.run_id == metadata_from_container(stored).run_id
-        saved = metadata_from_container(load(path))
+        saved = metadata_from_container(datafile.load(path))
         assert saved == metadata_from_container(stored)
         assert all(event.kind == "saved" for event in session.entry.ledger.events())
         assert not other.ledger.events()
@@ -719,7 +716,7 @@ def test_loaded_same_entry_different_point_resaves_original_run(
     with native_save_session(tmp_path, qapp) as session:
         session.save()
         source = session.native_data_path
-        stored = metadata_from_container(load(source))
+        stored = metadata_from_container(datafile.load(source))
         assert stored.snapshot.point == "p"
         session.entry.new_point("destination-point")
         control = session.context
@@ -776,7 +773,7 @@ def test_loaded_same_entry_different_point_resaves_original_run(
             )
             == source
         )
-        saved = metadata_from_container(load(source))
+        saved = metadata_from_container(datafile.load(source))
         assert require_metadata(tab.run) == saved
         assert tab.run.confirmed_run_id == stored.run_id
         assert tab.run.parameters is not None and tab.run.parameters.target is None
@@ -832,7 +829,9 @@ def test_loaded_foreign_selection_saves_recorded_names_and_historical_metadata(
             session.state, plan_layout=session.save_service.plan_layout
         )
         service.load_result("tab", str(source))
-        assert require_metadata(tab.run) == metadata_from_container(load(source))
+        assert require_metadata(tab.run) == metadata_from_container(
+            datafile.load(source)
+        )
         assert tab.run.parameters is not None and tab.run.parameters.target is None
         assert tab.run.storage is None
         source_events = session.entry.ledger.events()
@@ -859,7 +858,7 @@ def test_loaded_foreign_selection_saves_recorded_names_and_historical_metadata(
             if item.output.format == "data_h5"
         )
         assert saved_data == source
-        assert metadata_from_container(load(saved_data)) == history
+        assert metadata_from_container(datafile.load(saved_data)) == history
         assert require_metadata(tab.run) == history
         assert tab.run.storage is None
         assert session.entry.ledger.events()[:-1] == source_events
@@ -879,7 +878,7 @@ def test_unselected_entry_load_and_save_use_recorded_history(
         session.save()
         declare_panes(session)
         path = session.native_data_path
-        stored = load(path)
+        stored = datafile.load(path)
         session.context.install_entry(session.entry)
         control = session.context
         assert session.state.session_env.parameters is not None
@@ -934,7 +933,9 @@ def test_unselected_entry_load_and_save_use_recorded_history(
             )
             == path
         )
-        assert metadata_from_container(load(path)) == metadata_from_container(stored)
+        assert metadata_from_container(datafile.load(path)) == metadata_from_container(
+            stored
+        )
         assert session.entry.ledger.events()[:-1] == events
 
 
@@ -945,9 +946,9 @@ def test_native_experiment_mismatch_keeps_previous_result_and_history(
         tab = session.state.get_tab("tab")
         session.save()
         path = session.native_data_path
-        stored = load(path)
+        stored = datafile.load(path)
         stored.docs["metadata"]["experiment"] = "test/different"
-        save(path, stored, replace=True)
+        datafile.save(path, stored, replace=True)
         old_run = tab.run
         service = LoadService(
             session.state, plan_layout=session.save_service.plan_layout

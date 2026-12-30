@@ -34,16 +34,7 @@ from zcu_lab.v2.support.measure.mux_forms import mux_relax_delay
 from zcu_lab.v2.support.measure.paired_qubits import CapturedQubits
 from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
-_RESET_SLOT = "$mux.module.reset"
-
 PairPulse = Literal["x90_qubit1", "x180_qubit1", "x90_qubit2", "x180_qubit2"]
-# Experiment cfg field: operator label and calibration slot.
-_PAIR_PULSES: Mapping[PairPulse, tuple[str, str]] = {
-    "x90_qubit1": ("Qubit1 Xπ/2", "$qubit1.module.x90"),
-    "x180_qubit1": ("Qubit1 Xπ", "$qubit1.module.x180"),
-    "x90_qubit2": ("Qubit2 Xπ/2", "$qubit2.module.x90"),
-    "x180_qubit2": ("Qubit2 Xπ", "$qubit2.module.x180"),
-}
 
 
 @dataclass(frozen=True)
@@ -157,7 +148,7 @@ def pair_relax_delay(ctx: FormContext, qubits: CapturedQubits) -> Expr | float |
     five times the longer T₁, with the same fallback and invalid values as
     mux_relax_delay.
     """
-    if ctx.has(_RESET_SLOT):
+    if ctx.has("$mux.module.reset"):
         return 1.0
     return mux_relax_delay(ctx, (qubits.qubit1, qubits.qubit2))
 
@@ -230,9 +221,21 @@ class PairCalibrations:
     ) -> None:
         """Read each requested pulse once from this capture."""
         self._qubits = qubits
-        self.pulses: Mapping[PairPulse, CalibratedModule[Pulse.Cfg]] = {
-            name: calibrated_pulse(parameters, _PAIR_PULSES[name][1]) for name in pulses
+        # Experiment cfg field: operator label and calibration slot.
+        fields: dict[PairPulse, tuple[str, str]] = {
+            "x90_qubit1": ("Qubit1 Xπ/2", "$qubit1.module.x90"),
+            "x180_qubit1": ("Qubit1 Xπ", "$qubit1.module.x180"),
+            "x90_qubit2": ("Qubit2 Xπ/2", "$qubit2.module.x90"),
+            "x180_qubit2": ("Qubit2 Xπ", "$qubit2.module.x180"),
         }
+        resolved: dict[PairPulse, CalibratedModule[Pulse.Cfg]] = {}
+        self._pulse_rows: dict[str, ResolvedRow] = {}
+        for name in pulses:
+            label, slot = fields[name]
+            pulse = calibrated_pulse(parameters, slot)
+            resolved[name] = pulse
+            self._pulse_rows[name] = ResolvedRow(label, pulse.text)
+        self.pulses: Mapping[PairPulse, CalibratedModule[Pulse.Cfg]] = resolved
         self.readout = readout
 
     def rows(self, *, show_readout_classes: bool = False) -> dict[str, ResolvedRow]:
@@ -257,10 +260,7 @@ class PairCalibrations:
                     show_readout_classes=show_readout_classes,
                 ),
             ),
-            **{
-                name: ResolvedRow(_PAIR_PULSES[name][0], pulse.text)
-                for name, pulse in self.pulses.items()
-            },
+            **self._pulse_rows,
             "readout": ResolvedRow("Mux readout", self.readout.text),
         }
 
@@ -270,7 +270,7 @@ class PairCalibrations:
         An empty result means that all of them have a cfg.
         """
         problems: dict[FormPath, str] = {
-            (name,): f"{_PAIR_PULSES[name][0]}: {self.pulses[name].text}"
+            (name,): f"{self._pulse_rows[name].label}: {self.pulses[name].text}"
             for name in played
             if self.pulses[name].cfg is None
         }
@@ -316,8 +316,9 @@ class CalibratedPairForm[C: ConfigBase](Form[C]):
             )
             for name, row in rows.items()
         }
-        if parameters.lookup(_RESET_SLOT).value is not None:
-            parameters.library_key(_RESET_SLOT)  # Raises if the entry is missing.
+        reset_slot = "$mux.module.reset"
+        if parameters.lookup(reset_slot).value is not None:
+            parameters.library_key(reset_slot)  # Raises if the entry is missing.
 
         def without_rows(
             env: FormEnv, defaults: dict[str, JsonValue]
@@ -328,6 +329,6 @@ class CalibratedPairForm[C: ConfigBase](Form[C]):
 
         super().__init__(
             create_model(core_cfg.__name__, __base__=core_cfg, **fields),
-            {"reset": Slot(_RESET_SLOT), **tree},
+            {"reset": Slot(reset_slot), **tree},
             initial_values=without_rows,
         )

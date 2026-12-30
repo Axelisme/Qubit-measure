@@ -131,17 +131,11 @@ def test_unrecorded_native_axis_and_snapshot_units_match_documented_units(
         {"coil": {"value": 0.002, "value_unit": "native"}},
     )
     source = load(path)
-    variable = source.vars["signal"]
-    axis, frequency = variable.axes
     save(
         path,
         replace(
             source,
-            vars={
-                "signal": replace(
-                    variable, axes=(axis._replace(unit="a.u."), frequency)
-                )
-            },
+            vars={**source.vars, "bias": replace(source.vars["bias"], unit="a.u.")},
         ),
         replace=True,
     )
@@ -192,11 +186,11 @@ def test_explicit_variable_and_reversed_axes_reach_the_shared_projection(
         replace(
             container,
             vars={
-                "signal": variable,
+                **container.vars,
                 "second": replace(
                     variable,
-                    values=variable.values.T * 2,
-                    axes=tuple(reversed(variable.axes)),
+                    values=np.asarray(variable.values, dtype=complex).T * 2,
+                    dims=("frequency", "bias"),
                 ),
             },
         ),

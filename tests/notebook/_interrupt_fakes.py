@@ -8,10 +8,11 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.device import FakeDevice
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import (
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
     Schedule,
     SignalBuffer,
+    run_acquire,
 )
 from zcu_tools.program.acquisition import CancelFlagProtocol
 
@@ -109,17 +110,18 @@ class InterruptedCore(SavingCore):
                 raise TypeError("This synthetic experiment requires FakeDevice")
             device.set_value(0.5)
         buffer = SignalBuffer(3)
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             if self.mode == "program-round":
                 run_acquire(
                     sched,
                     RoundInterruptedProgram(),
                     context.soc,
+                    out=buffer,
                     rounds=2,
                     options=RunOptions(converter=iq_signal),
                 )
             else:
-                for index, step in sched.scan("point", range(3)):
+                for index, _, step in sched.scan("point", range(3)):
                     if self.mode == "software" and index == 1:
                         signal.raise_signal(signal.SIGINT)
                         break
@@ -128,11 +130,12 @@ class InterruptedCore(SavingCore):
                             step,
                             PartialProgram(float(index + 1), interrupt=index == 1),
                             context.soc,
+                            out=buffer[index],
                             options=RunOptions(converter=iq_signal),
                         )
                     else:
-                        buffer[step].set(np.array(index + 1, dtype=np.complex128))
+                        buffer[index] = index + 1
         return SavingResult(
             frequency=np.array([1000.0, 1001.0, 1002.0]),
-            signal=np.asarray(buffer.data, dtype=np.complex128),
+            signal=np.asarray(buffer.array, dtype=np.complex128),
         )

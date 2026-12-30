@@ -84,7 +84,7 @@ def _native(run: Path, entry: str, run_id: str, point: str) -> None:
             vars={},
             docs={"metadata": metadata.model_dump(mode="json"), "cfg": _CFG},
             groups={},
-            attrs=ContainerAttrs("3.0", "synthetic-results", None, {}),
+            attrs=ContainerAttrs("4.0", "synthetic-results", None, {}),
         ),
     )
 
@@ -303,7 +303,7 @@ def test_old_metadata_and_cfg_are_browsed_without_current_experiment_schema(
                 vars={},
                 docs={"metadata": metadata, "cfg": cfg},
                 groups={},
-                attrs=ContainerAttrs("3.0", "synthetic", None, {}),
+                attrs=ContainerAttrs("4.0", "synthetic", None, {}),
             ),
         )
         (run / "figures").mkdir()
@@ -486,7 +486,7 @@ def test_missing_document_does_not_hide_the_other_from_search(
         "metadata": {"experiment": "historical/pulse"},
     }
     del docs[missing]
-    save(data, Container({}, docs, {}, ContainerAttrs("3.0", "synthetic", None, {})))
+    save(data, Container({}, docs, {}, ContainerAttrs("4.0", "synthetic", None, {})))
 
     index = scan_results(tmp_path)
 
@@ -501,6 +501,24 @@ def test_missing_document_does_not_hide_the_other_from_search(
         f"{data}: {'cfg: ' if missing == 'cfg' else ''}"
         f"\"{data}: document '{missing}' not found\"",
     )
+
+
+def test_index_rejects_other_headers_without_hiding_saved_artifacts(
+    project: Path,
+) -> None:
+    directory = _layout(project, "alpha", "mux/readout", _RUN1).run_path
+    with h5py.File(directory / "data.h5", "r+") as file:
+        file.attrs["format_version"] = "3.0"
+
+    index = scan_results(project, entries=("alpha",))
+    run = index.get_run(f"alpha/{directory.name}")
+    assert run.experiment is None
+    assert any("format_version" in issue for issue in run.issues)
+    with pytest.raises(ValueError, match="format_version"):
+        index.read_metadata(run.key)
+    with pytest.raises(ValueError, match="format_version"):
+        index.read_cfg(run.key)
+    assert index.read_analysis(run.key, "analysis.json") == _ANALYSIS
 
 
 @pytest.mark.parametrize("native_state", ["missing", "unreadable"])

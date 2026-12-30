@@ -114,7 +114,7 @@ def _native_run(root: Path, entry: str, point: str, run_id: str) -> Path:
                 },
             },
             groups={},
-            attrs=ContainerAttrs("3.0", "results-rpc-test", None, {}),
+            attrs=ContainerAttrs("4.0", "results-rpc-test", None, {}),
         ),
     )
     return run

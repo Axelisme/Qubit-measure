@@ -38,10 +38,6 @@
 
 少於兩發或缺測時該點誤差未定，無效計數會報錯。IQ 矩估計用實收 shot 數給共同的捨入容差，只將容差內的負中心量歸零；通過原始矩檢查不代表每個投影都可估。中心量超界或估計溢位會拋 `IQCovarianceError`，與不合法輸入分開。誤差不可估不代表原觀測值無效。容差的由來見[加總 IQ 矩的捨入討論](../../../docs/discussions/2026-11-23-shared-iq-rounding.md)。
 
-## 雙讀出矩的自校準
-
-[`cov_transfer.selfcal_transfer`](cov_transfer.py) 接收每點兩次讀出的 float64 `(N, 6, 6)` 外積總和，從共用 IQ 中心與 Gaussian 寬度估計狀態聯合機率。結果含轉移矩陣、狀態改變機率及辨識診斷，不分類 shots、不擬合延遲曲線。輸入的特徵排列見 [Program〈Reduced acquisition〉](../program/README.md#reduced-acquisition)。
-
 ## Readout QND 指標
 
 [`readout_metrics.readout_metrics`](readout_metrics.py) 接收單一 gain 的 `(8, 6, 6)` sums，兩個特徵軸分別是 R1、R2，各用 [Program 的六欄順序](../program/README.md#reduced-acquisition)；branch index 是 `prepare_pi*4 + r1_on*2 + middle_pi`。結果比較 R1 開與關的保持率、QND 與翻轉率，也回報 SNR、Gaussian 分離保真度、熱布居及 covariance 保持率檢查。
@@ -50,7 +46,7 @@
 
 ## 五發讀出調參
 
-[`readout_tuning`](readout_tuning.py) 累加五發一塊的二階矩。`score_readout_tuning` 估計相鄰相關平方 r²、每發保持率 λ、單發可靠度 R；現有 sums 不足以估計這些分數的抽樣誤差。`analyze_readout_tuning` 沿掃描軸平滑 log r²，無效格不參與平滑或選點。呼叫端決定是否採用建議點。核對分數曲線與選點索引時，見[五讀窗掃描的參考資料](../../../tests/analysis/readout_tuning_data/README.md)。
+[`readout_tuning`](readout_tuning.py) 累加五發一塊的二階矩。`FIVE_READ_STATISTICS` 依照 `readout_tuning_sums` 的輸出順序列出 56 個欄名，供[讀出調參保存](../../../zcu_lab/v2/chain/README.md#讀出調參的保存)共用。`score_readout_tuning` 估計相鄰相關平方 r²、每發保持率 λ、單發可靠度 R；現有 sums 不足以估計這些分數的抽樣誤差。`analyze_readout_tuning` 沿掃描軸平滑 log r²，無效格不參與平滑或選點。呼叫端決定是否採用建議點。核對分數曲線與選點索引時，見[五讀窗掃描的參考資料](../../../tests/analysis/readout_tuning_data/README.md)。
 
 ## 讀出參數搜尋
 

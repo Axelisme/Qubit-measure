@@ -33,7 +33,7 @@ def test_close_drains_mid_entry_without_opening_the_rest(
     save(
         fixture,
         Container(
-            {}, {"metadata": {}, "cfg": {}}, {}, ContainerAttrs("3.0", "test", None, {})
+            {}, {"metadata": {}, "cfg": {}}, {}, ContainerAttrs("4.0", "test", None, {})
         ),
     )
     fixture_bytes = fixture.read_bytes()

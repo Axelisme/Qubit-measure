@@ -37,17 +37,6 @@ if TYPE_CHECKING:
 ScoreKind = Literal["chain_r2", "ge_snr"]
 """Select consecutive-read r² or g/e separation SNR wording."""
 
-_SCORE_NAMES = {"chain_r2": "r²", "ge_snr": "SNR"}
-_NO_ENDPOINT = {
-    "chain_r2": "No endpoint: r² = 0 in every coarse window",
-    "ge_snr": "No endpoint: SNR invalid in every coarse window",
-}
-_AXIS_NAMES: tuple[ReadoutAxis, ...] = ("Frequency", "Gain", "Length")
-_SLICE_VALUE_FORMATS = ("{:.3f} MHz", "{:.3g} a.u.", "{:.3g} µs")
-_CMAP = colormaps["viridis"]
-_INVALID_COLOR = "0.6"
-_ENDPOINT_COLOR = "tab:red"
-
 
 def search_space(
     freq: RangeCfg, gain: RangeCfg, length: RangeCfg, kappa: float
@@ -84,7 +73,10 @@ def initial_point(
         raise ValueError("Fill in all three initial values or leave all three blank.")
     point = (freq, gain, length)
     for name, value, bounds in zip(
-        _AXIS_NAMES, point, (space.freq, space.gain, space.length), strict=True
+        ("Frequency", "Gain", "Length"),
+        point,
+        (space.freq, space.gain, space.length),
+        strict=True,
     ):
         lower, upper = sorted(bounds)
         if not lower <= value <= upper:
@@ -280,14 +272,20 @@ def auto_search_notes(view: AutoSearchView) -> tuple[str, ...]:
         and view.coarse.best_window is None
         and view.coarse.switched
     ):
-        notes.append(_NO_ENDPOINT[view.kind])
+        notes.append(
+            {
+                "chain_r2": "No endpoint: r² = 0 in every coarse window",
+                "ge_snr": "No endpoint: SNR invalid in every coarse window",
+            }[view.kind]
+        )
     return tuple(notes)
 
 
 def _bound_notes(space: ReadoutSearchSpace, endpoint: Point) -> list[str]:
     notes = []
+    axes: tuple[ReadoutAxis, ...] = ("Frequency", "Gain", "Length")
     for name, value, (lo, hi) in zip(
-        _AXIS_NAMES, endpoint, (space.freq, space.gain, space.length), strict=True
+        axes, endpoint, (space.freq, space.gain, space.length), strict=True
     ):
         # Transforming or loading a boundary point can shift its last few bits.
         tolerance = 1e-9 * abs(hi - lo)
@@ -325,7 +323,7 @@ def auto_search_summary(view: AutoSearchView) -> str:
         )
     parts = [counts]
     if view.confirmed is not None:
-        name = _SCORE_NAMES[view.kind]
+        name = {"chain_r2": "r²", "ge_snr": "SNR"}[view.kind]
         score, se = view.confirmed
         parts.append(f"{name} {score:.3g} ± {se:.1g}")
     elif view.finished and view.endpoint is not None:
@@ -518,15 +516,19 @@ def _draw_projection(
                 surface.x_edges,
                 surface.y_edges,
                 surface.scores,
-                cmap=_CMAP,
+                cmap="viridis",
                 norm=norm,
                 alpha=0.6,
                 shading="flat",
                 rasterized=True,
                 zorder=1,
             )
-        slice_value = _SLICE_VALUE_FORMATS[hidden].format(frame.slice_at[hidden])
-        ax.set_title(f"{_AXIS_NAMES[hidden]} = {slice_value}", fontsize=10)
+        axis, fmt = (
+            ("Frequency", "{:.3f} MHz"),
+            ("Gain", "{:.3g} a.u."),
+            ("Length", "{:.3g} µs"),
+        )[hidden]
+        ax.set_title(f"{axis} = {fmt.format(frame.slice_at[hidden])}", fontsize=10)
     if len(frame.path) > 1:
         ax.plot(
             *_plot_columns(np.asarray(frame.path), x, y),
@@ -555,10 +557,10 @@ def _draw_measured(
     alpha: NDArray[np.float64],
     norm: LogNorm | None,
 ) -> None:
-    colors = np.tile(to_rgba(_INVALID_COLOR), (len(scores), 1))
+    colors = np.tile(to_rgba("0.6"), (len(scores), 1))
     if norm is not None:
         valid = np.isfinite(scores)
-        colors[valid] = _CMAP(norm(scores[valid]))
+        colors[valid] = colormaps["viridis"](norm(scores[valid]))
     colors[:, 3] = alpha
     order = np.argsort(alpha, kind="stable")
     x, y = columns
@@ -717,11 +719,12 @@ def _draw_iterations(
         ax.set_yscale("log")
         ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
         ax.yaxis.set_minor_formatter(NullFormatter())
+        cmap = colormaps["viridis"]
         ax.scatter(
             x[valid],
             view.scores[valid],
-            c=view.scores[valid] if norm is not None else [_CMAP(0)],
-            cmap=_CMAP if norm is not None else None,
+            c=view.scores[valid] if norm is not None else [cmap(0)],
+            cmap=cmap if norm is not None else None,
             norm=norm,
             s=18,
             edgecolors="none",
@@ -736,7 +739,7 @@ def _draw_iterations(
         ax.scatter(
             x[~valid],
             np.full(np.count_nonzero(~valid), floor),
-            color=_INVALID_COLOR,
+            color="0.6",
             s=18,
             edgecolors="none",
             zorder=2,
@@ -748,7 +751,7 @@ def _draw_iterations(
             score,
             yerr=se,
             fmt="*",
-            color=_ENDPOINT_COLOR,
+            color="tab:red",
             ms=14,
             capsize=3,
             zorder=4,
@@ -763,7 +766,7 @@ def _draw_iterations(
 
 def _iteration_title(view: AutoSearchView, valid: NDArray[np.bool_]) -> str:
     """Report confirmation when finished, otherwise the best measured search point."""
-    name = _SCORE_NAMES[view.kind]
+    name = {"chain_r2": "r²", "ge_snr": "SNR"}[view.kind]
     if view.confirmed is not None:
         score, se = view.confirmed
         return f"Confirmed {name} = {score:.3g} ± {se:.1g}"
@@ -772,10 +775,8 @@ def _iteration_title(view: AutoSearchView, valid: NDArray[np.bool_]) -> str:
     if not valid.any():
         return ""
     best = int(np.nanargmax(view.scores))
-    coordinates = ", ".join(
-        fmt.format(value)
-        for fmt, value in zip(_SLICE_VALUE_FORMATS, view.points[best], strict=True)
-    )
+    freq, gain, length = view.points[best]
+    coordinates = f"{freq:.3f} MHz, {gain:.3g} a.u., {length:.3g} µs"
     return f"Best so far {name} = {view.scores[best]:.3f}\n{coordinates}"
 
 
@@ -798,9 +799,10 @@ def _draw_colorbar(
         ax.set_yticks([])
         return
     assert norm.vmin is not None and norm.vmax is not None
-    edges = np.unique(np.geomspace(norm.vmin, norm.vmax, _CMAP.N + 1))
+    cmap = colormaps["viridis"]
+    edges = np.unique(np.geomspace(norm.vmin, norm.vmax, cmap.N + 1))
     scores = np.exp((np.log(edges[:-1]) + np.log(edges[1:])) / 2).reshape(-1, 1)
-    ax.pcolormesh([0, 1], edges, scores, cmap=_CMAP, norm=norm, shading="flat")
+    ax.pcolormesh([0, 1], edges, scores, cmap=cmap, norm=norm, shading="flat")
     ax.set(yscale="log", ylim=(norm.vmin, norm.vmax), xlim=(0, 1), frame_on=True)
     ticks = np.unique(np.geomspace(norm.vmin, norm.vmax, 5))
     ax.set_yticks(ticks, _decimal_labels(ticks))
@@ -814,7 +816,7 @@ def _draw_colorbar(
                 Polygon(
                     [(0, base), (0.5, tip), (1, base)],
                     transform=ax.transAxes,
-                    facecolor=_CMAP(base),
+                    facecolor=cmap(base),
                     edgecolor="black",
                     clip_on=False,
                 )
@@ -838,7 +840,7 @@ def _star_marker(
         marker="*",
         ls="none",
         ms=size,
-        color=_ENDPOINT_COLOR,
+        color="tab:red",
         mec="white",
         mew=0.8,
         zorder=5,
@@ -853,12 +855,11 @@ def _legend_handles(
     *,
     has_model: bool,
 ) -> list[Artist]:
+    cmap = colormaps["viridis"]
     handles: list[Artist] = []
     batch = view.iterations == frame.iteration
     if np.any(batch):
-        color = (
-            _CMAP(0.7) if np.any(np.isfinite(view.scores[batch])) else _INVALID_COLOR
-        )
+        color = cmap(0.7) if np.any(np.isfinite(view.scores[batch])) else "0.6"
         batch_name = "Measured in this iteration" if frame.iteration else "Coarse look"
         if frame.slice_at is not None:
             batch_name += " (faded: far from slice)"
@@ -876,7 +877,7 @@ def _legend_handles(
     if has_model and frame.slice_at is not None:
         handles.append(
             Patch(
-                facecolor=_CMAP(0.85),
+                facecolor=cmap(0.85),
                 alpha=0.6,
                 label="Latest model",
             )

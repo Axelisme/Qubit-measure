@@ -11,7 +11,7 @@ def _identity_jacobian(_: Real) -> SegmentJacobian:
 
 
 def test_whitening_rejects_covariance_with_a_materially_negative_eigenvalue() -> None:
-    covariance = np.eye(READOUT_CHAIN_STATISTICS)
+    covariance = np.eye(len(READOUT_CHAIN_STATISTICS))
     covariance[0, 1] = covariance[1, 0] = 2.0  # eigenvalues −1 and 3
 
     with pytest.raises(ArithmeticError, match="materially negative eigenvalue"):

@@ -7,13 +7,17 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_len_rabi
-from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.stats import (
+    READOUT_CHAIN_STATISTICS,
+    ReadoutChainSums,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -33,26 +37,28 @@ from zcu_lab.v2.chain.report import (
     FittedValueReport,
     PulsedChainAnalysis,
 )
-from zcu_lab.v2.chain.storage import (
-    chain_stat_variables,
-    load_chain_statistics,
-)
-
-_TITLE = "Readout-chain length Rabi"
-_LENGTH_LABEL = "Pulse length (µs)"
 
 
 @dataclass(frozen=True)
-class ReadoutChainLenRabiResult:
+class ReadoutChainLenRabiResult(BaseResult):
     """Actual lengths (points,), sums (points, 49), and integer counts (points,)."""
 
-    lengths: NDArray[np.float64]
+    lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="us")]
     """Total drive duration in µs after hardware rounding."""
-    sums: NDArray[np.float64]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "sums", dims=("Length", Dim("Statistic", labels=READOUT_CHAIN_STATISTICS))
+        ),
+    ]
     """Normalized IQ statistics, or NaNs at points without a completed round."""
-    block_counts: NDArray[np.int64]
+    block_counts: Annotated[
+        NDArray[np.int64], DataMeta("block_counts", dims=("Length",), unit="count")
+    ]
     """Number of read pairs contributing to the per-block terms."""
-    pair_counts: NDArray[np.int64]
+    pair_counts: Annotated[
+        NDArray[np.int64], DataMeta("pair_counts", dims=("Length",), unit="count")
+    ]
     """Number of adjacent pairs of blocks contributing to the across-block terms."""
 
 
@@ -109,33 +115,19 @@ class ReadoutChainLenRabiCfg(ConfigBase):
     ] = 1
 
 
-def _restore_result(
-    data: GroupedLoadData[ReadoutChainLenRabiCfg],
-) -> ReadoutChainLenRabiResult:
-    """Restore actual lengths and the three aligned datasets or reject mismatched axes."""
-    lengths, statistics = load_chain_statistics(data)
-    return ReadoutChainLenRabiResult(
-        lengths, statistics.sums, statistics.block_counts, statistics.pair_counts
-    )
-
-
 class ReadoutChainLenRabiExp(
     Experiment[ReadoutChainLenRabiResult, ReadoutChainLenRabiCfg]
 ):
     """Sweep drive length and infer transition probabilities without retaining raw IQ."""
 
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[ReadoutChainLenRabiResult, ReadoutChainLenRabiCfg]
-    ] = GroupedAxesSpec(
-        variables=chain_stat_variables(
-            VariableAxisSpec(field_name="lengths", label="Length", unit="s", scale=1e-6)
-        ),
-        result_type=ReadoutChainLenRabiResult,
-        cfg_type=ReadoutChainLenRabiCfg,
-        cfg_schema_version="2.0",
-        tag="chain/len_rabi",
-        result_builder=_restore_result,
-        labber_layout="independent",
+    RUN_SPEC: ClassVar[RunSpec[ReadoutChainLenRabiResult, ReadoutChainLenRabiCfg]] = (
+        RunSpec(
+            tag="chain/len_rabi",
+            result_type=ReadoutChainLenRabiResult,
+            cfg_type=ReadoutChainLenRabiCfg,
+            cfg_schema_version="2.0",
+            labber_layout="independent",
+        )
     )
 
     def run(
@@ -155,7 +147,11 @@ class ReadoutChainLenRabiExp(
                 "waveforms. Use the ordinary length Rabi for other waveforms."
             )
         _, ax = context.plots.subplots(num="measurement", figsize=(12, 9))
-        ax.set(title=_TITLE, xlabel=_LENGTH_LABEL, ylabel="Read-pair correlation")
+        ax.set(
+            title="Readout-chain length Rabi",
+            xlabel="Pulse length (µs)",
+            ylabel="Read-pair correlation",
+        )
 
         # 2. Play a length-swept pulse before each pair of identical reads.
         builder = TimelineBuilder(
@@ -222,7 +218,7 @@ class ReadoutChainLenRabiExp(
 
         # 2. Compare the measured transition probabilities with the fitted Rabi curve.
         fig, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
-        ax.set(title=_TITLE, xlabel=_LENGTH_LABEL)
+        ax.set(title="Readout-chain length Rabi", xlabel="Pulse length (µs)")
         markers = draw_rabi_markers(ax, fit.pi_len_us, fit.pi2_len_us)
         draw_pulsed_chain_fit(
             ax,

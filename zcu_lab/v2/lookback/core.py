@@ -11,24 +11,32 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_decimated
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    Schedule,
+    SignalBuffer,
+    run_acquire_decimated,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, Readout, Reset, TimelineBuilder
 
 from zcu_lab.v2.support import live_line
 
-_TIME_LABEL = "Time from readout start (µs)"
-_MAGNITUDE_LABEL = "|Mean IQ| (a.u.)"
-
 
 @dataclass(frozen=True)
-class LookbackResult:
-    times: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class LookbackResult(BaseResult):
+    times: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
+    signals: Annotated[
+        NDArray[np.complex128], DataMeta("data", dims=("Time",), unit="a.u.")
+    ]
 
 
 @pydantic_dataclass(frozen=True)
@@ -82,15 +90,11 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
     # A decimated trace uses one repetition in each averaging round.
     REPS: ClassVar[int] = 1
 
-    # times stored in seconds on disk -> scale=1e-6 (mem us)
-    AXES_SPEC: ClassVar[AxesSpec[LookbackResult, LookbackCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("times", label="Time", unit="s", scale=1e-6),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[LookbackResult, LookbackCfg]] = RunSpec(
         result_type=LookbackResult,
         cfg_type=LookbackCfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
-        cfg_schema_version="4.0",
         tag="lookback",
+        cfg_schema_version="4.0",
     )
 
     def run(self, config: LookbackCfg, *, context: RunContext) -> LookbackResult:
@@ -108,8 +112,8 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
         fig, ax = context.plots.subplots(num="measurement", layout="tight")
         ax.set(
             title=f"{title}\nFull ADC window per shot",
-            xlabel=_TIME_LABEL,
-            ylabel=_MAGNITUDE_LABEL,
+            xlabel="Time from readout start (µs)",
+            ylabel="|Mean IQ| (a.u.)",
         )
         line = live_line(ax)
         fig.show()
@@ -141,8 +145,10 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
             (len(times),),
             on_update=update,
         )
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            run_acquire_decimated(sched, program, context.soc, rounds=run_cfg.rounds)
+        with Schedule(scope=context.scope) as sched:
+            run_acquire_decimated(
+                sched, program, context.soc, out=signals_buffer, rounds=run_cfg.rounds
+            )
 
         return LookbackResult(times=times, signals=signals_buffer.array)
 
@@ -184,8 +190,8 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
         _, ax = plots.subplots(num="fit", figsize=config.figsize, layout="constrained")
         ax.set(
             title=f"Lookback · {adc} · Magnitude",
-            xlabel=_TIME_LABEL,
-            ylabel=_MAGNITUDE_LABEL,
+            xlabel="Time from readout start (µs)",
+            ylabel="|Mean IQ| (a.u.)",
         )
         ax.plot(
             Ts,
@@ -224,7 +230,7 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
         )
         iq_ax.set(
             title=f"Lookback · {adc} · Quadratures",
-            xlabel=_TIME_LABEL,
+            xlabel="Time from readout start (µs)",
             ylabel="Mean IQ (a.u.)",
         )
         iq_ax.plot(Ts, np.real(signals), ".-", color="C0", label="I (in-phase)")

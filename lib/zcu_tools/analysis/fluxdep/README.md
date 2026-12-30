@@ -15,7 +15,7 @@
 
 | 檔案讀出型別 | 入口 |
 | --- | --- |
-| Native `Container` | [`project_native_spectrum`](native.py) 要求明填 complex 2D variable 與裝置軸。兩軸須是非空實數 1D 陣列，形狀匹配；頻率只收 Hz、kHz、MHz 或 GHz。 |
+| Native `Container` | [`project_native_spectrum`](native.py) 要求明填 complex 2D variable 與裝置軸。兩個 `dims` 名稱必須不同，各自對應同名、等長、非空的實數一維座標。座標本身須以該維度索引。頻率只收 Hz、kHz、MHz 或 GHz。 |
 | `LabberData` | [`project_labber_spectrum`](native.py) 預設原譜是頻率在外、裝置在內；僅舊檔交換兩軸時用 `transpose=True`，不接受 stacked logs 當成單張譜。 |
 
 兩者都回傳 device-major `NativeSpectrum`，頻率 MHz；Native 保留裝置單位，Labber 用 `native`。它們不讀檔、不猜軸。[`analysis.spectrum`](../spectrum.py) 定義共用 `SpectrumData`；其 `format_rawdata` 將 Hz 轉 GHz，遞減軸會連訊號同時反轉。

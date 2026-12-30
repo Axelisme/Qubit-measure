@@ -24,7 +24,7 @@ def test_load_value_accepts_native_data_and_keeps_it_when_next_file_is_unsupport
     tmp_path: Path,
 ) -> None:
     definition = Adapter(
-        spec=SavingCore.AXES_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=saving_form,
         run=saving_run,
         guide=None,
@@ -42,7 +42,7 @@ def test_load_value_accepts_native_data_and_keeps_it_when_next_file_is_unsupport
     )
     service = LoadService(state)
     supported = tmp_path / "supported.h5"
-    metadata = write_native_file(supported, tag=SavingCore.AXES_SPEC.tag)
+    metadata = write_native_file(supported, tag=SavingCore.RUN_SPEC.tag)
     GuardService(state, access=ExperimentAccess()).check_load("tab")
     outcome = service.load_result("tab", str(supported))
     retained = require_record(state.get_tab("tab").run)

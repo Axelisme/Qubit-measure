@@ -10,11 +10,10 @@ from matplotlib.artist import Artist
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import PulseReadout, Reset, SweepCfg, TimelineBuilder
@@ -24,12 +23,15 @@ from zcu_lab.v2.support.device import set_flux
 
 
 @dataclass(frozen=True)
-class OneToneFluxResult:
+class OneToneFluxResult(BaseResult):
     """Flux device values, readout MHz, and complex IQ [flux, frequency]."""
 
-    fluxes: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    fluxes: Annotated[NDArray[np.float64], DataMeta("JPA Flux value", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Readout frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("JPA Flux value", "Readout frequency"), unit="a.u."),
+    ]
 
 
 class OneToneFluxCfg(ConfigBase):
@@ -157,16 +159,12 @@ class OneToneFluxExp(Experiment[OneToneFluxResult, OneToneFluxCfg]):
     # Axes are declared inner-first (ADR-0063): inner (fastest-varying) axis is
     # freqs (stored as Hz on disk, MHz in memory); outer axis is jpa flux (a.u.).
     # signals.shape == (len(fluxes), len(freqs)); non-square sweeps round-trip.
-    AXES_SPEC: ClassVar[AxesSpec[OneToneFluxResult, OneToneFluxCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Readout frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("fluxes", label="JPA Flux value", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[OneToneFluxResult, OneToneFluxCfg]] = RunSpec(
+        tag="jpa/flux_onetone",
         result_type=OneToneFluxResult,
         cfg_type=OneToneFluxCfg,
-        tag="jpa/flux_onetone",
         cfg_schema_version="3.0",
+        labber_variables=("data",),
     )
 
     def run(self, cfg: OneToneFluxCfg, *, context: RunContext) -> OneToneFluxResult:
@@ -203,8 +201,8 @@ class OneToneFluxExp(Experiment[OneToneFluxResult, OneToneFluxCfg]):
         )
 
         # 2. Set the external flux bias before measuring each spectrum.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for jpa_flux, step in sched.scan("JPA Flux value", jpa_fluxs.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, jpa_flux, step in sched.scan("JPA Flux value", jpa_fluxs.tolist()):
                 set_flux(
                     context.devices[cfg.jpa_flux_dev],
                     jpa_flux,
@@ -223,7 +221,9 @@ class OneToneFluxExp(Experiment[OneToneFluxResult, OneToneFluxCfg]):
                 if cfg.reset is not None:
                     builder.emit(Reset("reset", cfg.reset))
                 builder.emit(PulseReadout("readout", cfg.readout, freq=freq))
-                run_acquire(step, builder.build(), soc, rounds=cfg.rounds)
+                run_acquire(
+                    step, builder.build(), soc, out=signals_buffer[i], rounds=cfg.rounds
+                )
 
         # 4. Preserve complex IQ in flux-major order for the reflection map.
         signals = signals_buffer.array

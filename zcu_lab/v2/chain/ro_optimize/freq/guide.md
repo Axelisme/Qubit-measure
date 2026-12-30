@@ -81,7 +81,7 @@ point's readout slot named when the Run started. If that slot is missing or
 names something other than a pulse readout, there is no candidate. Nothing is
 written until you review and confirm the candidate.
 
-Older files with a 3.x configuration still load and analyze. The Run settings
+Analyze accepts Native 4 data with a 3.x configuration. The Run settings
 are not restored, so Analyze shows no Reps × Rounds line or writeback proposal.
 
 ## Research results and limits

@@ -16,12 +16,16 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.dips import DipEdge, DipGate, SurveyDip, survey_spectrum_dips
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import PulseReadout, Reset, SweepCfg, TimelineBuilder
 
@@ -36,9 +40,6 @@ from zcu_lab.v2.support import live_line
 DEFAULT_MIN_SNR = 8.0
 DEFAULT_MAX_FWHM_MHZ = 25.0
 DEFAULT_MIN_SEPARATION_MHZ = 1.0
-_MAX_UNNAMED = 10
-_MAX_NAMES = 64  # The framework caps each summary sequence at 64 elements.
-_FIGURE_TITLE = "One-tone range find"
 
 type RangeFindGateValue = Annotated[
     float, Field(gt=0, strict=True, allow_inf_nan=False)
@@ -67,8 +68,9 @@ class RangeFindOptions:
     @classmethod
     def unique_nonblank_names(cls, names: list[str]) -> list[str]:
         """Trim up to 64 names; reject excess, blank, comma-containing or duplicate names."""
-        if len(names) > _MAX_NAMES:
-            raise ValueError(f"resonators must contain at most {_MAX_NAMES} names")
+        # The framework caps each summary sequence at 64 elements.
+        if len(names) > 64:
+            raise ValueError("resonators must contain at most 64 names")
         names = [name.strip() for name in names]
         if any(not name or "," in name for name in names):
             raise ValueError("resonators must contain nonblank names without commas")
@@ -185,13 +187,11 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
 
     Options = RangeFindOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[RangeFindResult, RangeFindCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[RangeFindResult, RangeFindCfg]] = RunSpec(
         result_type=RangeFindResult,
         cfg_type=RangeFindCfg,
-        cfg_schema_version="3.0",
         tag="onetone/range_find",
+        cfg_schema_version="3.0",
     )
 
     def run(self, config: RangeFindCfg, *, context: RunContext) -> RangeFindResult:
@@ -206,7 +206,7 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
         freqs = linear_freqs(cfg.freq, cfg.readout, context=context)
         # 2. Preview magnitude dips while preserving complex IQ for dip detection.
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
-        fig.suptitle(_FIGURE_TITLE)
+        fig.suptitle("One-tone range find")
         ax.set(
             xlabel="Readout RF frequency (MHz)", ylabel="Magnitude of mean IQ (a.u.)"
         )
@@ -225,7 +225,7 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
 
         fig.show()
         # 3. Reset and read out each board-swept survey frequency.
-        with Schedule(signals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
@@ -239,6 +239,7 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
                 sched,
                 builder.build(),
                 context.soc,
+                out=signals,
                 rounds=cfg.rounds,
                 options=RunOptions(stop_condition=show_round),
             )
@@ -316,10 +317,11 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
                 row["neighbor"] = dip.neighbor
             rejected.append(row)
 
+        shown = sorted(unnamed[:10], key=lambda dip: dip.freq)
         summary = RangeFindSummary(
             resonators=resonators,
-            unnamed=tuple(sorted(unnamed[:_MAX_UNNAMED], key=lambda dip: dip.freq)),
-            unnamed_omitted=max(0, len(unnamed) - _MAX_UNNAMED),
+            unnamed=tuple(shown),
+            unnamed_omitted=len(unnamed) - len(shown),
             rejected=tuple(rejected),
             edges=survey.edges,
             unused_names=unused_names,
@@ -343,7 +345,7 @@ def _plot_dips(
 ) -> None:
     """Overlay named and other dips on the original, sorted magnitude samples."""
     fig, ax = plots.subplots(num="fit", layout="constrained")
-    fig.suptitle(_FIGURE_TITLE)
+    fig.suptitle("One-tone range find")
     ax.set(xlabel="Readout RF frequency (MHz)", ylabel="Magnitude of mean IQ (a.u.)")
     ax.plot(
         freqs,

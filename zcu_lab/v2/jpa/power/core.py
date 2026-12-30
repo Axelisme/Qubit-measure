@@ -10,7 +10,13 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -29,19 +35,21 @@ from zcu_tools.program.v2 import (
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_line
 from zcu_lab.v2.support.device import set_rf_power
 
 
 @dataclass(frozen=True)
-class PowerResult:
+class PowerResult(BaseResult):
     """Pump powers in dBm and moment-based GE SNR in acquisition order."""
 
-    powers: NDArray[np.float64]
-    signals: NDArray[np.float64]
+    powers: Annotated[NDArray[np.float64], DataMeta("JPA Power", unit="dBm")]
+    signals: Annotated[
+        NDArray[np.float64], DataMeta("data", dims=("JPA Power",), unit="a.u.")
+    ]
 
 
 @dataclass(frozen=True)
@@ -106,13 +114,12 @@ class PowerCfg(ConfigBase):
 
 class PowerExp(Experiment[PowerResult, PowerCfg]):
     # powers stored in dBm on disk -> scale=IDENTITY (1.0); signals are real -> ZSpec dtype float64
-    AXES_SPEC: ClassVar[AxesSpec[PowerResult, PowerCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("powers", label="JPA Power", unit="dBm"),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
+    RUN_SPEC: ClassVar[RunSpec[PowerResult, PowerCfg]] = RunSpec(
+        tag="jpa/power",
         result_type=PowerResult,
         cfg_type=PowerCfg,
-        tag="jpa/power",
         cfg_schema_version="3.0",
+        labber_variables=("data",),
     )
 
     def run(self, cfg: PowerCfg, *, context: RunContext) -> PowerResult:
@@ -156,8 +163,8 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         )
 
         # 2. Set the external pump power for each host-side point.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for jpa_power, step in sched.scan("power (dBm)", jpa_powers.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, jpa_power, step in sched.scan("power (dBm)", jpa_powers.tolist()):
                 set_rf_power(context.devices[cfg.jpa_rf_dev], jpa_power)
 
                 # 3. Compare reset-only and pi-prepared readout in one GE sweep.
@@ -183,7 +190,8 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                     step,
                     prog,
                     soc,
-                    reducer=shot_sums(prog, [IQ("readout", order=3)]),
+                    out=signals_buffer[i],
+                    reducer=product_sums(prog, (IQ("readout", order=3),)),
                     options=RunOptions(
                         converter=lambda sums: snr_as_signal(
                             sums,

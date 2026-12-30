@@ -94,9 +94,11 @@ def test_storage_free_save_keeps_declarations_and_publishes_recorded_outputs(
         assert native.output.path == run_dir / "data.h5"
         restored = load(native.output.path)
         assert metadata_from_container(restored) == metadata
-        variable = next(iter(restored.vars.values()))
-        np.testing.assert_allclose(variable.values, original.result.signal)
-        np.testing.assert_allclose(variable.axes[0].values, [1e9, 1.001e9, 1.002e9])
+        variable = restored.vars["signal"]
+        np.testing.assert_array_equal(variable.values, original.result.signal)
+        np.testing.assert_array_equal(
+            restored.vars["frequency"].values, [1e9, 1.001e9, 1.002e9]
+        )
         assert list((run_dir / "analysis").glob("*.json"))
         figures = [item for item in report.outputs if item.output.format == "png"]
         assert figures

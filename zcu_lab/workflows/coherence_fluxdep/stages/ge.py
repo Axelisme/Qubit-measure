@@ -68,7 +68,7 @@ async def measure_ge(
         run_ge,
         cfg,
         name="singleshot",
-        output=NativeOutput(filename="singleshot-ge.h5", spec=GE_Exp.AXES_SPEC),
+        output=NativeOutput(filename="singleshot-ge.h5", spec=GE_Exp.RUN_SPEC),
     )
     return SingleshotResult(
         status="measured" if acquisition.status == "completed" else "failed",
