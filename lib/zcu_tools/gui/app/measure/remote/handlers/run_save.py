@@ -32,8 +32,11 @@ def h_tab_run_start(
     require_tab_admission(adapter, tab_id, TabAction.RUN)
     try:
         # A view failure must stop the Run from starting.
-        adapter.render_view.select_tab_pane(tab_id, "run")
-        operation_id = control.start_run(tab_id, origin=CommandOrigin("mcp"))
+        operation_id = control.start_run(
+            tab_id,
+            origin=CommandOrigin("mcp"),
+            before_submit=lambda: adapter.render_view.select_tab_pane(tab_id, "run"),
+        )
     except CfgPreconditionError as exc:
         raise cfg_error_to_remote(exc) from exc
     return {"operation_id": operation_id}

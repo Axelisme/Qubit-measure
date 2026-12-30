@@ -407,6 +407,15 @@ def test_mcp_discovery_errors_and_file_sources_follow_the_opened_entry(
         )
         assert info["missing"] == MISSING
         assert info["flux"] == FLUX
+        candidate = {
+            "filename": "complete.json",
+            "device_values": VALUES,
+            "frequency_mhz": 4000.0,
+        }
+        reply = invoke(
+            "rpc_call", {"method": "predictor.calibrate", "params": candidate}
+        )
+        assert "offset_correction" in reply
         with pytest.raises(GuiRpcError) as missing:
             invoke(
                 "rpc_call",

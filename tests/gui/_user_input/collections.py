@@ -3,9 +3,10 @@
 from PyQt6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRect, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QLineEdit,
-    QTableView,
+    QListView,
     QTableWidget,
     QTableWidgetItem,
     QTreeWidget,
@@ -73,16 +74,18 @@ def _cell_caption(index: QModelIndex, role: Qt.ItemDataRole) -> str:
     return "" if value is None else str(value)
 
 
-def table_rows(table: QTableView) -> tuple[TableRowObservation, ...]:
+def table_rows(table: QAbstractItemView) -> tuple[TableRowObservation, ...]:
     """Read rows intersecting the already-visible table viewport."""
     viewport = table.viewport()
     model = table.model()
     selection = table.selectionModel()
     assert viewport is not None and model is not None and selection is not None
     region = viewport.visibleRegion()
+    # PyQt hides columnCount on list models, which have one column.
+    columns = 1 if isinstance(table, QListView) else model.columnCount()
     rows = []
     for row in range(model.rowCount()):
-        cells = [model.index(row, col) for col in range(model.columnCount())]
+        cells = [model.index(row, col) for col in range(columns)]
         shown = [cell for cell in cells if region.intersects(table.visualRect(cell))]
         if shown:
             rows.append(
@@ -106,7 +109,7 @@ def table_rows(table: QTableView) -> tuple[TableRowObservation, ...]:
 
 
 def click_table_cell(
-    table: QTableView, row: int, column: int, *, double_click: bool = False
+    table: QAbstractItemView, row: int, column: int, *, double_click: bool = False
 ) -> None:
     """Deliver a mouse click to a fully visible cell of an interactable table."""
     if not can_interact(table):

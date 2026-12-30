@@ -28,7 +28,7 @@ from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._workflow_ask import Choose, Native, Values
 from tests.program._profiles import load_soccfg
 
-from ._workflow_harness import start_run
+from ._workflow_harness import run_tab, start_run
 
 
 @pytest.fixture
@@ -133,8 +133,11 @@ def _observe_reads(
 
 def _deliver_terminal(services: AppServices, run_id: str, terminal: str) -> None:
     control = services.workflow
-    qt_until(lambda: control.pending_question(run_id) is not None, label="workflow Ask")
-    question = control.pending_question(run_id)
+    qt_until(
+        lambda: run_tab(control, run_id).pending_question is not None,
+        label="workflow Ask",
+    )
+    question = run_tab(control, run_id).pending_question
     assert question is not None
     if terminal == "closing":
         services.background.stop_accepting()
@@ -165,7 +168,7 @@ def test_workflow_terminal_reads_back_without_holding_hardware(
         assert not services.operation_gate.has_active("workflow")
         outcome = services.handles.outcome(token)
         expected = "cancelled" if terminal == "closing" else terminal
-        status = control.status(run_id)
+        status = run_tab(control, run_id).status
         assert status is not None and status.lifecycle == expected
         assert outcome is not None and outcome.status == (
             "finished" if expected == "done" else expected
@@ -184,7 +187,7 @@ def test_workflow_terminal_reads_back_without_holding_hardware(
         assert services.background.quiesce(timeout_ms=30_000)
 
     assert services.handles.outcome(token) == outcome
-    assert control.status(run_id) == status
+    assert run_tab(control, run_id).status == status
     assert control.tabs()[0].error == tab_error
     assert control.records(run_id)[0].encoded_record.value == {"value": 17}
     assert journal.read_bytes() == saved

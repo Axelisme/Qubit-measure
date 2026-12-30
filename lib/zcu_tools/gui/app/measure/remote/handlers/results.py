@@ -6,6 +6,7 @@ from base64 import b64encode
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from zcu_tools.gui.app.measure.services.results_index import entry_of_run_key
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 from ..results_types import (
@@ -71,14 +72,14 @@ def h_results_figure(
     """Read unchanged PNG bytes using list's run_key and exact figure filename.
 
     Unknown keys/selectors return invalid_params with unknown_result_run or
-    unknown_result_figure. Each call rescans; I/O and escaping-path errors
+    unknown_result_figure. Each call rescans that run's entry; I/O and escaping-path errors
     propagate to shared dispatch. No rendering, analysis, writes or retries.
     """
     key, figure = params["run_key"], params["figure"]
     if not isinstance(key, str) or not isinstance(figure, str):
         raise TypeError("Invalid validated results.figure request")
-    index = adapter.ctrl.query_results()
     try:
+        index = adapter.ctrl.query_results(entry_of_run_key(key))
         index.get_run(key)
     except KeyError as exc:
         raise RemoteError(

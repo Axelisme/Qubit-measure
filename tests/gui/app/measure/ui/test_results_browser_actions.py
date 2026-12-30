@@ -19,6 +19,9 @@ from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._directory_link import link_directory, unlink_directory_link
 from tests.gui.app.measure._native_save_support import NativeSaveSession
 from tests.gui.app.measure.ui._results_browser_support import (
+    click_figure,
+    figure_action,
+    figures,
     navigation_path,
     wait_for_results,
 )
@@ -28,11 +31,11 @@ def test_tree_run_menu_pins_clicked_run_deduplicates_and_excludes_groups(
     populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     group = ("alpha", "p2", "mux/readout")
     ui.expand_tree(navigation_path(ui, group), object_name="results.navigation")
     ui.click("All results")
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     run = navigation_path(ui, (*group, "bbbbbb  ·  00:30:00"))
     ui.invoke_context_action(
         action="Add to comparison",
@@ -48,7 +51,7 @@ def test_tree_run_menu_pins_clicked_run_deduplicates_and_excludes_groups(
     )
     assert ui.tabs("Gallery").captions == ("Gallery", "Comparison (1)")
     ui.select_tab("Gallery")
-    ui.invoke_context_action(action="Add to comparison", object_name="results.figure.0")
+    figure_action(ui, 0, "Add to comparison")
     assert ui.tabs("Gallery").captions == ("Gallery", "Comparison (2)")
     ui.click(object_name="results.compare.remove.1")
     assert ui.tabs("Gallery").captions == ("Gallery", "Comparison (1)")
@@ -88,11 +91,11 @@ def test_tree_load_targets_clicked_run_and_uses_the_button_load_boundary(
     qapp.processEvents()
     ui = ComponentDriver(browser)
     try:
-        ui.click(object_name="results.figure.0")
+        click_figure(ui, 0)
         group = ("alpha", "p2", "mux/readout")
         ui.expand_tree(navigation_path(ui, group), object_name="results.navigation")
         ui.click("All results")
-        ui.click(object_name="results.figure.0")
+        click_figure(ui, 0)
         ui.invoke_context_action(
             action="Load into analysis tab",
             object_name="results.navigation",
@@ -106,7 +109,7 @@ def test_tree_load_targets_clicked_run_and_uses_the_button_load_boundary(
             == f"Loaded history: {second}"
         )
         ui.click("All results")
-        ui.click(object_name="results.figure.0")
+        click_figure(ui, 0)
         ui.click("Load into analysis tab")
         first = tmp_path / "Database/alpha/runs/20261021T010000Z-aaaaaa/data.h5"
         assert calls == [
@@ -174,9 +177,9 @@ def test_linked_browser_opens_bound_path_and_refuses_retargeted_database(
     ui.click("Results browser…")
     wait_for_results(ui)
     assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
-    assert ui.observe(object_name="results.figure.0").visible
+    assert figures(ui)
 
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     assert ui.observe("Load into analysis tab").enabled
     ui.click("Load into analysis tab")
     assert (
@@ -221,7 +224,7 @@ def test_browser_load_handoff_refuses_database_replaced_with_file(
     qapp.processEvents()
     ui = ComponentDriver(browser)
     try:
-        ui.click(object_name="results.figure.0")
+        click_figure(ui, 0)
         ui.click("Load into analysis tab")
         assert calls == [("saving", str(data))]
 
@@ -252,7 +255,7 @@ def test_gallery_rechecks_cached_figure_source_before_showing_it_again(
     ui = ComponentDriver(window)
     ui.click("Results browser…")
     wait_for_results(ui)
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
 
     if redirect == "database":
         configured = tmp_path / "Database"
@@ -260,14 +263,13 @@ def test_gallery_rechecks_cached_figure_source_before_showing_it_again(
         link_directory(configured, tmp_path / "replacement-database")
         reason = "Restart Measure GUI"
     else:
-        figures = bound_data.parent / "figures"
-        detached = figures.rename(tmp_path / "outside-run")
+        source = bound_data.parent / "figures"
+        detached = source.rename(tmp_path / "outside-run")
         # The PNG itself is unchanged: its stat signature cannot detect escape.
-        link_directory(figures, detached)
+        link_directory(source, detached)
         reason = "escapes indexed root"
 
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     visible = ui.visible().widgets
-    assert not any(w.object_name == "results.figure.0" for w in visible)
     assert not any(w.object_name == "results.lightbox" for w in visible)
-    assert any(w.text.startswith("saved.png:") and reason in w.text for w in visible)
+    assert figures(ui)[0][0].startswith("saved.png\n") and reason in figures(ui)[0][0]

@@ -81,6 +81,7 @@ class RunAnalyzeControlPort(Protocol):
         tab_id: str,
         *,
         origin: CommandOrigin = _GUI_ORIGIN,
+        before_submit: Callable[[], None] | None = None,
     ) -> int:
         """Start displayed inputs using the tab's fixed source capture.
 
@@ -195,10 +196,13 @@ class RunAnalyzeControlFacet:
         tab_id: str,
         *,
         origin: CommandOrigin = _GUI_ORIGIN,
+        before_submit: Callable[[], None] | None = None,
     ) -> int:
         """Start tab_id's current inputs and return an asynchronous token.
 
-        Unavailable/busy tabs raise before start.
+        Unavailable/busy tabs raise before start, then busy hardware raises
+        OperationConflictError. before_submit runs once nothing refuses the run,
+        and its failure prevents it. All of these keep the last run and its view.
         Accept the current Valid publication using the tab's fixed source capture.
         Neither global aliases nor cfg inputs/publication change. The accepted
         values and Run evidence share that capture. origin identifies the
@@ -208,6 +212,9 @@ class RunAnalyzeControlFacet:
         No refresh, focus substitution, Save or automatic retry occurs.
         """
         inputs = self._guard.capture_run_inputs(tab_id)
+        self._run.ensure_can_start()
+        if before_submit is not None:
+            before_submit()
         host = self._render_host()
         live_container = host.make_run_container(tab_id) if host is not None else None
         return self._run.start_run(

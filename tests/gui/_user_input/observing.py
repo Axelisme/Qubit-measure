@@ -11,6 +11,7 @@ from PyQt6.QtCore import QPoint, QSize, Qt
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import (
     QAbstractButton,
+    QAbstractScrollArea,
     QApplication,
     QComboBox,
     QDialog,
@@ -18,7 +19,6 @@ from PyQt6.QtWidgets import (
     QLabel,
     QListWidget,
     QMainWindow,
-    QScrollArea,
     QStatusBar,
     QStyle,
     QStyleOptionComboBox,
@@ -137,8 +137,8 @@ def window_size(window: QWidget) -> QSize:
 
 def scroll_area(widget: QWidget) -> ScrollObservation:
     """Read visible scrollbar and viewport geometry; reject non-scroll areas."""
-    if not isinstance(widget, QScrollArea):
-        raise TypeError(f"{widget.objectName()!r} is not a QScrollArea")
+    if not isinstance(widget, QAbstractScrollArea):
+        raise TypeError(f"{widget.objectName()!r} is not a scroll area")
     if not on_screen(widget):
         return ScrollObservation(vertical_scrollable=False, viewport_size=None)
     bar = widget.verticalScrollBar()

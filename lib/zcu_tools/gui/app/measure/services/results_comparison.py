@@ -13,19 +13,11 @@ _IDENTITY = ("entry", "point", "experiment", "time")
 
 
 @dataclass(frozen=True)
-class ComparisonRow:
-    """run_key identifies the pin; cells follow ComparisonTable.columns."""
-
-    run_key: str
-    cells: tuple[str, ...]
-
-
-@dataclass(frozen=True)
 class ComparisonTable:
-    """Ordered column paths and input-ordered rows; missing cells contain —."""
+    """Ordered column paths; each input-ordered row has one cell per column, or —."""
 
     columns: tuple[str, ...]
-    rows: tuple[ComparisonRow, ...]
+    rows: tuple[tuple[str, ...], ...]
 
 
 def build_comparison(index: ResultsIndex, run_keys: tuple[str, ...]) -> ComparisonTable:
@@ -45,15 +37,12 @@ def build_comparison(index: ResultsIndex, run_keys: tuple[str, ...]) -> Comparis
     summaries = tuple(_run_summary(index, run) for run in runs)
     paths = tuple(dict.fromkeys(key for summary in summaries for key in summary))
     rows = tuple(
-        ComparisonRow(
-            run.key,
-            (
-                run.entry,
-                run.point or "—",
-                run.experiment or "—",
-                local_time(run.at, "—"),
-                *(summary.get(path, "—") for path in paths),
-            ),
+        (
+            run.entry,
+            run.point or "—",
+            run.experiment or "—",
+            local_time(run.at, "—"),
+            *(summary.get(path, "—") for path in paths),
         )
         for run, summary in zip(runs, summaries, strict=True)
     )

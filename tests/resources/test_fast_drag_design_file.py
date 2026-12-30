@@ -11,7 +11,6 @@ from zcu_tools.resources.fast_drag_design_file import (
     default_fast_drag_name,
     load_fast_drag_design_file,
     save_fast_drag_design_file,
-    unique_fast_drag_name,
 )
 
 
@@ -54,16 +53,18 @@ def wire_document() -> dict[str, object]:
 def test_save_and_reload_design_without_overwriting_existing_file(
     tmp_path: Path, design: FastDragDesignFile, wire_document: dict[str, object]
 ) -> None:
-    path = tmp_path / "fast_drag_designs" / "design.json"
+    directory = tmp_path / "fast_drag_designs"
 
-    save_fast_drag_design_file(path, design)
+    path = save_fast_drag_design_file(directory, "design", design)
     first_bytes = path.read_bytes()
     assert json.loads(first_bytes) == wire_document
     assert load_fast_drag_design_file(path) == design
 
-    with pytest.raises(FileExistsError):
-        save_fast_drag_design_file(path, design)
+    changed = design.model_copy(update={"beta_ns": 5.0})
+    for name in ("design_2.json", "design_3.json"):
+        assert save_fast_drag_design_file(directory, "design", changed).name == name
     assert path.read_bytes() == first_bytes
+    assert len(list(directory.iterdir())) == 3
 
 
 @pytest.mark.parametrize(
@@ -151,25 +152,14 @@ def test_save_validates_before_creating_directory(
     tmp_path: Path, design: FastDragDesignFile
 ) -> None:
     invalid = design.model_copy(update={"beta_ns": float("nan")})
-    path = tmp_path / "fast_drag_designs" / "design.json"
+    directory = tmp_path / "fast_drag_designs"
 
     with pytest.raises(ValueError, match="beta_ns"):
-        save_fast_drag_design_file(path, invalid)
+        save_fast_drag_design_file(directory, "design", invalid)
 
-    assert not path.parent.exists()
+    assert not directory.exists()
 
 
 def test_default_name_rounds_duration_and_carrier_with_p_as_decimal_point() -> None:
     assert default_fast_drag_name(80.13, 4772.093) == "fast_drag_80p13ns_4772p093MHz"
     assert default_fast_drag_name(80.126, 0.0) == "fast_drag_80p13ns_0p000MHz"
-
-
-def test_unique_name_uses_first_unused_suffix_for_design_files(
-    tmp_path: Path, design: FastDragDesignFile
-) -> None:
-    base = "fast_drag_80p13ns_4772p093MHz"
-    for expected in (base, f"{base}_2", f"{base}_3"):
-        occupied = {path.stem for path in tmp_path.glob("*.json")}
-        name = unique_fast_drag_name(base, occupied)
-        assert name == expected
-        save_fast_drag_design_file(tmp_path / f"{name}.json", design)

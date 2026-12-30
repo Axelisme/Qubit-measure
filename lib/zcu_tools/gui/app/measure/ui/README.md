@@ -31,7 +31,7 @@ Run、Analyze、Post 與 Writeback 透過 `Controller.admit` 投影 [Tab admissi
 
 ## 圖面與 Data
 
-Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四張。超過四張時顯示上一頁／下一頁及 `i / N`。換頁選該頁第一張，點圖磚改選；重送同一 collection 保留頁次及目前圖，Workflow 的 Follow latest 另見下節。[`NamedFigurePane`](named_figure_pane.py) 只以疊放區目前的畫布記錄選了哪張，操作途中掛上新圖不改選。Screenshot、實驗 `get_current_figure_for_pane` 和 Workflow `get_current_figure()` 只讀所選原生圖。圖磚將完整 12×9 in Figure 等比置中，不因磚形重排。指標位置轉回 renderer 座標。匯出閱讀用 PNG 不改軸位置，Qt 尚未重畫時指標仍對得上。
+Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四張。超過四張時顯示上一頁／下一頁及 `i / N`。換頁選該頁第一張，點圖磚改選；重送同一 collection 保留頁次及目前圖，Workflow 的 Follow latest 另見下節。[`NamedFigurePane`](named_figure_pane.py) 只以疊放區目前的畫布記錄選了哪張，操作途中掛上新圖不改選。Screenshot 和實驗 `get_current_figure_for_pane` 只讀所選原生圖。圖磚將完整 12×9 in Figure 等比置中，不因磚形重排。指標位置轉回 renderer 座標。匯出閱讀用 PNG 不改軸位置，Qt 尚未重畫時指標仍對得上。
 
 進 Data 時先把各 pane 目前的圖各畫一次，再切頁並排版；某張畫失敗時只在它的圖卡顯示原因。Stage 用 [`render_figure_preview_png`](../figure_export.py) 的 640×480 縮圖和同一分頁規則，不裁圖。寬畫面兩欄，有三張 stage 卡時 Run 在左、兩個分析在右；窄畫面單欄，一張卡則全寬。長圖名換行，圖卡隨之加高。
 

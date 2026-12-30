@@ -99,15 +99,6 @@ class WorkflowFigures(QWidget):
         for figure in tuple(self._figures.values()):
             self.release(figure)
 
-    def get_current_figure(self) -> Figure | None:
-        """Borrow the current native Figure on the Qt owner thread, or None.
-
-        A page change selects that page's first figure; a tile click selects that
-        figure. An empty/placeholder pane returns None. A mounted canvas without
-        a Figure raises RuntimeError. This never renders or transfers ownership.
-        """
-        return self._pane.current_figure()
-
     def _select(self, figure: Figure) -> None:
         self._pane.stack.setCurrentIndex(list(self._figures.values()).index(figure) + 1)
 

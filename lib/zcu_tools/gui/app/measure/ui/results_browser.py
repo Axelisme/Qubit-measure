@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from qtpy.QtCore import QDate, QEvent, QObject, QPoint, QPointF, QSignalBlocker, Qt
-from qtpy.QtGui import QAction, QHideEvent, QImage, QMouseEvent, QPixmap, QResizeEvent
+from qtpy.QtGui import QAction, QHideEvent, QMouseEvent, QPixmap, QResizeEvent
 from qtpy.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -42,7 +42,7 @@ from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 from .results_comparison import ResultsComparison
 from .results_details import ResultsDetailsTree
-from .results_gallery import ResultImageAction, ResultsGallery
+from .results_gallery import ResultImageAction, ResultsGallery, read_raster
 from .results_lightbox import ResultLightbox
 
 logger = logging.getLogger(__name__)
@@ -652,7 +652,7 @@ class ResultsBrowser(QWidget):
         )
         if already_in_run:
             try:
-                raster = self._gallery.original_pixmap(run, figure)
+                raster = read_raster(self._index, run.key, figure)
             except (OSError, ValueError, KeyError) as error:
                 self._feedback.setText(f"Cannot open saved figure: {error}")
                 return
@@ -754,11 +754,9 @@ class ResultsBrowser(QWidget):
             self._feedback.setText(f"Copied path: {path}")
         elif action is ResultImageAction.COPY_IMAGE:
             try:
-                image = QImage.fromData(self._index.read_figure(run.key, figure))
-                if image.isNull():
-                    raise ValueError("Cannot decode saved PNG")
+                raster = read_raster(self._index, run.key, figure)
             except (OSError, ValueError, KeyError) as error:
                 self._feedback.setText(f"Cannot copy image: {error}")
                 return
-            clipboard.setImage(image)
+            clipboard.setPixmap(raster)
             self._feedback.setText(f"Copied image: {figure}")

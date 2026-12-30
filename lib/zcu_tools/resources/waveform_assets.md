@@ -88,7 +88,7 @@ Library／module 的 arb 資產引用只當字串讀寫，不檢查 key 語法�
 
 GUI 與 notebook 共用 [`fast_drag_formula_recipe`](waveform_assets.py)，以時長、I 權重與 β 產生一段公式。Recipe 設為峰值正規化、每 µs 10000 點。NPZ 同時保存公式與渲染後的樣本。Program 仍以線性內插將樣本重採樣到 generator 格點，不在播放時求值公式。較密的樣本減少內插對遠處一光子窗功率的影響，不改其他 recipe 的預設密度。
 
-[`default_fast_drag_name`](fast_drag_design_file.py) 依時長與載頻產生預設 key。GUI 用 `ArbWaveformPort.set_formula(overwrite=False)` 寫入，notebook 用 `ArbWaveformDatabase.create_from_formula(overwrite=False)`。兩者都用 `register_fast_drag_asset` 選名。若重名，包括選名後才被占用，從 `_2` 起找下一個未用的 key。註冊不讀取或修改 pulse。另存的[設計檔](fast_drag_design_file.py)保留載頻、避開窗與係數，供設計器還原。
+[`default_fast_drag_name`](fast_drag_design_file.py) 依時長與載頻產生預設 key。GUI 用 `ArbWaveformPort.set_formula(overwrite=False)` 寫入，notebook 用 `ArbWaveformDatabase.create_from_formula(overwrite=False)`。兩者都用 `register_fast_drag_asset` 選名。若重名，從 `_2` 起找下一個未用的 key。註冊不讀取或修改 pulse。另存的[設計檔](fast_drag_design_file.py)保留載頻、避開窗與係數，供設計器還原。
 
 ## 資產與 recipe 約束
 

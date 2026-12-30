@@ -30,6 +30,10 @@ from tests.gui.app.measure._native_save_support import (
     AnalysisSavingAdapter,
     native_save_session,
 )
+from tests.gui.app.measure.ui._results_browser_support import (
+    click_figure,
+    figure_action,
+)
 
 
 def _refuse_driver(type_name: str, address: str) -> Never:
@@ -161,7 +165,7 @@ def progress_browser(
 def _load_first_run(
     scenario: _BrowserScenario, browser: ComponentDriver, load_adapter_registered: bool
 ) -> str:
-    browser.click(object_name="results.figure.0")
+    click_figure(browser, 0)
     browser.click("Load into analysis tab")
     feedback = browser.observe(object_name="results.feedback").text
     if load_adapter_registered:
@@ -203,9 +207,7 @@ def test_browse_open_and_reopen_while_indexing(
 
     browser.enter_text(value="needle", object_name="results.search")
     browser.select_combo("test/saving", object_name="results.experiment")
-    browser.invoke_context_action(
-        action="Add to comparison", object_name="results.figure.0"
-    )
+    figure_action(browser, 0, "Add to comparison")
     assert browser.tabs("Comparison (1)").current == "Comparison (1)"
     browser.select_tab("Gallery")
 

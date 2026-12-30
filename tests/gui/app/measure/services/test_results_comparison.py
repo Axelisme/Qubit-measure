@@ -36,7 +36,7 @@ def test_summary_paths_union_follows_pin_and_json_order(
         "zero",
         "later",
     )
-    assert table.rows[0].cells == (
+    assert table.rows[0] == (
         "sample",
         "first",
         experiment,
@@ -46,7 +46,7 @@ def test_summary_paths_union_follows_pin_and_json_order(
         "0",
         "—",
     )
-    assert table.rows[1].cells == (
+    assert table.rows[1] == (
         "sample",
         "second",
         "arbitrary/name",
@@ -63,7 +63,9 @@ def test_summary_paths_union_follows_pin_and_json_order(
         "unknown",
         "fit_quality.nested.r2",
     )
-    assert tuple(row.run_key for row in reversed_table.rows) == (second.key, first.key)
+    assert [row[:4] for row in reversed_table.rows] == [
+        row[:4] for row in reversed(table.rows)
+    ]
 
 
 def test_object_lists_union_leaf_paths_and_use_indices_not_labels(
@@ -99,7 +101,7 @@ def test_object_lists_union_leaf_paths_and_use_indices_not_labels(
         "empty_list",
         "null_value",
     )
-    assert table.rows[0].cells[4:] == (
+    assert table.rows[0][4:] == (
         "0: Q5\n1: —\n2: —",
         "0: 2.5\n1: —\n2: —",
         "0: true\n1: —\n2: —",
@@ -146,7 +148,7 @@ def test_analysis_members_merge_without_parameters_and_isolate_bad_json(
         "value",
         "later",
     )
-    assert table.rows[0].cells == (
+    assert table.rows[0] == (
         "sample",
         "members",
         "—",

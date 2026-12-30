@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QPoint, QSize, Qt
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QAbstractScrollArea,
     QApplication,
     QCalendarWidget,
@@ -266,15 +267,16 @@ class ComponentDriver:
                     matches.append((listing, item))
         return unique(text, matches, [i.text() for _, i in matches])
 
-    def _table_view(self, object_name: str) -> QTableView:
+    def item_view(self, object_name: str) -> QAbstractItemView:
+        """Find a table, tree or list; other widgets raise TypeError."""
         table = self._find(None, object_name)
-        if not isinstance(table, QTableView):
-            raise TypeError(f"{object_name!r} is not a QTableView")
+        if not isinstance(table, QAbstractItemView):
+            raise TypeError(f"{object_name!r} is not an item view")
         return table
 
     def table_rows(self, *, object_name: str) -> tuple[TableRowObservation, ...]:
-        """Observe rows intersecting the named QTableView viewport."""
-        table = self._table_view(object_name)
+        """Observe rows intersecting the named table or list viewport."""
+        table = self.item_view(object_name)
         return collections.table_rows(table) if on_screen(table) else ()
 
     def click_table_cell(
@@ -286,7 +288,7 @@ class ComponentDriver:
         are not driven. Double click sends the native edit gesture.
         """
         collections.click_table_cell(
-            self._table_view(object_name), row, column, double_click=double_click
+            self.item_view(object_name), row, column, double_click=double_click
         )
 
     def select_table_row(

@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+import h5py
 import pytest
 from pydantic import TypeAdapter
 from zcu_tools.datafile import Container, ContainerAttrs, JsonObject, save
@@ -355,6 +356,32 @@ def test_results_figure_rejects_malformed_requests(
             results_rpc.link, Request("results-test", "results.figure", params)
         )
     assert caught.value.code == ErrorCode.INVALID_PARAMS
+
+
+def test_results_figure_reads_only_the_entry_that_holds_it(
+    results_rpc: ResultsRpc,
+    saved_runs: tuple[Path, Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = results_rpc.runs()
+    row = next(row for row in rows if row["figures"])
+    assert len({run["entry"] for run in rows}) > 1
+    opened: list[Path] = []
+    open_file = h5py.File
+
+    def record(path: Path, mode: str) -> h5py.File:
+        opened.append(Path(path))
+        return open_file(path, mode)
+
+    monkeypatch.setattr(h5py, "File", record)
+    results_rpc.result(
+        "results.figure", {"run_key": row["key"], "figure": row["figures"][0]}
+    )
+    database = results_rpc.controller.get_project_root()
+    entries = {
+        path.relative_to(Path(database) / "Database").parts[0] for path in opened
+    }
+    assert entries <= {row["entry"]}
 
 
 def test_results_figure_preserves_unexpected_file_read_failure(

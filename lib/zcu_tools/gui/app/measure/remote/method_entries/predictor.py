@@ -119,6 +119,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
                 ),
                 default_integer("to_level", 1, "Transition to level, above from_level"),
             ),
+            readonly=True,
         ),
     ),
     method_entry(

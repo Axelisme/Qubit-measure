@@ -20,7 +20,7 @@ from tests._filesystem import DIRECTORY_OPEN_ERROR
 from tests.gui.app.measure._workflow_ask import AskAuthor, Decision, OtherAnswer
 from tests.program._profiles import load_soccfg
 
-from ._workflow_harness import StartHarness, start_run
+from ._workflow_harness import StartHarness, run_tab, start_run
 
 
 @pytest.fixture
@@ -44,7 +44,7 @@ def asking(tmp_path):
     harness.background.start()
     try:
         harness.wait_for(
-            lambda: control.pending_question(run_id) is not None,
+            lambda: run_tab(control, run_id).pending_question is not None,
             label="native Ask publication",
         )
         yield control, harness, author, tab, run_id, token
@@ -71,7 +71,7 @@ def test_answer_keeps_invocation_operation_and_lease_until_owner_delivery(asking
     control, harness, author, tab, run_id, token = asking
     lease = workflow_lease_presence(harness)
     assert lease
-    question = control.pending_question(run_id)
+    question = run_tab(control, run_id).pending_question
     assert question is not None, "Facet must publish the native Ask envelope"
     assert question["question_type"] == "Choose"
     assert question["question"] == {"question_type": "authored evidence", "point": 4}
@@ -107,7 +107,7 @@ def test_answer_keeps_invocation_operation_and_lease_until_owner_delivery(asking
         replacement, _ = start_run(control, other)
         harness.background.start()
         harness.wait_for(
-            lambda: control.pending_question(replacement) is not None,
+            lambda: run_tab(control, replacement).pending_question is not None,
             label="replacement Ask publication",
         )
         control.stop(replacement)
@@ -120,37 +120,37 @@ def test_wrong_typed_answer_delivery_stays_waiting_and_can_retry(asking, tmp_pat
     control, harness, author, tab, run_id, token = asking
     lease = workflow_lease_presence(harness)
     assert lease
-    question = control.pending_question(run_id)
+    question = run_tab(control, run_id).pending_question
     assert question is not None
     request_id = question["request_id"]
     with pytest.raises(
         TypeError, match="Answer must match the question's declared model"
     ):
         control.answer(run_id, OtherAnswer(value=7), request_id=request_id)
-    assert control.status(run_id).lifecycle == "waiting"
+    assert run_tab(control, run_id).status.lifecycle == "waiting"
     assert control.tabs()[0].operation_id == token
-    assert control.pending_question(run_id) == question
+    assert run_tab(control, run_id).pending_question == question
     assert workflow_lease_presence(harness) == lease
     assert not control.close(tab)
     assert harness.handles.outcome(token) is None
     assert author.deliveries == []
     assert control.answer(run_id, Decision(value=8), request_id=request_id) == token
     harness.finish_worker()
-    assert control.status(run_id).lifecycle == "done"
+    assert run_tab(control, run_id).status.lifecycle == "done"
     assert harness.handles.outcome(token).status == "finished"
     assert workflow_lease_presence(harness) == ()
 
 
 def test_invalid_json_answer_is_rejected_without_consuming_question(asking):
     control, harness, author, _tab, run_id, token = asking
-    question = control.pending_question(run_id)
+    question = run_tab(control, run_id).pending_question
     assert question is not None
     request_id = question["request_id"]
     with pytest.raises(ValidationError, match="Decision"):
         control.answer(run_id, {"value": "not an integer"}, request_id=request_id)
     assert not harness.background.completed.is_set()
-    assert control.pending_question(run_id) == question
-    assert control.status(run_id).lifecycle == "waiting"
+    assert run_tab(control, run_id).pending_question == question
+    assert run_tab(control, run_id).status.lifecycle == "waiting"
     assert control.tabs()[0].operation_id == token
     with pytest.raises(RunMismatch):
         control.answer("stale", {"value": 8}, request_id=request_id)
@@ -182,7 +182,7 @@ def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
     control, harness, author, tab, run_id, token = asking
     lease = workflow_lease_presence(harness)
     assert lease
-    assert control.pending_question(run_id) is not None
+    assert run_tab(control, run_id).pending_question is not None
     cleanup_entered, release_cleanup = Event(), Event()
 
     def hold_cleanup():
@@ -219,7 +219,9 @@ def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
     harness.finish_worker()
     assert control.tabs()[0].operation_id is None
     assert workflow_lease_presence(harness) == ()
-    assert control.status(run_id).lifecycle == ("failed" if io_failure else "cancelled")
+    assert run_tab(control, run_id).status.lifecycle == (
+        "failed" if io_failure else "cancelled"
+    )
     assert harness.handles.outcome(token).status == (
         "failed" if io_failure else "cancelled"
     )

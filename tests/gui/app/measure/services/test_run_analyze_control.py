@@ -86,6 +86,9 @@ class RecordingRun:
     def __init__(self, log: CallLog) -> None:
         self._log = log
 
+    def ensure_can_start(self) -> None:
+        pass
+
     def start_run(self, inputs: object, *, plots: Plots, origin: CommandOrigin) -> int:
         self._log.add("run", "start_run", inputs, plots)
         return 11

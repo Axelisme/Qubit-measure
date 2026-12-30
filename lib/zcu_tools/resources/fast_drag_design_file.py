@@ -3,7 +3,7 @@
 ADR-0072 keeps the persisted design in resources and the solver in analysis.
 """
 
-from collections.abc import Collection
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -93,33 +93,38 @@ def load_fast_drag_design_file(path: Path) -> FastDragDesignFile:
     return design
 
 
-def save_fast_drag_design_file(path: Path, design: FastDragDesignFile) -> None:
-    """Validate and create UTF-8 v1 JSON at path, making missing parents.
+def save_fast_drag_design_file(
+    directory: Path, base_name: str, design: FastDragDesignFile
+) -> Path:
+    """Create UTF-8 v1 JSON in directory under a free name and return its path.
 
-    Invalid records raise ValueError before I/O. An existing destination raises
-    FileExistsError without changing it. Other I/O errors propagate; the writer
-    removes its sibling temporary file on success or failure.
+    The stem is base_name or its first free suffix (_2, _3, ...); existing files
+    never change. Missing directories are made. Invalid records raise ValueError
+    before I/O. Other I/O errors propagate; the writer removes its sibling
+    temporary file on success or failure.
     """
     validated = FastDragDesignFile.model_validate(design.model_dump())
     payload = validated.model_dump_json(indent=2) + "\n"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: Path | None = None
-    try:
-        with NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=f".{path.stem}.",
-            suffix=".tmp",
-            delete=False,
-        ) as stream:
-            temporary = Path(stream.name)
-            stream.write(payload)
-        # Publish the complete file without replacing an existing destination.
-        path.hardlink_to(temporary)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    directory.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=directory,
+        prefix=f".{base_name}.",
+        suffix=".tmp",
+    ) as stream:
+        stream.write(payload)
+        stream.flush()
+
+        def publish(name: str) -> bool:
+            # Link the complete file without replacing an existing destination.
+            try:
+                (directory / f"{name}.json").hardlink_to(stream.name)
+            except FileExistsError:
+                return False
+            return True
+
+        return directory / f"{create_with_free_name(base_name, publish)}.json"
 
 
 def default_fast_drag_name(duration_ns: float, design_carrier_mhz: float) -> str:
@@ -133,16 +138,13 @@ def default_fast_drag_name(duration_ns: float, design_carrier_mhz: float) -> str
     )
 
 
-def unique_fast_drag_name(base_name: str, occupied_names: Collection[str]) -> str:
-    """Return base_name or its first unoccupied suffix (_2, _3, and so on).
+def create_with_free_name(base_name: str, create: Callable[[str], bool]) -> str:
+    """Create under base_name or its first free suffix (_2, _3, ...); return the name.
 
-    Pass an asset key or file stem as base_name and the occupied keys or stems
-    without extensions. Compare exact names; do not change the collection or
-    reserve the result. The writer must still reject an existing destination.
+    create(name) returns False when name is taken, leaving its owner unchanged.
+    Its exceptions propagate and end the search.
     """
-    name = base_name
-    suffix = 2
-    while name in occupied_names:
-        name = f"{base_name}_{suffix}"
-        suffix += 1
+    name, suffix = base_name, 2
+    while not create(name):
+        name, suffix = f"{base_name}_{suffix}", suffix + 1
     return name

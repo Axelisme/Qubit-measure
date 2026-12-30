@@ -39,6 +39,7 @@ from tests.gui.app.measure._workflow_window import (
     host_window,
     toggle_tab_family,
 )
+from tests.gui.app.measure.services._workflow_harness import run_tab
 
 
 @dataclass
@@ -691,7 +692,7 @@ def test_external_answer_projects_accepted_exchange_to_window(
     )
     run_id = control.tabs()[0].run_id
     assert run_id is not None
-    question = control.pending_question(run_id)
+    question = run_tab(control, run_id).pending_question
     assert question is not None
     if reject_first:
         # External callers receive synchronous validation; no worker segment is submitted.
@@ -701,7 +702,7 @@ def test_external_answer_projects_accepted_exchange_to_window(
             control.answer(
                 run_id, OtherAnswer(value=99), request_id=question["request_id"]
             )
-        assert control.pending_question(run_id) == question
+        assert run_tab(control, run_id).pending_question == question
         assert driver.observe(object_name="workflow.answer_status").text == "等待回答"
         assert driver.observe("Answer").enabled
     control.answer(run_id, {"value": 29}, request_id=question["request_id"])

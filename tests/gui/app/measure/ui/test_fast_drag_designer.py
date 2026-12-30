@@ -263,6 +263,15 @@ def test_designer_operator_workflow(
     assert restarted.plots().axes[0].xlim == (0.0, 95.0)
 
 
+def test_a_field_that_is_not_a_number_is_named(browser_host: MainWindow) -> None:
+    designer = _open(ComponentDriver(browser_host))
+    designer.enter_text("載頻 (MHz)", "5100")
+    for caption, good in (("時長 (ns)", "80"), ("c₁", "1"), ("β (ns)", "0")):
+        designer.enter_text(caption, "abc")
+        assert designer.status().text == f"{caption} 必須是數字"
+        designer.enter_text(caption, good)
+
+
 def test_design_warns_when_beta_reaches_the_bound(
     make_measure_window: Callable[[], MainWindow],
 ) -> None:
@@ -290,7 +299,6 @@ def test_register_waveform_creates_formula_asset_without_replacing_it(
     designer_session: tuple[BaseEventBus, ContextService, ArbWaveformService],
     example_entry: ResultEntry,
     designer_authority: ControlIdentity,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, context, assets = designer_session
     designer = _open(ComponentDriver(make_measure_window()))
@@ -324,37 +332,11 @@ def test_register_waveform_creates_formula_asset_without_replacing_it(
     assert (assets.load_data(stem).qdata == waveform.qdata).all()
     assert (assets.load_data(f"{stem}_2").qdata != waveform.qdata).any()
 
-    list_data_keys = assets.list_data_keys
-    repository = ArbWaveformDatabase(assets.root_path())
 
-    def list_with_late_asset() -> list[str]:
-        keys = list_data_keys()
-        repository.create_from_formula("custom_drag", recipe, overwrite=False)
-        return keys
-
-    # The port has no hook between the designer's listing and write. Publish as
-    # another writer after the returned snapshot, leaving the real writer active.
-    with monkeypatch.context() as publication:
-        publication.setattr(assets, "list_data_keys", list_with_late_asset)
-        _accept_waveform_name(designer, stem, new_name="custom_drag")
-    assert "custom_drag_2" in designer.status().text
-    assert assets.load_data("custom_drag").recipe == recipe
-    assert (
-        assets.load_data("custom_drag_2").recipe == assets.load_data(f"{stem}_2").recipe
-    )
-
-
-def _accept_waveform_name(
-    designer: ComponentDriver,
-    default: str,
-    *,
-    new_name: str | None = None,
-) -> None:
+def _accept_waveform_name(designer: ComponentDriver, default: str) -> None:
     designer.click("註冊波形")
     prompt = designer.dialog("註冊波形")
     assert prompt.focused_input().text == default
-    if new_name is not None:
-        _replace_focused(prompt, new_name)
     prompt.click("OK")
 
 

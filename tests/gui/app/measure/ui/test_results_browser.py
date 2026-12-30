@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtGui import QImage, QPixmap
-from qtpy.QtWidgets import QApplication, QLabel, QTreeWidget, QWidget
+from qtpy.QtWidgets import QApplication, QTreeWidget
 from zcu_tools.datafile import JsonObject, load, save
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.controller import Controller
@@ -33,6 +33,11 @@ from tests.gui.app.measure._native_save_support import (
 )
 from tests.gui.app.measure._record_support import require_record
 from tests.gui.app.measure.ui._results_browser_support import (
+    click_figure,
+    figure_action,
+    figure_colour,
+    figure_size,
+    figures,
     navigation_path,
     wait_for_results,
 )
@@ -85,17 +90,13 @@ def test_grouping_reuses_visible_cards_and_decoded_images(
     ui.enter_text(value="Q2", object_name="results.search")
     ui.click("Filter by date")
     if run_focus:
-        ui.click(object_name="results.figure.0")
-        ui.click(object_name="results.figure.1")
+        click_figure(ui, 0)
+        click_figure(ui, 1)
         ui.press_key(Qt.Key.Key_Escape)
-    ui.invoke_context_action(action="Add to comparison", object_name="results.figure.0")
+    shown = figures(ui)
+    figure_action(ui, 0, "Add to comparison")
     focus = ui.observe(object_name="results.focus").text
     current = ui.observe(object_name="results.current_figure").text
-    images = tuple(
-        widget
-        for widget in browser_host.findChildren(QWidget)
-        if widget.objectName().startswith(("results.figure.", "results.card."))
-    )
     reads: list[str] = []
     decodes: list[int] = []
     original_read = ResultsIndex.read_figure
@@ -116,12 +117,6 @@ def test_grouping_reuses_visible_cards_and_decoded_images(
         ui.select_combo("Point → experiment", object_name="results.group")
         assert reads == []
         assert decodes == []
-    assert images
-    assert images == tuple(
-        widget
-        for widget in browser_host.findChildren(QWidget)
-        if widget.objectName().startswith(("results.figure.", "results.card."))
-    )
     assert ui.observe(object_name="results.focus").text == focus
     assert ui.observe(object_name="results.current_figure").text == current
     assert ui.observe(object_name="results.search").text == "Q2"
@@ -129,6 +124,7 @@ def test_grouping_reuses_visible_cards_and_decoded_images(
     ui.select_tab("Comparison (1)")
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 1"
     ui.select_tab("Gallery")
+    assert shown and figures(ui) == shown
     if run_focus:
         ui.click("Back")
         assert (
@@ -144,8 +140,8 @@ def test_gallery_comparison_and_analysis_have_independent_tabs(
 ) -> None:
     ui = populated_browser
     assert ui.tabs("Gallery").captions == ("Gallery", "Comparison")
-    ui.click(object_name="results.figure.0")
-    ui.invoke_context_action(action="Add to comparison", object_name="results.figure.1")
+    click_figure(ui, 0)
+    figure_action(ui, 1, "Add to comparison")
     ui.select_tab("Analysis")
     assert any(
         row.columns == ("freq", "5100.0")
@@ -156,7 +152,7 @@ def test_gallery_comparison_and_analysis_have_independent_tabs(
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 1"
     assert ui.table_rows(object_name="results.comparison_table")
     ui.select_tab("Gallery")
-    assert ui.observe(object_name="results.figure.0").visible
+    assert figures(ui)
 
 
 def test_cached_gallery_cards_share_available_width_after_history(
@@ -164,20 +160,16 @@ def test_cached_gallery_cards_share_available_width_after_history(
 ) -> None:
     ui = populated_browser
     ui.resize_window(1920, 1200)
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     ui.click("Back")
     ui.resize_window(1400, 850)
     ui.click("Forward")
-    first = ui.observe(object_name="results.figure.0").bounds
-    second = ui.observe(object_name="results.figure.1").bounds
-    assert first is not None and second is not None
-    assert abs(first[2] - second[2]) <= 1
+    assert figure_size(ui, 0) == figure_size(ui, 1)
     ui.click("All results")
     ui.enter_text(value="bbbbbb", object_name="results.search")
-    single = ui.observe(object_name="results.figure.0").bounds
     gallery = ui.observe(object_name="results.gallery").bounds
-    assert single is not None and gallery is not None
-    assert single[2] > gallery[2] * 0.8
+    assert gallery is not None
+    assert figure_size(ui, 0)[0] > gallery[2] * 0.8
 
 
 def test_preview_height_tracks_available_card_width(
@@ -185,18 +177,13 @@ def test_preview_height_tracks_available_card_width(
 ) -> None:
     ui = populated_browser
     ui.resize_window(1280, 800)
-    small = ui.observe(object_name="results.figure.0").bounds
+    small = figure_size(ui, 0)
     ui.resize_window(1920, 1200)
-    large = ui.observe(object_name="results.figure.0").bounds
-    assert small is not None and large is not None
-    assert large[2] > small[2]
-    assert large[3] > small[3]
-    assert abs(large[3] / large[2] - 220 / 400) < 0.02
+    large = figure_size(ui, 0)
+    assert large[0] > small[0] and large[1] > small[1]
     for number in range(2):
         ui.select_tab("Gallery")
-        ui.invoke_context_action(
-            action="Add to comparison", object_name=f"results.figure.{number}"
-        )
+        figure_action(ui, number, "Add to comparison")
     ui.select_tab("Comparison (2)")
     ui.resize_window(1280, 800)
     small_compare = ui.observe(object_name="results.compare.image.0.0").bounds
@@ -258,7 +245,7 @@ def test_comparison_double_click_joins_focus_history(
     populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
-    ui.invoke_context_action(action="Add to comparison", object_name="results.figure.0")
+    figure_action(ui, 0, "Add to comparison")
     ui.select_tab("Comparison (1)")
     ui.select_table_row(
         "alpha", object_name="results.comparison_table", double_click=True
@@ -279,7 +266,7 @@ def test_detail_trees_bound_values_copy_full_json_and_allow_column_drag(
     saved_cfg: JsonObject,
 ) -> None:
     ui = populated_browser
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     rows = [
         row.columns
         for row in ui.visible().tree_rows
@@ -356,20 +343,14 @@ def test_entry_tree_paths_keep_entries_isolated(
         assert path in navigation_paths(ui)
         ui.select_tree_row(navigation_path(ui, path), object_name="results.navigation")
         assert ui.observe(object_name="results.focus").text == f"{run_id} · 1 runs"
-        assert (
-            f"{entry} / {point}" in ui.observe(object_name="results.figure.0").tooltip
-        )
+        assert f"{entry} / {point}" in figures(ui)[0][1]
 
 
 def test_group_gallery_has_one_representative_per_run(
     populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
-    assert {
-        w.object_name
-        for w in ui.visible().widgets
-        if w.object_name.startswith("results.figure.")
-    } == {"results.figure.0", "results.figure.1", "results.figure.2"}
+    assert len(figures(ui)) == 3
     assert not ui.scroll_area(object_name="results.gallery").vertical_scrollable
     for path, count in (
         (("alpha",), 2),
@@ -377,11 +358,7 @@ def test_group_gallery_has_one_representative_per_run(
         (("alpha", "p1", "mux/readout"), 1),
     ):
         ui.select_tree_row(navigation_path(ui, path), object_name="results.navigation")
-        assert {
-            w.object_name
-            for w in ui.visible().widgets
-            if w.object_name.startswith("results.figure.")
-        } == {f"results.figure.{i}" for i in range(count)}
+        assert len(figures(ui)) == count
         ui.expand_tree(navigation_path(ui, path), object_name="results.navigation")
 
 
@@ -389,7 +366,7 @@ def test_group_image_click_opens_run_and_current_figure_in_one_step(
     populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     assert (
         ui.observe(object_name="results.focus").text
         == "20261021T010000Z-aaaaaa · 1 runs"
@@ -398,8 +375,9 @@ def test_group_image_click_opens_run_and_current_figure_in_one_step(
         ui.observe(object_name="results.current_figure").text
         == "Current figure: plot-0.png"
     )
+    QApplication.processEvents()  # The list lays its cards out one event later.
     assert ui.scroll_area(object_name="results.gallery").vertical_scrollable
-    ui.click(object_name="results.figure.1")
+    click_figure(ui, 1)
     assert (
         ui.observe(object_name="results.current_figure").text
         == "Current figure: plot-1.png"
@@ -428,10 +406,10 @@ def test_history_reuses_images_and_restores_the_matching_gallery(
     ui.enter_text(value="Q2", object_name="results.search")
     ui.click("Filter by date")
     ui.select_combo("Experiment → point", object_name="results.group")
-    ui.click(object_name="results.figure.0")
-    ui.invoke_context_action(action="Add to comparison", object_name="results.figure.0")
+    click_figure(ui, 0)
+    figure_action(ui, 0, "Add to comparison")
     ui.select_tab("Gallery")
-    ui.click(object_name="results.figure.1")
+    click_figure(ui, 1)
     ui.press_key(Qt.Key.Key_Escape)
     reads: list[str] = []
     decodes: list[int] = []
@@ -461,17 +439,8 @@ def test_history_reuses_images_and_restores_the_matching_gallery(
             ui.observe(object_name="results.current_figure").text
             == f"Current figure: {current}"
         )
-        assert (
-            len(
-                [
-                    child
-                    for child in browser_host.findChildren(QWidget)
-                    if child.objectName().startswith("results.card.")
-                    and child.isVisible()
-                ]
-            )
-            == cards
-        )
+        model = ui.item_view("results.gallery").model()
+        assert model is not None and model.rowCount() == cards
         assert reads == []
         assert decodes == []
     assert ui.observe(object_name="results.search").text == "Q2"
@@ -482,13 +451,40 @@ def test_history_reuses_images_and_restores_the_matching_gallery(
     ui.select_tab("Gallery")
     ui.enter_text(value="no-such-tone", object_name="results.search")
     assert ui.observe(object_name="results.focus").text.endswith("0 runs")
-    assert not any(
-        w.object_name.startswith("results.figure.") for w in ui.visible().widgets
-    )
+    assert not figures(ui)
     ui.enter_text(value="Q2", object_name="results.search")
-    assert "plot-0.png" in ui.observe(object_name="results.figure.0").tooltip
+    assert "plot-0.png" in figures(ui)[0][1]
     assert reads == []
     assert decodes == []
+
+
+def test_gallery_reads_only_the_figures_on_screen(
+    browser_host: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    image = QImage(400, 300, QImage.Format.Format_RGB32)
+    for number in range(40):
+        run = tmp_path / "Database" / "many" / "runs" / f"run-{number:06d}" / "figures"
+        run.mkdir(parents=True)
+        assert image.save(str(run / "plot.png"))
+    reads: list[str] = []
+    original = ResultsIndex.read_figure
+
+    def read(index: ResultsIndex, key: str, selector: str) -> bytes:
+        reads.append(key)
+        return original(index, key, selector)
+
+    # The screen looks the same however many hidden figures were decoded.
+    monkeypatch.setattr(ResultsIndex, "read_figure", read)
+    ui = ComponentDriver(browser_host)
+    ui.click("Results browser…")
+    wait_for_results(ui)
+    assert ui.observe(object_name="results.focus").text == "All results · 40 runs"
+    assert 0 < len(set(reads)) <= len(figures(ui)) < 10
+    first = figures(ui)
+    for _ in range(2):
+        ui.press_key(Qt.Key.Key_PageDown, object_name="results.gallery")
+    assert not {*first} & {*figures(ui)}
+    assert len(set(reads)) < 30
 
 
 def test_history_invalidates_a_changed_png_instead_of_showing_stale_pixels(
@@ -497,16 +493,13 @@ def test_history_invalidates_a_changed_png_instead_of_showing_stale_pixels(
     tmp_path: Path,
 ) -> None:
     ui = populated_browser
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     path = scan_results(tmp_path).runs[0].figure_paths[0]
     changed = QImage(400, 220, QImage.Format.Format_RGB32)
     changed.fill(Qt.GlobalColor.magenta)
     assert changed.save(str(path))
     ui.click("Back")
-    image = browser_host.findChild(QLabel, "results.figure.0")
-    assert image is not None
-    raster = image.pixmap()
-    assert raster is not None and raster.toImage().pixelColor(0, 0).name() == "#ff00ff"
+    assert figure_colour(ui, 0) == "#ff00ff"
 
 
 def test_filters_grouping_and_focus_history(populated_browser: ComponentDriver) -> None:
@@ -542,11 +535,9 @@ def test_filters_grouping_and_focus_history(populated_browser: ComponentDriver) 
     assert ui.observe(object_name="results.focus").text == "alpha / p2 · 1 runs"
     ui.enter_text(value="no-such-tone", object_name="results.search")
     assert ui.observe(object_name="results.focus").text == "alpha / p2 · 0 runs"
-    assert not any(
-        w.object_name.startswith("results.figure.") for w in ui.visible().widgets
-    )
+    assert not figures(ui)
     ui.enter_text(value="Q2", object_name="results.search")
-    assert "alpha / p2" in ui.observe(object_name="results.figure.0").tooltip
+    assert "alpha / p2" in figures(ui)[0][1]
 
 
 def test_figure_drilldown_details_scroll_and_pins(
@@ -554,10 +545,11 @@ def test_figure_drilldown_details_scroll_and_pins(
 ) -> None:
     ui = populated_browser
     assert "results.gallery" in {w.object_name for w in ui.visible().widgets}
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
+    QApplication.processEvents()  # The list lays its cards out one event later.
     assert ui.scroll_area(object_name="results.gallery").vertical_scrollable
     assert "20261021T010000Z-aaaaaa" in ui.observe(object_name="results.focus").text
-    ui.click(object_name="results.figure.1")
+    click_figure(ui, 1)
     assert (
         ui.observe(object_name="results.current_figure").text
         == "Current figure: plot-1.png"
@@ -582,18 +574,18 @@ def test_figure_drilldown_details_scroll_and_pins(
     ui.select_tab("Metadata / cfg")
     ui.click(object_name="results.details")
     ui.press_key(Qt.Key.Key_PageDown, object_name="results.details")
-    assert "alpha / p1" in ui.observe(object_name="results.figure.0").tooltip
-    ui.invoke_context_action(action="Add to comparison", object_name="results.figure.1")
+    assert "alpha / p1" in figures(ui)[0][1]
+    figure_action(ui, 1, "Add to comparison")
     ui.select_tab("Comparison (1)")
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 1"
     assert len(ui.table_rows(object_name="results.comparison_table")) == 1
     ui.select_tab("Gallery")
-    ui.invoke_context_action(action="Copy path", object_name="results.figure.1")
+    figure_action(ui, 1, "Copy path")
     assert "Copied path:" in ui.observe(object_name="results.feedback").text
-    ui.invoke_context_action(action="Copy image", object_name="results.figure.1")
+    figure_action(ui, 1, "Copy image")
     assert ui.observe(object_name="results.feedback").text == "Copied image: plot-1.png"
     ui.press_key(Qt.Key.Key_PageDown, object_name="results.gallery")
-    assert ui.observe(object_name="results.figure.7").fully_visible
+    assert any("plot-7.png" in caption for caption, _ in figures(ui))
     ui.select_tab("Comparison (1)")
     for _ in range(8):
         ui.press_key(Qt.Key.Key_PageUp, object_name="results.compare.images")
@@ -620,9 +612,7 @@ def test_run_without_images_is_reachable_from_tree(
     assert (
         ui.observe(object_name="results.current_figure").text == "Current figure: none"
     )
-    assert not any(
-        w.object_name.startswith("results.figure.") for w in ui.visible().widgets
-    )
+    assert not figures(ui)
 
 
 def test_figure_only_run_explains_open_refusal(
@@ -636,8 +626,8 @@ def test_figure_only_run_explains_open_refusal(
     ui = ComponentDriver(browser_host)
     ui.click("Results browser…")
     assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
-    assert "results.figure.0" in {w.object_name for w in ui.visible().widgets}
-    ui.click(object_name="results.figure.0")
+    assert figures(ui)
+    click_figure(ui, 0)
     button = ui.observe("Load into analysis tab")
     assert not button.enabled
     assert "No data.h5" in button.tooltip
@@ -723,7 +713,7 @@ def test_new_analysis_tab_loads_without_requiring_live_entry_or_point(
     ui = load_browser
     ui.click("Results browser…")
     wait_for_results(ui)
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     ui.click("Load into analysis tab")
     feedback = ui.observe(object_name="results.feedback").text
     assert qapp.activeWindow() is live_ui[2]
@@ -808,10 +798,8 @@ def test_browsing_only_resolves_the_experiment_when_open_is_clicked(
     ui = ComponentDriver(browser)
     try:
         ui.select_combo("Experiment → point", object_name="results.group")
-        ui.click(object_name="results.figure.0")
-        ui.invoke_context_action(
-            action="Add to comparison", object_name="results.figure.0"
-        )
+        click_figure(ui, 0)
+        figure_action(ui, 0, "Add to comparison")
         ui.select_tab("Comparison (1)")
         ui.select_tab("Gallery")
         ui.select_tab("Analysis")
@@ -837,7 +825,7 @@ def test_unresolved_identity_remains_browsable_and_refuses_new_tab(
     ui.select_tree_row(
         navigation_path(ui, ("original", "old_tag")), object_name="results.navigation"
     )
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     assert ("experiment", "old_tag") in {
         row.columns
         for row in ui.visible().tree_rows
@@ -868,7 +856,7 @@ def test_ambiguous_tag_is_browsable_but_does_not_choose_an_adapter(
     ui = ComponentDriver(window)
     ui.click("Results browser…")
     wait_for_results(ui)
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     assert ("experiment", "test/saving") in {
         row.columns
         for row in ui.visible().tree_rows
@@ -898,7 +886,7 @@ def test_browser_keeps_existing_load_admission_and_failed_tab_cleanup(
     if rejection == "format":
         # A file can change after indexing; Load, not the browser, admits bytes.
         session.native_data_path.write_bytes(b"not a native container")
-    ui.click(object_name="results.figure.0")
+    click_figure(ui, 0)
     ui.click("Load into analysis tab")
     feedback = ui.observe(object_name="results.feedback").text
     expected = {

@@ -179,30 +179,18 @@ def _device_values(params: Mapping[str, object]) -> dict[str, float]:
         raise TypeError("Invalid validated device_values object")
     decoded: dict[str, float] = {}
     for name, value in values.items():
-        if (
-            not isinstance(name, str)
-            or isinstance(value, bool)
-            or not isinstance(value, (int, float))
-        ):
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS,
-                f"Invalid device {name!r} value: expected a finite number",
-                reason="invalid_predictor_params",
-            )
         try:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError
             number = float(value)
-        except OverflowError as exc:
+            if not isfinite(number):
+                raise ValueError
+        except (ValueError, OverflowError) as exc:
             raise RemoteError(
                 ErrorCode.INVALID_PARAMS,
                 f"Invalid device {name!r} value: expected a finite number",
                 reason="invalid_predictor_params",
             ) from exc
-        if not isfinite(number):
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS,
-                f"Invalid device {name!r} value: expected a finite number",
-                reason="invalid_predictor_params",
-            )
         decoded[name] = number
     return decoded
 

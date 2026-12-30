@@ -231,6 +231,16 @@ class ResultsScanCancelled(RuntimeError):
     """A cooperative stop interrupted the scan; no complete snapshot exists."""
 
 
+def entry_of_run_key(key: str) -> str:
+    """Return the entry that holds a run key; KeyError if no run can have it."""
+    entry = key.partition("/")[0]
+    try:
+        validate_path_segment(entry, field="entry")
+    except ValueError:
+        raise KeyError(f"unknown run key: {key!r}") from None
+    return entry
+
+
 def scan_results(
     project_root: Path,
     *,

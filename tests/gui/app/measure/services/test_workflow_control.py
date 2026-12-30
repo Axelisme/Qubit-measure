@@ -28,7 +28,7 @@ from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._context_reads import capture_focus
 from tests.program._profiles import load_soccfg
 
-from ._workflow_harness import StartHarness, start_run
+from ._workflow_harness import StartHarness, run_tab, start_run
 
 
 class Values(FormModel):
@@ -144,9 +144,8 @@ def test_start_runs_the_draft_with_the_sources_the_tab_already_holds(tmp_path):
     assert control.form_env(tab, "tunables") is held
     assert token > 0
     harness.complete_segment()
-    status = control.status(run_id)
+    status = run_tab(control, run_id).status
     assert status is not None and status.lifecycle == "done"
-    assert control.tunables(run_id).values == {"value": 11}
     assert snapshots == [
         RunSnapshot(
             entry_name="synthetic",
@@ -156,7 +155,7 @@ def test_start_runs_the_draft_with_the_sources_the_tab_already_holds(tmp_path):
     ]
     assert len(control.records(run_id)) == 1
     assert control.figures(run_id) == ("trend",)
-    assert control.pending_question(run_id) is None
+    assert run_tab(control, run_id).pending_question is None
     with pytest.raises(RunMismatch):
         control.stop("not-this-run")
     assert control.close(tab)
@@ -177,7 +176,7 @@ def test_start_uses_the_open_point_when_the_tab_was_opened_without_any(tmp_path)
     context.use_point("source")
     run_id, _ = start_run(control, tab)
     harness.complete_segment()
-    status = control.status(run_id)
+    status = run_tab(control, run_id).status
     assert status is not None and status.lifecycle == "done"
     assert [(item.entry_name, item.point) for item in snapshots] == [
         ("synthetic", "source")
@@ -201,7 +200,7 @@ def test_pending_run_retains_global_lease_and_rejects_tab_close(tmp_path):
     second, _ = start_run(control, other)
     assert second != first
     harness.complete_segment()
-    status = control.status(second)
+    status = run_tab(control, second).status
     assert status is not None and status.lifecycle == "done"
 
 
@@ -211,7 +210,7 @@ def test_ended_script_reads_finishing_until_its_tab_is_released(tmp_path):
     run_id, _ = start_run(control, tab)
     harness.background.execute()
     # The script has returned; the owner still holds the lease and the tab.
-    for status in (control.status(run_id), control.stop(run_id)):
+    for status in (run_tab(control, run_id).status, control.stop(run_id)):
         assert status is not None and status.lifecycle == "finishing"
     assert not control.close(tab)
     for command in (
@@ -221,7 +220,7 @@ def test_ended_script_reads_finishing_until_its_tab_is_released(tmp_path):
         with pytest.raises(InvalidRunState, match="while workflow is finishing"):
             command()
     harness.background.deliver()
-    status = control.status(run_id)
+    status = run_tab(control, run_id).status
     assert status is not None and status.lifecycle == "done"
     assert control.close(tab)
 
@@ -248,7 +247,6 @@ def test_prepare_forms_recaptures_after_terminal_without_losing_authored_draft(
     assert refreshed.parameters is not None
     assert refreshed.parameters.capture_storage().point == "next"
     assert control.form_state(tab, "tunables").input.data["value"] == 19
-    assert control.tunables(run_id).values == {"value": 3}
 
 
 def _connect_bias(harness: StartHarness) -> SnapshotDevice:
@@ -348,7 +346,7 @@ def test_refused_start_keeps_the_last_run_and_newer_drafts(tmp_path, refusal):
     with pytest.raises((OperationConflictError, OSError)):
         control.start(tab)
     assert control.form_state(tab, "tunables").input.data["value"] == 19
-    status = control.status(run_id)
+    status = run_tab(control, run_id).status
     assert status is not None and status.lifecycle == "done"
     if refusal == "busy":
         assert control.figures(run_id) == ("trend",)
@@ -381,8 +379,6 @@ def test_reset_forms_rebuilds_both_drafts_without_touching_run(tmp_path, after_r
     assert control.form_state(tab, "plan").input.data["value"] == 3
     assert control.form_state(tab, "tunables").input.data["value"] == 75
     assert (control.form_env(tab, "plan").parameters is not None) == after_run
-    if after_run:
-        assert control.tunables(run_id).values == {"value": 19}
 
 
 def test_reset_forms_keeps_both_drafts_if_second_default_fails(tmp_path):

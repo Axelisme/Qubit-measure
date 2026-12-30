@@ -13,7 +13,7 @@ from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._workflow_ask import AskAuthor
 from tests.program._profiles import load_soccfg
 
-from ._workflow_harness import StartHarness, start_run
+from ._workflow_harness import StartHarness, run_tab, start_run
 
 
 @pytest.fixture
@@ -40,7 +40,7 @@ def retained_ask(qapp, tmp_path):
         # The submitted author reaches Ask without any external release.
         qt_until(
             lambda: (
-                (status := control.status(run_id)) is not None
+                (status := run_tab(control, run_id).status) is not None
                 and status.pending is not None
             ),
             label="author pending Ask",
@@ -58,7 +58,7 @@ def retained_ask(qapp, tmp_path):
 
 def test_pending_request_is_answerable_before_worker_return(retained_ask, tmp_path):
     control, harness, author, tab, run_id, token, worker = retained_ask
-    question = control.pending_question(run_id)
+    question = run_tab(control, run_id).pending_question
     assert question is not None, (
         "Ask must be answerable while execute retains its worker"
     )
@@ -70,7 +70,7 @@ def test_pending_request_is_answerable_before_worker_return(retained_ask, tmp_pa
     with pytest.raises(QuestionMismatch) as stale:
         control.answer(run_id, {"value": 23}, request_id="old-question")
     assert stale.value.pending_request_id == question["request_id"]
-    assert control.pending_question(run_id) == question
+    assert run_tab(control, run_id).pending_question == question
     assert author.deliveries == []
     assert worker.is_alive()
     assert control.tabs()[0].operation_id == token
@@ -103,7 +103,7 @@ def test_pending_request_is_answerable_before_worker_return(retained_ask, tmp_pa
 @pytest.mark.parametrize("scope", ["workflow", "workflow:asking"])
 def test_root_cancel_keeps_a_question_nobody_read(retained_ask, scope):
     control, _harness, _author, _tab, run_id, _token, worker = retained_ask
-    status = control.status(run_id)
+    status = run_tab(control, run_id).status
     assert status is not None and status.pending is not None
     assert control.cancel(run_id, scope).accepted
     worker.join(30)  # The accepted cancel releases the author from its Ask.

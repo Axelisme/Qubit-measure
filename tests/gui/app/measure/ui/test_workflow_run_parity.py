@@ -95,6 +95,12 @@ def test_remote_commands_show_the_form_they_used(workflow_window, monkeypatch):
             patch.delattr(MainWindow, "select_workflow_form")
             assert "error" in rpc.call("workflow.start", {"tab_id": tab})
         assert control.tabs()[0].run_id is None, "A failed switch starts nothing"
+        busy = ctrl.session_services.runner.open_lease(
+            OperationSpec("run", "run", ExclusionRequest(), "other", False, None)
+        )
+        assert "error" in rpc.call("workflow.start", {"tab_id": tab})
+        assert shown() == "tunables", "A busy board is refused before the switch"
+        busy.settle(OperationOutcome("finished"))
         run_id = call("workflow.start", tab_id=tab)["run_id"]
         assert shown() == "plan"
         qt_until(

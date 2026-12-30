@@ -32,6 +32,7 @@ from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._operation_plots import attachment as plot_attachment
 from tests.gui.app.measure._workflow_ask import AskAuthor, Decision
 from tests.gui.app.measure.remote._helpers import make_view
+from tests.gui.app.measure.services._workflow_harness import run_tab
 from tests.mcp.measure._support import make_client
 from tests.program._profiles import load_soccfg
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
@@ -274,7 +275,9 @@ def test_live_workflow_blocks_shutdown_and_cancels_by_generic_handle(workflow_rp
     token, run_id = started["operation_id"], started["run_id"]
     # The author waits at Ask until answered or stopped; it cannot finish on its own.
     qt_until(
-        lambda: controller.workflow_control().pending_question(run_id) is not None,
+        lambda: (
+            run_tab(controller.workflow_control(), run_id).pending_question is not None
+        ),
         label="workflow reaches the pending question",
     )
     assert controller.active_operation_count() == 1
@@ -325,7 +328,10 @@ def test_mcp_status_question_envelope_and_answer_share_native_operation(
         run_id = started["run_id"]
         # Pending Ask is read-only status, not a terminal owner notification.
         qt_until(
-            lambda: controller.workflow_control().pending_question(run_id) is not None,
+            lambda: (
+                run_tab(controller.workflow_control(), run_id).pending_question
+                is not None
+            ),
             label="MCP pending Ask",
         )
         status = client.call("workflow_status", {"run_id": run_id})
@@ -387,7 +393,7 @@ def test_workflow_scoped_cancel_uses_native_host_and_preserves_stop(workflow_rpc
     tab = result(rpc, "workflow.open", name="asking")["tab_id"]
     run_id = result(rpc, "workflow.start", tab_id=tab)["run_id"]
     qt_until(
-        lambda: facet.pending_question(run_id) is not None,
+        lambda: run_tab(facet, run_id).pending_question is not None,
         label="native Ask for scoped control",
     )
     rejected = result(
@@ -419,7 +425,7 @@ def test_root_cancel_stops_the_workflow_and_keeps_its_question(
         tab = client.call("workflow_open", {"name": "asking"})["tab_id"]
         run_id = client.call("workflow_start", {"tab_id": tab})["run_id"]
         qt_until(
-            lambda: facet.pending_question(run_id) is not None,
+            lambda: run_tab(facet, run_id).pending_question is not None,
             label="native Ask before root cancel",
         )
         question = client.call("workflow_status", {"run_id": run_id})[
@@ -445,7 +451,7 @@ def test_answer_is_required_but_explicit_null_reaches_the_answer_schema(workflow
     tab = result(rpc, "workflow.open", name="asking")["tab_id"]
     run_id = result(rpc, "workflow.start", tab_id=tab)["run_id"]
     qt_until(
-        lambda: facet.pending_question(run_id) is not None,
+        lambda: run_tab(facet, run_id).pending_question is not None,
         label="native Ask for answer admission",
     )
     question = result(rpc, "workflow.status", run_id=run_id)["pending_question"]
@@ -472,7 +478,7 @@ def test_mcp_status_retains_accepted_exchange_after_answer(workflow_rpc, tmp_pat
         run_id = client.call("workflow_start", {"tab_id": tab})["run_id"]
         # The retained invocation must publish its answerable Ask on-owner.
         qt_until(
-            lambda: control.pending_question(run_id) is not None,
+            lambda: run_tab(control, run_id).pending_question is not None,
             label="exchange Ask",
         )
         waiting = client.call("workflow_status", {"run_id": run_id})
@@ -513,7 +519,7 @@ def test_mcp_operation_projection_replaces_the_whole_set(workflow_rpc, tmp_path)
         ):
             qt_until(
                 lambda: (
-                    control.pending_question(run_id) is not None
+                    run_tab(control, run_id).pending_question is not None
                     or not control.tabs()[0].busy
                 ),
                 label=f"operation {stage} question or terminal delivery",
@@ -537,7 +543,7 @@ def test_mcp_operation_projection_replaces_the_whole_set(workflow_rpc, tmp_path)
             )
             qt_until(
                 lambda stage=stage: (
-                    (question := control.pending_question(run_id)) is None
+                    (question := run_tab(control, run_id).pending_question) is None
                     or question["question"]["point"] != stage
                 ),
                 label=f"operation {stage} answer consumed",

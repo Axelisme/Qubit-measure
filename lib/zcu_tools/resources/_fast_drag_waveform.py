@@ -1,11 +1,11 @@
 """FAST-DRAG shape to editable waveform recipe conversion (ADR-0072)."""
 
 import math
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 
 from ._waveform_data import ArbWaveformError
 from ._waveform_formula import FormulaRecipe, FormulaSegment
-from .fast_drag_design_file import unique_fast_drag_name
+from .fast_drag_design_file import create_with_free_name
 
 
 def fast_drag_formula_recipe(
@@ -51,24 +51,21 @@ def fast_drag_formula_recipe(
     )
 
 
-def register_fast_drag_asset(
-    base_name: str, occupied_names: Collection[str], *, create: Callable[[str], object]
-) -> str:
+def register_fast_drag_asset(base_name: str, *, create: Callable[[str], object]) -> str:
     """Write under base_name or the first free suffix (_2, _3, ...) and return it.
 
-    occupied_names is a snapshot of known keys. create receives the candidate
-    key and must reject overwrites, raising ArbWaveformError with reason
-    data_key_exists for a collision. Retry that failure with the next free
-    suffix; propagate all other failures. The writer's result is not used.
+    create receives the candidate key and must reject overwrites, raising
+    ArbWaveformError with reason data_key_exists for a collision. Retry that
+    failure with the next suffix; propagate all others. Its result is not used.
     """
-    occupied = set(occupied_names)
-    while True:
-        name = unique_fast_drag_name(base_name, occupied)
+
+    def create_asset(name: str) -> bool:
         try:
             create(name)
         except ArbWaveformError as exc:
             if exc.reason != "data_key_exists":
                 raise
-            occupied.add(name)
-        else:
-            return name
+            return False
+        return True
+
+    return create_with_free_name(base_name, create_asset)

@@ -140,13 +140,6 @@ class WorkflowAttachment[
         """Return the name from the existing public native declaration."""
         return workflow_definition(self.script).name
 
-    def _plan(
-        self, form: FormModel, env: FormEnv, snapshot: RunSnapshot
-    ) -> P | FormErrors:
-        if not isinstance(form, self.plan_model):
-            raise TypeError("Plan form does not belong to this attachment")
-        return self.plan_to_cfg(form, env, snapshot)
-
     def _knobs(self, form: FormModel) -> T:
         if not isinstance(form, self.knobs_model):
             raise TypeError("Tunables form does not belong to this attachment")

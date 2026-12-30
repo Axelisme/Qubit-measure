@@ -17,6 +17,7 @@ from zcu_tools.simulators.environment import white_noise
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._workflow_ask import AskAuthor
 from tests.gui.app.measure.remote._helpers import make_view
+from tests.gui.app.measure.services._workflow_harness import run_tab
 from tests.mcp.measure._support import make_client
 from tests.program._profiles import load_soccfg
 
@@ -71,7 +72,7 @@ def answering_client(qapp, tmp_path):
         run_id = receipt["run_id"]
         # Start submits the author, which reaches its Ask without another command.
         qt_until(
-            lambda: control.pending_question(run_id) is not None,
+            lambda: run_tab(control, run_id).pending_question is not None,
             label="MCP pending request",
         )
         yield client, receipt, control

@@ -64,7 +64,7 @@ def test_follow_latest_selects_new_figure_across_pages(workflow_figures):
         plots.adopt(f"Tone {index}", figure)
         view.present(figure)
         QApplication.processEvents()
-        assert view.get_current_figure() is figure
+        assert view._pane.current_figure() is figure
     assert flow.observe("Follow latest").checked
     assert flow.observe("2 / 2").visible
 
@@ -77,16 +77,16 @@ def test_follow_latest_tracks_live_refresh_but_not_final_flush(workflow_figures)
     update_figure(plots, 5)
     QApplication.processEvents()
     assert flow.observe("2 / 2").visible
-    assert view.get_current_figure() is figures[4]
+    assert view._pane.current_figure() is figures[4]
     update_figure(plots, 2)
     QApplication.processEvents()
     assert flow.observe("1 / 2").visible
-    assert view.get_current_figure() is figures[1]
+    assert view._pane.current_figure() is figures[1]
     assert flow.observe("Follow latest").checked
     plots.finish()
     QApplication.processEvents()
     assert flow.observe("1 / 2").visible
-    assert view.get_current_figure() is figures[1]
+    assert view._pane.current_figure() is figures[1]
 
 
 @pytest.mark.parametrize("tile", [1, 4])
@@ -98,17 +98,17 @@ def test_canvas_click_pins_focus_until_follow_is_enabled(workflow_figures, tile)
         flow.click("Previous page")
     flow.click(object_name=f"figures.tile.workflow.{tile}")
     assert not flow.observe("Follow latest").checked
-    assert view.get_current_figure() is figures[tile]
+    assert view._pane.current_figure() is figures[tile]
     add_figure(plots, 6)
     update_figure(plots, 3)
     QApplication.processEvents()
-    assert view.get_current_figure() is figures[tile]
+    assert view._pane.current_figure() is figures[tile]
     flow.click("Follow latest")
     update_figure(plots, 5)
     QApplication.processEvents()
     assert flow.observe("Follow latest").checked
     assert flow.observe("2 / 2").visible
-    assert view.get_current_figure() is figures[4]
+    assert view._pane.current_figure() is figures[4]
 
 
 def test_workflow_tiles_pages_selection_identity_and_disposal(workflow_figures):
@@ -131,25 +131,25 @@ def test_workflow_tiles_pages_selection_identity_and_disposal(workflow_figures):
     assert flow.observe("1 / 2").visible
     assert not flow.observe("Previous page").enabled
     flow.click(object_name="figures.tile.workflow.2")
-    assert view.get_current_figure() is figures[2]
+    assert view._pane.current_figure() is figures[2]
     flow.click("Next page")
     assert flow.legends().texts == ("Tone 5",)
     assert flow.observe("2 / 2").visible
     assert not flow.observe("Next page").enabled
-    assert view.get_current_figure() is figures[4]
+    assert view._pane.current_figure() is figures[4]
 
     canvas = figures[4].canvas
     view.present(figures[4])
     QApplication.processEvents()
     assert figures[4].canvas is canvas
     assert flow.observe("2 / 2").visible
-    assert view.get_current_figure() is figures[4]
+    assert view._pane.current_figure() is figures[4]
     flow.click("Previous page")
-    assert view.get_current_figure() is figures[0]
+    assert view._pane.current_figure() is figures[0]
     assert flow.observe("1 / 2").visible
     view.dispose()
     QApplication.processEvents()
-    assert view.get_current_figure() is None
+    assert view._pane.current_figure() is None
     assert flow.plots().axes == ()
     assert not flow.observe(object_name="figures.pager.workflow").visible
     assert all(get_figure_container(figure) is None for figure in figures)

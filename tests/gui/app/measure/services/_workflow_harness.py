@@ -6,7 +6,10 @@ from threading import Event, Thread
 from time import monotonic
 
 from zcu_tools.device import DeviceManager, FakeDevice
-from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
+from zcu_tools.gui.app.measure.services.workflow_control import (
+    WorkflowControlFacet,
+    WorkflowTabSnapshot,
+)
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.form import FormErrors
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
@@ -31,6 +34,11 @@ def start_run(control: WorkflowControlFacet, tab: str) -> tuple[str, int]:
     run_id = next(item.run_id for item in control.tabs() if item.tab_id == tab)
     assert run_id is not None
     return run_id, token
+
+
+def run_tab(control: WorkflowControlFacet, run_id: str) -> WorkflowTabSnapshot:
+    """Read the tab that holds run_id; StopIteration if none does."""
+    return next(tab for tab in control.tabs() if tab.run_id == run_id)
 
 
 class DeferredBackground:

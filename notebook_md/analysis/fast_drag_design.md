@@ -40,7 +40,6 @@ from zcu_tools.resources.fast_drag_design_file import (
     default_fast_drag_name,
     load_fast_drag_design_file,
     save_fast_drag_design_file,
-    unique_fast_drag_name,
 )
 from zcu_tools.resources.waveform_assets import (
     ArbWaveformDatabase,
@@ -112,7 +111,6 @@ recipe = fast_drag_formula_recipe(
 )
 asset_key = register_fast_drag_asset(
     base_name,
-    waveforms.list(),
     create=lambda key: waveforms.create_from_formula(key, recipe, overwrite=False),
 )
 print("Registered formula asset:", waveforms.path_for(asset_key))
@@ -139,11 +137,7 @@ design_file = FastDragDesignFile(
     beta_ns=result.shape.beta_ns,
     source=FastDragDesignSource(created_at=datetime.now(UTC).isoformat()),
 )
-design_name = unique_fast_drag_name(
-    base_name, {path.stem for path in designs_dir.glob("*.json")}
-)
-design_path = designs_dir / f"{design_name}.json"
-save_fast_drag_design_file(design_path, design_file)
+design_path = save_fast_drag_design_file(designs_dir, base_name, design_file)
 loaded = load_fast_drag_design_file(design_path)
 print("Loaded design:", design_path.resolve())
 print("Restored I weights and beta (ns):", loaded.i_weights, loaded.beta_ns)
