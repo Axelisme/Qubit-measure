@@ -35,7 +35,7 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --exclusive \
 
 #### 怎麼取樣
 
-每個算法在每個場景上，各版本都重開 source 和 Engine。先跑一次開選路統計的演化，從它取判定、數值差和各算法的準備與演化 CPU，不當計時樣本。接著暖機兩次，再量 `--rounds` 輪。比多個版本時，每輪照順序量一次，再倒序量一次，抵消機器的線性漂移。第一次演化超過 60 秒時不暖機，只量一輪。計時的演化不開選路統計。這套規則只寫在 [`measure_family`](compare_algorithms.py)。
+每個算法在每個場景上，各版本都重開 source 和 Engine。先跑一次開選路統計的演化，再換新的 Engine 重跑一次，從後一次取判定、數值差和各算法的準備與演化 CPU。前一次在新的 checkout 上會包含 Numba 編譯，所以不用。兩次都不當計時樣本。接著暖機兩次，再量 `--rounds` 輪。比多個版本時，每輪照順序量一次，再倒序量一次，抵消機器的線性漂移。第一次演化超過 60 秒時不重跑也不暖機，只量一輪。計時的演化不開選路統計。這套規則只寫在 [`measure_family`](compare_algorithms.py)。
 
 - 時間只計 `routing.evolve`，包含 Engine 排程，不是裸 kernel。暖跑 ms 是牆鐘中位數，CPU ms 是整個程序的 CPU 中位數。
 - 「和第一版比」先算每輪的時間總和之比，再取各輪的中位數。小於 1 表示較快。

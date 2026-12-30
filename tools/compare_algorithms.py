@@ -191,11 +191,14 @@ def measure_family(
 ) -> None:
     """Measure one algorithm on one scene for every version, recording each event.
 
-    Every version first runs one evolve with telemetry, which is not a timing
-    sample. Versions that finish it get WARMUPS untimed evolves and then the
+    Every version first runs an evolve with telemetry, which is not a timing
+    sample. It runs again on a fresh Engine, and the second one is recorded,
+    because the first includes Numba compilation in a checkout without a cache.
+    Versions that finish get WARMUPS untimed evolves and then the
     rounds. A round samples one version once; with several versions it samples
     them in order and again in reverse, which cancels linear drift. If a first
-    evolve took longer than SLOW_EVOLVE_S, there are no warmups and one round.
+    evolve took longer than SLOW_EVOLVE_S, it is not repeated, there are no
+    warmups and there is one round.
     A refusal or a timeout drops only that version. identity is the expected
     scene digest; a version that reads another scene raises ValueError before
     any evolve. A refusal after the first evolve raises RuntimeError.
@@ -212,6 +215,9 @@ def measure_family(
     slow = False
     for side in sides:
         first = _evolve(side, scene, family, record, first=True)
+        if first is not None and first.wall_s <= SLOW_EVOLVE_S:
+            side.open(scene, family)
+            first = _evolve(side, scene, family, record, first=True)
         if first is None:
             continue
         difference = None

@@ -47,9 +47,10 @@ class _Side:
             name=name, checkout=Path("/v"), commit="0" * 40, dirty=False
         )
         self._calls, self._reply, self._identity = calls, reply, identity
-        self._count = 0
+        self._count = self.opened = 0
 
     def open(self, scene: str, family: str) -> str:
+        self.opened += 1
         return self._identity
 
     def evolve(self, *, telemetry: bool) -> Evolved | Refused:
@@ -77,7 +78,7 @@ def _measure(sides: list[_Side], rounds: int = 2) -> list[Record]:
     return records
 
 
-def test_versions_alternate_after_an_untimed_first_evolve_and_two_warmups() -> None:
+def test_versions_alternate_after_untimed_first_evolves_and_two_warmups() -> None:
     calls: list[tuple[str, bool]] = []
     records = _measure(
         [
@@ -85,11 +86,11 @@ def test_versions_alternate_after_an_untimed_first_evolve_and_two_warmups() -> N
             _Side("b", calls, lambda n: _evolved(density=1.25)),
         ]
     )
-    # Route facts come from the first evolve only, so they never cost sample time.
-    assert calls[:2] == [("a", True), ("b", True)]
-    assert calls[2:6] == [("a", False), ("b", False)] * 2
-    assert [name for name, _ in calls[6:]] == ["a", "b", "b", "a"] * 2
-    assert not any(telemetry for _, telemetry in calls[2:])
+    # Route facts come from the first evolves only, so they never cost sample time.
+    assert calls[:4] == [("a", True), ("a", True), ("b", True), ("b", True)]
+    assert calls[4:8] == [("a", False), ("b", False)] * 2
+    assert [name for name, _ in calls[8:]] == ["a", "b", "b", "a"] * 2
+    assert not any(telemetry for _, telemetry in calls[4:])
     samples = [r for r in records if isinstance(r, Sample)]
     assert [(s.version, s.round) for s in samples] == [
         *[("a", 0), ("b", 0), ("b", 0), ("a", 0)],
@@ -102,10 +103,18 @@ def test_versions_alternate_after_an_untimed_first_evolve_and_two_warmups() -> N
 def test_one_version_takes_one_sample_per_round() -> None:
     calls: list[tuple[str, bool]] = []
     _measure([_Side("a", calls, lambda n: _evolved())], rounds=5)
-    assert len(calls) == 1 + 2 + 5
+    assert len(calls) == 2 + 2 + 5
 
 
-@pytest.mark.parametrize(("first_s", "evolves"), [(60.0, 1 + 2 + 5), (60.1, 1 + 1)])
+def test_first_evolve_facts_leave_out_the_compilation_of_a_new_checkout() -> None:
+    side = _Side("a", [], lambda n: _evolved(5.0 if n == 1 else 0.3))
+    (first,) = [r for r in _measure([side]) if isinstance(r, FirstEvolve)]
+    assert first.wall_s == 0.3
+    # The recorded evolve needs its own Engine, or it would find prepared kernels.
+    assert side.opened == 2
+
+
+@pytest.mark.parametrize(("first_s", "evolves"), [(60.0, 2 + 2 + 5), (60.1, 1 + 1)])
 def test_only_an_evolve_above_a_minute_skips_warmups_and_repeats(
     first_s: float, evolves: int
 ) -> None:
@@ -132,7 +141,7 @@ def test_a_refused_version_is_not_timed_and_the_other_continues() -> None:
     assert {r.version for r in records if isinstance(r, Sample)} == {"b"}
 
 
-@pytest.mark.parametrize("late_evolve", [1, 2, 5])
+@pytest.mark.parametrize("late_evolve", [1, 2, 3, 6])
 def test_a_timeout_drops_only_that_version(late_evolve: int) -> None:
     def reply(number: int) -> Evolved:
         if number == late_evolve:
@@ -146,12 +155,12 @@ def test_a_timeout_drops_only_that_version(late_evolve: int) -> None:
     (stopped,) = [r for r in records if isinstance(r, Stopped)]
     assert (stopped.version, stopped.status) == ("a", "timeout")
     assert [name for name, _ in calls].count("a") == late_evolve
-    assert [name for name, _ in calls].count("b") == 1 + 2 + 4
+    assert [name for name, _ in calls].count("b") == 2 + 2 + 4
 
 
 def test_a_refusal_after_admission_is_an_error() -> None:
     def reply(number: int) -> Evolved | Refused:
-        return _evolved() if number == 1 else Refused(status="not_candidate", reason="")
+        return _evolved() if number <= 2 else Refused(status="not_candidate", reason="")
 
     with pytest.raises(RuntimeError, match="refused after"):
         _measure([_Side("a", [], reply)])
