@@ -17,7 +17,7 @@ from tests.resources.entry.fakes import register_fakes, registry_state, restore_
 
 from ._form_rpc import FormRpc, ImmediateScheduler
 from ._helpers import Fixture, open_client
-from ._point_application import PointAdapter, PointApplication
+from ._point_application import GatedRun, PaneTab, PointAdapter, PointApplication
 
 
 @pytest.fixture(scope="module")
@@ -45,8 +45,13 @@ def application_templates() -> dict[str, TemplateDef]:
 
 
 @pytest.fixture
-def application_adapters() -> dict[str, RegisteredAdapter]:
-    return {"pointed": PointAdapter}
+def gated_run() -> GatedRun:
+    return GatedRun()
+
+
+@pytest.fixture
+def application_adapters(gated_run: GatedRun) -> dict[str, RegisteredAdapter]:
+    return {"pointed": PointAdapter, "panes": gated_run.adapter}
 
 
 @pytest.fixture
@@ -81,6 +86,23 @@ def application(
         for tab_id in tuple(state.list_tab_ids()):
             controller.tab_control.close_tab(tab_id)
         qapp.processEvents()
+
+
+@pytest.fixture
+def pane_tab(application: PointApplication, gated_run: GatedRun) -> Iterator[PaneTab]:
+    """An open tab of the gated adapter, without an entry or a board."""
+    yield PaneTab(application, application.open_tab("panes"), gated_run)
+    # The application waits for its workers, so a held Run must end first.
+    gated_run.release.set()
+
+
+@pytest.fixture
+def ready_tab(pane_tab: PaneTab) -> PaneTab:
+    """A tab that can Run, Analyze, write back and Save."""
+    pane_tab.app.prepare_run()
+    pane_tab.result("tab.reset_cfg")
+    pane_tab.app.view.reset_mock()
+    return pane_tab
 
 
 @pytest.fixture

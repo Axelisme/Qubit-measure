@@ -346,6 +346,8 @@ def test_busy_tab_or_lost_control_blocks_edits_but_not_reads(draft: Draft) -> No
     before, described = draft.read(), draft.describe("gain")
     draft.app.state.set_tab_running(draft.tab, running=True)
     assert draft.refuse(leaf(["gain"], 0.5))["reason"] == "mutation_blocked"
+    other = Draft(draft.app, draft.app.open_tab("draft"))
+    assert other.edit(leaf(["gain"], 0.3))["changed"] is True
     draft.app.result("control.release", {})
     assert draft.refuse(leaf(["gain"], 0.5))["reason"] == "not_holder"
     assert (draft.read(), draft.describe("gain")) == (before, described)

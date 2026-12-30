@@ -7,6 +7,7 @@ import pytest
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.format_version import YamlMap, YamlValue
 from zcu_tools.gui.app.measure.registry import RegisteredAdapter
+from zcu_tools.gui.remote import framing
 from zcu_tools.resources.entry import component_registry
 
 from tests.device._snapshot_fakes import SnapshotDevice
@@ -112,6 +113,18 @@ def test_open_tab_keeps_its_sources_until_it_is_updated(tab: Tab, method: str) -
         assert (draft["input"], gain(draft)) == (before["input"], 0.25)
     else:
         assert isinstance(draft["input"], dict) and draft["input"]["gain"] == 0.1
+
+
+def test_update_whose_reply_is_too_large_still_took_effect(
+    tab: Tab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tab.app.controller.context_control.apply_aliases({"qubit": "Q2"}, point="base")
+    with monkeypatch.context() as small_frames:
+        small_frames.setattr(framing, "MAX_LINE_BYTES", 400)
+        error = tab.app.refusal("tab.refresh_sources", {"tab_id": tab.id})
+    assert error["reason"] == "response_encoding_failed"
+    assert "may have executed" in str(error["message"])
+    assert gain(tab.draft()) == 0.2
 
 
 def test_parameter_read_answers_from_the_tab_and_changes_nothing(tab: Tab) -> None:
