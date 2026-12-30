@@ -163,7 +163,7 @@ def kick_coefficients(
     amplitude: float,
     retained: NDArray[np.bool_],
 ) -> NDArray[np.complex128]:
-    """Prepare omitted c/d for one constant tone, with signs (+1,-1).
+    """Prepare omitted c/d for one tone at unit envelope, with signs (+1,-1).
 
     energies is (M,) GHz, x/y are (M,M) GHz/gain quadratures, frequency
     is signed GHz and amplitude is signed gain. retained is the resolved

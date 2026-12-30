@@ -9,6 +9,7 @@ import pytest
 from scipy.linalg import expm
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
+    CaptureBuffer,
     DriveTrack,
     Engine,
     EnvelopeSpec,
@@ -19,6 +20,7 @@ from zcu_tools.simulate.evolution import (
     SecularModel,
     SegmentShift,
     TimelineBatch,
+    read_capture_metadata,
 )
 from zcu_tools.simulate.evolution.kernel import KernelContext, SegmentTable
 from zcu_tools.simulate.evolution.kernels import REGISTRY
@@ -178,6 +180,45 @@ def test_constant_pair_row_splitting_keeps_endpoint_density():
     # first-order endpoint defect. Compare every count to the same exact oracle.
     assert max(errors) <= 2 * errors[0], f"1/2/4/8-row errors: {errors}"
     print(f"1/2/4/8-row full-density errors: {errors}")
+
+
+def cut_sampled_pair() -> tuple[ModelSource, TimelineBatch]:
+    """The endpoint pair at half gain, with complex envelopes nonzero at both ends."""
+    source, constant = endpoint_pair()
+    times = np.linspace(0.0, 24.375, 14)
+    rise = np.sin(np.pi * (times + 6.0) / 48.0)
+    envelopes = (rise * np.exp(0.03j * times), rise[::-1] * np.exp(0.7j))
+    return source, replace(
+        constant,
+        tracks=tuple(
+            replace(
+                track,
+                amplitude=track.amplitude / 2,
+                envelopes=(EnvelopeSpec("sampled", samples, times),),
+            )
+            for track, samples in zip(constant.tracks, envelopes, strict=True)
+        ),
+    )
+
+
+def test_sampled_pair_cut_mid_pulse_keeps_endpoint_density():
+    """Ends with drive left on carry a first-order error unless both are corrected."""
+    source, batch = cut_sampled_pair()
+    capture = CaptureBuffer()
+    with (
+        closing(source),
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        expected = interaction_reference(source, batch)
+        actual = routing.evolve(
+            engine, source, (batch,), capture=capture, families=("multitone_rwa", "t4")
+        )
+    assert actual.paths.segments_by_kernel == {"multitone_rwa": 1, "t4": 2}
+    assert not actual.paths.guard_failed_by_family
+    (group,) = read_capture_metadata(capture.records[0])["sampled_rwa_admissions"]
+    assert group["decision"] == "accepted"
+    error = float(np.max(np.abs(actual.densities - expected.density)))
+    assert error <= 5e-4, f"cut sampled pair density error {error:.9g} > 5e-4"
 
 
 @pytest.mark.parametrize("duration", [1000.0, 2000.0])

@@ -938,13 +938,14 @@ def rwa_kick_coefficients(
     amplitude: float,
     retention: RWARetention,
 ) -> NDArray[np.complex128]:
-    """Prepare caller-owned (2,M,M) omitted c/d for a constant-tone kick.
+    """Prepare caller-owned (2,M,M) omitted c/d for one tone's endpoint kick.
 
     port indexes the model drive; frequency is signed GHz, amplitude is signed
     gain. retention is this row's resolved window plus restored edges, not the
     pruned phase graph. Signs are ordered (+1,-1). Includes diagonal +/-f
     terms, excludes every retained edge and its adjoint. Outputs are
-    dimensionless; phase and duration enter only during endpoint playback.
+    dimensionless and per unit envelope; the caller applies the phase and the
+    envelope value at each row end.
     """
     drive = model.drives[port]
     return _rwa_fourier.kick_coefficients(
