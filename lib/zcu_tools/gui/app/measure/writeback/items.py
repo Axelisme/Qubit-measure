@@ -86,7 +86,7 @@ class RecordWriteback(WritebackItem):
     fields or select coordinate devices. Adapters document their shared format
     policy in lab authoring documentation. Review fields remain independent.
     IDs and wire receipt kinds use ``record``. The append owner stores rows in
-    records/components/<target_name>.jsonl, separate from the event ledger.
+    samples/<target_name>.jsonl, separate from the event ledger.
     """
 
     record: JsonObject

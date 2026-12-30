@@ -73,7 +73,7 @@ def test_params_json_becomes_the_files_the_guis_export(
 
     assert _convert(entry, "--params", str(params), *DEVICE) == 0
 
-    predictor = load_predictor_file(entry / "predictors/Q4.json")
+    predictor = load_predictor_file(entry / "analysis/predictors/Q4.json")
     assert predictor.params.build_predictor().params == (4.0, 1.0, 0.9)
     assert predictor.flux.to_dict() == {
         "offset": pytest.approx(0.5 - 1.5 / 8),
@@ -82,11 +82,11 @@ def test_params_json_becomes_the_files_the_guis_export(
     }
     assert predictor.source is not None
     assert predictor.source.created_at == "2026-05-01T00:00:00Z"
-    dispersive = load_dispersive_file(entry / "dispersive/Q4.json")
+    dispersive = load_dispersive_file(entry / "analysis/dispersive/Q4.json")
     assert (dispersive.params.require_g(), dispersive.params.bare_rf) == (0.07, 5.9)
     assert dispersive.source is not None
     assert dispersive.source.created_at is None
-    assert json.loads((entry / "t1_curve/Q4.json").read_text()) == T1_V2
+    assert json.loads((entry / "analysis/t1_curve/Q4.json").read_text()) == T1_V2
     assert params.read_bytes() == original
     assert "ADR-0071" in capsys.readouterr().out
 
@@ -95,7 +95,7 @@ def test_existing_files_are_kept_and_a_rerun_changes_nothing(
     entry: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     params = _write(tmp_path / "params.json", PARAMS)
-    newer = _write(entry / "dispersive/Q4.json", {"newer": True})
+    newer = _write(entry / "analysis/dispersive/Q4.json", {"newer": True})
     kept = newer.read_bytes()
 
     assert _convert(entry, "--params", str(params), *DEVICE) == 0
@@ -115,7 +115,7 @@ def test_preview_reports_each_item_without_writing(
 ) -> None:
     params = _write(tmp_path / "params.json", PARAMS)
     old = {"source": "workflow:a", "t1": {"us": 1.0}}
-    _write(entry / "records/components/Q4.jsonl", old)
+    _write(entry / "samples/Q4.jsonl", old)
     before = _files(tmp_path)
 
     options = [str(entry), "--component", "Q4", "--params", str(params), *DEVICE]
@@ -172,7 +172,7 @@ def test_one_unusable_section_does_not_stop_the_others(
 
 def test_version_1_t1_file_is_upgraded_and_backed_up(entry: Path) -> None:
     path = _write(
-        entry / "t1_curve/Q4.json",
+        entry / "analysis/t1_curve/Q4.json",
         {
             "format": "zcu.t1-curve",
             "version": 1,
@@ -181,14 +181,14 @@ def test_version_1_t1_file_is_upgraded_and_backed_up(entry: Path) -> None:
         },
     )
     original = path.read_bytes()
-    neighbour = _write(entry / "t1_curve/Q4.json.new", "someone else's file")
+    neighbour = _write(entry / "analysis/t1_curve/Q4.json.new", "someone else's file")
     kept = neighbour.read_bytes()
 
     assert _convert(entry) == 0
 
     assert json.loads(path.read_text()) == T1_V2
     assert neighbour.read_bytes() == kept
-    assert (entry.parent / "backup/t1_curve/Q4.json").read_bytes() == original
+    assert (entry.parent / "backup/analysis/t1_curve/Q4.json").read_bytes() == original
 
 
 def test_workflow_rows_get_single_run_columns_and_others_keep_their_bytes(
@@ -206,7 +206,7 @@ def test_workflow_rows_get_single_run_columns_and_others_keep_their_bytes(
     }
     single = {"run_id": "single", "flux": 0.5, "t1_us": 30.0, "t1_err_us": 2.0}
     noted = {"run_id": "mine", "source": "manual", "t1": {"us": 30.0}}
-    path = _write(entry / "records/components/Q4.jsonl", single, noted, coherence)
+    path = _write(entry / "samples/Q4.jsonl", single, noted, coherence)
     others = path.read_bytes().splitlines()[:2]
 
     assert _convert(entry) == 0
@@ -243,9 +243,7 @@ def test_workflow_rows_get_single_run_columns_and_others_keep_their_bytes(
 def test_unreadable_sample_leaves_the_whole_file(
     entry: Path, capsys: pytest.CaptureFixture[str], line: str, reason: str
 ) -> None:
-    path = _write(
-        entry / "records/components/Q4.jsonl", {"source": "workflow:a", "t1": {"us": 1}}
-    )
+    path = _write(entry / "samples/Q4.jsonl", {"source": "workflow:a", "t1": {"us": 1}})
     path.write_text(path.read_text() + line)
     before = path.read_bytes()
 
@@ -257,14 +255,24 @@ def test_unreadable_sample_leaves_the_whole_file(
 
 def test_a_different_backup_is_never_overwritten(entry: Path) -> None:
     old = {"source": "workflow:a", "t1": {"us": 1.0}}
-    path = _write(entry / "records/components/Q4.jsonl", old)
+    path = _write(entry / "samples/Q4.jsonl", old)
     before = path.read_bytes()
-    kept = _write(entry.parent / "backup/records/components/Q4.jsonl", {"other": 1})
+    kept = _write(entry.parent / "backup/samples/Q4.jsonl", {"other": 1})
     earlier = kept.read_bytes()
 
     assert _convert(entry) == 1
 
     assert (path.read_bytes(), kept.read_bytes()) == (before, earlier)
+
+
+def test_an_entry_with_old_folders_is_refused(entry: Path, tmp_path: Path) -> None:
+    newer = _write(entry / "dispersive/Q4.json", {"newer": True})
+    params = _write(tmp_path / "params.json", PARAMS)
+
+    with pytest.raises(ValueError, match="entry_layout"):
+        _convert(entry, "--params", str(params))
+
+    assert _files(entry) == {"dispersive/Q4.json": newer.read_bytes()}
 
 
 def test_backup_inside_the_entry_is_refused(entry: Path) -> None:
@@ -276,7 +284,7 @@ def test_a_component_name_cannot_leave_the_entry_folders(entry: Path) -> None:
     outside = _write(
         entry / "records/Q4.jsonl", {"source": "workflow:a", "t1": {"us": 1}}
     )
-    (entry / "records/components").mkdir()
+    (entry / "samples").mkdir()
     before = outside.read_bytes()
 
     with pytest.raises(ValueError, match="single path component"):

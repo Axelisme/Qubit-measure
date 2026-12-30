@@ -129,7 +129,7 @@ Device setup 保留 pre_read、start、wait、post_read、requested、before/aft
 
 先用 `rpc_call(method="predictor.list_files")` 查當前 entry 的可用檔名，再交給 `predictor.info`、`predictor.predict` 或 `predictor.calibrate`。檔案列表、唯讀權限及檔案來源錯誤見 [Measure RPC〈Predictor sources〉](../../gui/app/measure/remote/README.md#predictor-sources)。列表不驗證檔案內容，不建立目錄或寫檔；其他 I/O 失敗保留診斷。
 
-Predictor 透過 `rpc_call(method="predictor.predict"|"predictor.calibrate"|"predictor.info", params=...)` 查詢。每次恰填一個來源：`filename="fitted.json"` 讀 opened entry 的 v2 `predictors/fitted.json`，或以 inline `params={"model":"transmon","EJmax":20,"EC":0.25,"d":0.1}`（d 為 junction asymmetry）、`params={"model":"fluxonium","EJ":5,"EC":1,"EL":0.5}` 做獨立試算。能量用 GHz。filename 必須包含 `.json`，不接受 path、component 或 alias，也不需要選定工作點。Inline 不需要 entry。兩種來源都不讀 dialog/cache/component，也不讀硬體。
+Predictor 透過 `rpc_call(method="predictor.predict"|"predictor.calibrate"|"predictor.info", params=...)` 查詢。每次恰填一個來源：`filename="fitted.json"` 讀 opened entry 的 v2 `analysis/predictors/fitted.json`，或以 inline `params={"model":"transmon","EJmax":20,"EC":0.25,"d":0.1}`（d 為 junction asymmetry）、`params={"model":"fluxonium","EJ":5,"EC":1,"EL":0.5}` 做獨立試算。能量用 GHz。filename 必須包含 `.json`，不接受 path、component 或 alias，也不需要選定工作點。Inline 不需要 entry。兩種來源都不讀 dialog/cache/component，也不讀硬體。
 
 Inline predict／calibrate 必須另填頂層 `flux={"offset":0.25,"period":{"coil":-2,"bias":4},"unit":{"coil":"A","bias":"V"}}`。offset 用 Φ0；period 是帶號、非零的 native units／Φ0；unit 與 period 必須有相同儀器名稱。Filename 使用檔內 flux，另傳 flux 會拒絕，不提供 override。
 

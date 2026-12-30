@@ -119,7 +119,7 @@ def entry_component_paths(entry_root: Path) -> tuple[Path, ...]:
 
 
 def entry_predictor_paths(entry_root: Path) -> tuple[Path, ...]:
-    """List sorted predictors/*.json in an existing Result entry without parsing.
+    """List sorted analysis/predictors/*.json in an existing Result entry without parsing.
 
     parameters.yaml identifies an entry, as for entry_component_paths. A missing
     predictors directory yields no paths. Reject a symlink escaping the entry
@@ -130,7 +130,7 @@ def entry_predictor_paths(entry_root: Path) -> tuple[Path, ...]:
     paths = tuple(
         sorted(
             path
-            for path in (entry_root / "predictors").glob("*.json")
+            for path in (entry_root / "analysis" / "predictors").glob("*.json")
             if path.is_file()
         )
     )
@@ -216,12 +216,12 @@ class ResultEntry:
 
         The read-only binding does not list, load or validate predictor files.
         """
-        return self._result_path / "predictors"
+        return self._result_path / "analysis" / "predictors"
 
     @property
     def fast_drag_designs_path(self) -> Path:
         """Return this entry's Result FAST-DRAG designs directory without I/O."""
-        return self._result_path / "fast_drag_designs"
+        return self._result_path / "analysis" / "fast_drag_designs"
 
     @property
     def database_path(self) -> Path:
@@ -235,7 +235,7 @@ class ResultEntry:
         File names and content belong to resources.dispersive_file. A symlink
         escaping this entry raises ValueError; no component or ledger is read.
         """
-        path = self._result_path / "dispersive"
+        path = self._result_path / "analysis" / "dispersive"
         if not path.resolve().is_relative_to(self._result_path.resolve()):
             raise ValueError(f"{path}: dispersive directory escapes its entry")
         return path
@@ -301,8 +301,8 @@ class ResultEntry:
 
         component is a safe single path segment, not a role alias. The table
         stamps it into every appended row's component field. Rows live at
-        result_path/records/components/<component>.jsonl; no component schema or ledger is
-        read. Unsafe names and symlinks escaping this entry raise ValueError.
+        result_path/samples/<component>.jsonl; no component schema or ledger is read.
+        Unsafe names and symlinks escaping this entry raise ValueError.
         The returned table owns append, and latest-per-run read.
         """
         return bind_record_table(self._result_path, component)

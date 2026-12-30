@@ -10,6 +10,7 @@
 | Native major 3 `data.h5` | [Convert it to major 4](#convert-native-major-3-to-major-4). |
 | Archived `legacy.h5` | Leave the file in its Run directory. Use the [format history](../docs/storage-format-history/INDEX.md) to select a compatible offline reader. Renaming it back is not a conversion. |
 | An old `params.json`, a version 1 T1 result, or workflow samples with nested values | [Convert the analysis files](#convert-old-analysis-files). |
+| A result entry with `predictors/`, `dispersive/` or `records/components/` at the old place | [Move it to the current layout](#move-old-entries-to-the-current-layout) first. |
 | Parameters, file names, predictors or component records | Use the [parameter upgrade guide](../docs/parameter-upgrades.md). Preview first. |
 | Older imports and retired converters | See the [baseline change](../docs/storage-format-history/2026-12-30-migration-baseline.md). Those commands belong to Git revision `c8cde6520`, not this checkout. |
 
@@ -46,15 +47,33 @@ The converted file keeps the metadata, cfg, other documents, opaque groups and m
 - Mean-only `onetone/freq` files are refused, because a mean does not determine the shot counts that major 4 stores.
 - Files above 2 GiB are refused unless `--max-bytes` allows them. Conversion needs several times the file size in memory.
 
+## Move old entries to the current layout
+
+[`migrations.entry_layout`](entry_layout.py) moves samples, analysis results and import reports to the folders in the [entry layout](../lib/zcu_tools/resources/entry/README.md#目錄結構). It never changes file contents. The [format history](../docs/storage-format-history/2026-12-31-entry-layout.md) lists the old and new places. Close programs that use the entries first, and update every computer that writes to them.
+
+Preview first. This changes nothing:
+
+```bash
+uv run --directory . --no-sync -- python -m migrations.entry_layout /path/to/result/*/
+```
+
+Add `--backup /path/to/backup` to move the files. Each file is first copied to `<backup>/<entry>/` under its old path. The backup directory must be outside the entries. Every argument must be an entry. If one has no `parameters.yaml`, or two have the same name, the tool stops before the first move.
+
+- A file whose destination exists stays where it is and is listed as `failed`. The others still move. Exit code 1 means that at least one file failed.
+- Symbolic links are not moved. Each is listed as `failed`; move it by hand.
+- A rerun continues after an interruption.
+- `kept` lists top-level items that are not in the layout, for example `figures/`.
+- Old folders that end up empty are removed.
+
 ## Convert old analysis files
 
-The T1, T2, design and MIST notebooks read separate files in a result entry. [`migrations.analysis_files`](analysis_files.py) writes those files from an old `params.json`, and updates two older formats inside the entry. It handles one component per call. Close programs that use the entry first.
+The T1, T2, design and MIST notebooks read separate files in a result entry. [`migrations.analysis_files`](analysis_files.py) writes those files from an old `params.json`, and updates two older formats inside the entry. It handles one component per call. An entry with the old folders must be [moved](#move-old-entries-to-the-current-layout) first; the tool refuses it. Close programs that use the entry first.
 
 | Input | Output |
 | --- | --- |
-| `params.json` given with `--params` | `predictors/<component>.json`, `dispersive/<component>.json` and `t1_curve/<component>.json`. A file that exists is skipped. |
-| `t1_curve/<component>.json` version 1 | The same file as version 2, with the fitted values, standard errors and fixed parameters only |
-| `records/components/<component>.jsonl` | Old workflow rows get the [column names of a single Run](../lib/zcu_tools/resources/record_table/README.md#樣本欄名). Other rows keep their bytes. |
+| `params.json` given with `--params` | `<component>.json` in `analysis/predictors/`, `analysis/dispersive/` and `analysis/t1_curve/`. A file that exists is skipped. |
+| `analysis/t1_curve/<component>.json` version 1 | The same file as version 2, with the fitted values, standard errors and fixed parameters only |
+| `samples/<component>.jsonl` | Old workflow rows get the [column names of a single Run](../lib/zcu_tools/resources/record_table/README.md#樣本欄名). Other rows keep their bytes. |
 
 Preview first. This changes nothing:
 

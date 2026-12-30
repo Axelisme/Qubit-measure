@@ -95,13 +95,13 @@ plt.show()
 
 ## Register the formula asset
 
-The example writes under `fast_drag_demo/` in the kernel's working directory. To register in Measure, set `waveforms_dir` to the entry's Database `arb_waveforms` directory and `designs_dir` to its Result `fast_drag_designs` directory before running the write cells. Use a writable entry. The example does not create a Measure entry.
+The example writes under `fast_drag_demo/` in the kernel's working directory. To register in Measure, set `waveforms_dir` to the entry's Database `arb_waveforms` directory and `designs_dir` to its Result `analysis/fast_drag_designs` directory before running the write cells. Use a writable entry. The example does not create a Measure entry.
 
 The same builder as in Measure creates an editable formula from the I weights, β, and duration. The asset stores the formula and its peak-normalized I/Q samples, rendered at 10,000 samples per µs. If a key is already in use or another writer takes it before registration, the example uses the next free suffix, starting with `_2`. It never overwrites an asset.
 
 ```python
 waveforms_dir = Path("fast_drag_demo/Database/example/arb_waveforms")
-designs_dir = Path("fast_drag_demo/result/example/fast_drag_designs")
+designs_dir = Path("fast_drag_demo/result/example/analysis/fast_drag_designs")
 base_name = default_fast_drag_name(request.duration_ns, request.carrier_mhz)
 
 waveforms = ArbWaveformDatabase(waveforms_dir)

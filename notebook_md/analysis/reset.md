@@ -50,11 +50,11 @@ The Fluxdep and Dispersive GUIs export these two files. `device` is the instrume
 entry = Path("../../result/Q12_2D6")
 qubit = "Q1"
 device = "bias_device"
-image_dir = entry / "image" / "reset" / qubit
+image_dir = entry / "analysis" / "reset" / qubit
 image_dir.mkdir(parents=True, exist_ok=True)
 
-fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
-dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+fluxdep = json.loads((entry / "analysis/predictors" / f"{qubit}.json").read_text())
+dispersive_file = json.loads((entry / "analysis/dispersive" / f"{qubit}.json").read_text())
 versions = (fluxdep["version"], dispersive_file["version"])
 assert versions == (2, 1), "unexpected file version; see migrations/README.md"
 dispersive = dispersive_file["params"]

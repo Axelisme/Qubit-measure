@@ -66,15 +66,15 @@ import zcu_tools.notebook.analysis.t2_curve as zt2
 ```python
 entry = Path("../../result/Q12_2D7")
 qubit = "Q4"
-image_dir = entry / "image" / "t2_curve" / qubit
+image_dir = entry / "analysis" / "t2_curve" / qubit
 image_dir.mkdir(parents=True, exist_ok=True)
 
-fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+fluxdep = json.loads((entry / "analysis/predictors" / f"{qubit}.json").read_text())
 assert fluxdep["version"] == 2, "unexpected file version; see migrations/README.md"
 params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
 
 resonator = None
-path = entry / "dispersive" / f"{qubit}.json"
+path = entry / "analysis/dispersive" / f"{qubit}.json"
 if path.exists():
     dispersive_file = json.loads(path.read_text())
     assert dispersive_file["version"] == 1, "unexpected file version; see migrations/README.md"
@@ -82,7 +82,7 @@ if path.exists():
     resonator = {"bare_rf": dispersive["bare_rf"], "g": dispersive["g"], "kappa": 14.8e-3}  # GHz
 
 t1_fit = None
-path = entry / "t1_curve" / f"{qubit}.json"
+path = entry / "analysis/t1_curve" / f"{qubit}.json"
 if path.exists():
     t1_file = json.loads(path.read_text())
     assert t1_file["version"] == 2, "unexpected file version; see migrations/README.md"
@@ -101,7 +101,7 @@ Rows recorded before the flux calibration have no flux and drop out of the windo
 To supply another flux source, assign your own `samples["flux"]`.
 
 ```python
-samples = pd.read_json(entry / "records/components" / f"{qubit}.jsonl", lines=True)
+samples = pd.read_json(entry / "samples" / f"{qubit}.jsonl", lines=True)
 samples = samples.drop_duplicates("run_id", keep="last")
 
 fallback_frame = None

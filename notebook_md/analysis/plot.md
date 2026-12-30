@@ -49,11 +49,11 @@ The Fluxdep and Dispersive GUIs export these two files. `device` is the instrume
 entry = Path("../../result/Q12_2D5")
 qubit = "Q1"
 device = "bias_device"
-image_dir = entry / "image" / "plot" / qubit
+image_dir = entry / "analysis" / "plot" / qubit
 image_dir.mkdir(parents=True, exist_ok=True)
 
-fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
-dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+fluxdep = json.loads((entry / "analysis/predictors" / f"{qubit}.json").read_text())
+dispersive_file = json.loads((entry / "analysis/dispersive" / f"{qubit}.json").read_text())
 versions = (fluxdep["version"], dispersive_file["version"])
 assert versions == (2, 1), "unexpected file version; see migrations/README.md"
 dispersive = dispersive_file["params"]
@@ -78,7 +78,7 @@ spectrum_data = None
 Column names and units are listed in [sample columns](../../lib/zcu_tools/resources/record_table/README.md#樣本欄名). Rows recorded before the flux calibration have no flux and are not drawn. To place them, pass `fallback_frame` to `flux_from_frame`.
 
 ```python
-samples = pd.read_json(entry / "records/components" / f"{qubit}.jsonl", lines=True)
+samples = pd.read_json(entry / "samples" / f"{qubit}.jsonl", lines=True)
 samples = samples.drop_duplicates("run_id", keep="last")
 samples["flux"] = flux_from_frame(samples)
 samples.head(10)

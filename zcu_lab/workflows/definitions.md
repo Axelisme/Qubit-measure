@@ -256,7 +256,7 @@ MIST 重匯出只讀 Native major 4。以保存的 actual gain 作為 inner-firs
 Plan gain grid 是請求，不拿它與 QICK 量化後的實際值比較。
 
 Coherence 在每個 `iteration.commit(point_record)` 成功後立即 append 一列 sample。Overnight 每輪一列，mux 每輪每個 participant 一列。
-目的地是固定 entry 的 `Result/records/components/<qubit>.jsonl`，與 GUI RecordWriteback 相同。
+目的地是固定 entry 的 `Result/samples/<qubit>.jsonl`，與 GUI RecordWriteback 相同。
 三個 plan 的 `result_path` 由表單從固定 `FormEnv.parameters.capture_storage()` 捕捉，manifest 保存絕對路徑。
 None 表示沒有 entry，例如 headless 腳本，不自動寫入；手動 `--result` 可補寫，也可指定搬移後的新 entry。
 拒絕、跳過與中止的已提交點仍產生 row，保留 stage status／reason。未到達的 stage 記 skipped 及原因。
