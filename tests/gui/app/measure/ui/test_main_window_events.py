@@ -86,9 +86,6 @@ class RecordingHost:
         self._log.add("host", "view_tab_ids")
         return list(self.tab_ids)
 
-    def focus_run_result_panel(self, tab_id: str) -> None:
-        self._log.add("host", "focus_run_result_panel", tab_id)
-
     def refresh_tab_cfg(self, tab_id: str) -> None:
         self._log.add("host", "refresh_tab_cfg", tab_id)
 
@@ -416,7 +413,6 @@ def test_run_finished_refreshes_without_focus_or_navigation(
             call("ctrl", "get_running_tab_id"),
             call("host", "refresh_run_lock", None),
         ]
-        assert all(entry.method != "focus_run_result_panel" for entry in log.calls)
         assert all(record.levelno < logging.ERROR for record in caplog.records)
     finally:
         coordinator.close()
