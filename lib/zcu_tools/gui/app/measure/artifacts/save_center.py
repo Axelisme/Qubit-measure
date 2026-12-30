@@ -29,11 +29,11 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from zcu_tools.experiment.artifacts import ArtifactRef
 from zcu_tools.gui.app.measure.artifacts import (
     ArtifactSnapshot,
     OutputSnapshot,
     SaveStatus,
+    has_unsaved_data,
 )
 from zcu_tools.gui.widgets import (
     accent_colour,
@@ -43,7 +43,6 @@ from zcu_tools.gui.widgets import (
     warning_colour,
 )
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
-from zcu_tools.resources.entry import ArtifactKey
 
 if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.adapter import AdapterCapabilities
@@ -61,12 +60,11 @@ _STATUS_COLOR = {
     SaveStatus.UNSAVED_CHANGES: warning_colour,
     SaveStatus.SAVED: accent_colour,
 }
-_SECTION_TITLE = {
-    "run": "Measurement data",
+_TITLE = {
+    "data": "Measurement data",
     "analysis": "Analysis results",
     "post_analysis": "Post-analysis results",
 }
-_NO_PERSISTENCE_HINT = "This experiment does not save to the result entry yet."
 # QLineEdit reserves a text/cursor inset even without a frame. contentsRect
 # and textMargins do not report it; without this slack the elided text clips.
 _LINE_EDIT_TEXT_INSET = 8
@@ -92,15 +90,6 @@ def _output_error_text(output: OutputSnapshot) -> str:
     if output.status != "failed":
         return ""
     return f"✗ {output.error}" if output.error else "✗"
-
-
-def _hint_label(text: str, owner: QWidget) -> QLabel:
-    """A hidden, wrapping gray note; callers decide when it shows."""
-    label = QLabel(text)
-    set_foreground(label, secondary_colour(owner))
-    label.setWordWrap(True)
-    label.hide()
-    return label
 
 
 class _ElidedLabel(QLabel):
@@ -255,12 +244,11 @@ class _ElidedPathEdit(QLineEdit):
 
 @dataclass(frozen=True)
 class _ArtifactRow:
-    """Widgets of one artifact: header title, status, Save, and its outputs."""
+    """Widgets of one artifact: header title, status, and its outputs."""
 
     container: QWidget
     title: _ElidedLabel
     status: QLabel
-    save: QPushButton
     outputs: QVBoxLayout
 
 
@@ -276,12 +264,11 @@ class _OutputRow:
 
 
 class ArtifactSaveCenter(QWidget):
-    """Render whole-artifact Save actions and read-only per-output evidence.
+    """Render Save All, Load and read-only evidence for each artifact's files.
 
-    Empty sections produce no placeholder artifact. Status and path refreshes
-    retain existing widgets and text selections. Save actions are disabled when
-    every artifact is Saved; close warnings concern only incompletely saved
-    measurement data.
+    Status and path refreshes retain existing widgets and text selections. Save All
+    stays enabled after a Save because it rewrites everything; close warnings concern
+    only incompletely saved measurement data.
     """
 
     def __init__(
@@ -291,10 +278,9 @@ class ArtifactSaveCenter(QWidget):
     ) -> None:
         super().__init__(parent)
         self._has_load = capabilities.load_data
-        self._snapshots: dict[ArtifactRef, ArtifactSnapshot] = {}
-        self._rows: dict[ArtifactRef, _ArtifactRow] = {}
-        self._output_rows: dict[tuple[ArtifactKey, int], _OutputRow] = {}
-        self._save_handler: Callable[[ArtifactRef], None] | None = None
+        self._snapshots: dict[str, ArtifactSnapshot] = {}
+        self._rows: dict[str, _ArtifactRow] = {}
+        self._output_rows: dict[tuple[str, int], _OutputRow] = {}
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(10, 10, 10, 10)
@@ -325,15 +311,13 @@ class ArtifactSaveCenter(QWidget):
         self._comment_edit.setPlaceholderText("Optional comment…")
         self._comment_edit.setFixedHeight(60)
         outer.addWidget(self._comment_edit)
-        self._no_persistence_hint = _hint_label(_NO_PERSISTENCE_HINT, self)
-        outer.addWidget(self._no_persistence_hint)
         self._rows_layout = QVBoxLayout()
         self._rows_layout.setContentsMargins(0, 0, 0, 0)
         self._rows_layout.setSpacing(8)
         outer.addLayout(self._rows_layout)
         outer.addStretch()
 
-    def _build_row(self, ref: ArtifactRef) -> _ArtifactRow:
+    def _build_row(self) -> _ArtifactRow:
         container = QWidget(self)
         layout = QVBoxLayout(container)
         header = QHBoxLayout()
@@ -344,15 +328,11 @@ class ArtifactSaveCenter(QWidget):
         header.addWidget(title, stretch=1)
         status = QLabel()
         header.addWidget(status)
-        save = QPushButton("Save")
-        save.setFixedWidth(72)
-        save.clicked.connect(lambda _checked=False, r=ref: self._save_artifact(r))
-        header.addWidget(save)
         layout.addLayout(header)
         outputs = QVBoxLayout()
         outputs.setSpacing(8)
         layout.addLayout(outputs)
-        return _ArtifactRow(container, title, status, save, outputs)
+        return _ArtifactRow(container, title, status, outputs)
 
     def _build_output(self) -> _OutputRow:
         container = QFrame(self)
@@ -388,18 +368,13 @@ class ArtifactSaveCenter(QWidget):
     def changeEvent(self, a0: QEvent | None) -> None:
         super().changeEvent(a0)
         if a0 is not None and a0.type() == QEvent.Type.PaletteChange:
-            for ref, artifact_row in self._rows.items():
+            for name, artifact_row in self._rows.items():
                 set_foreground(
                     artifact_row.status,
-                    _STATUS_COLOR[self._snapshots[ref].status](self),
+                    _STATUS_COLOR[self._snapshots[name].status](self),
                 )
-            set_foreground(self._no_persistence_hint, secondary_colour(self))
             for row in self._output_rows.values():
                 set_foreground(row.error, error_colour(self))
-
-    def _save_artifact(self, ref: ArtifactRef) -> None:
-        if self._save_handler is not None:
-            self._save_handler(ref)
 
     def _open_folder(self, path: str) -> None:
         if path:
@@ -422,10 +397,6 @@ class ArtifactSaveCenter(QWidget):
         """Deliver user annotation edits to the supplied State command."""
         self._comment_edit.textChanged.connect(lambda: handler(self.get_comment()))
 
-    def bind_artifact_save(self, handler: Callable[[ArtifactRef], None]) -> None:
-        """Bind each row's Save to its whole artifact ref, not an output path."""
-        self._save_handler = handler
-
     def bind_save_all(self, handler: Callable[[], None]) -> None:
         """Bind the single Save All intention; the widget never sequences saves."""
         self.save_all_button.clicked.connect(lambda _checked=False: handler())
@@ -436,9 +407,8 @@ class ArtifactSaveCenter(QWidget):
             self.load_button.clicked.connect(lambda _checked=False: handler())
 
     def has_unsaved_data(self) -> bool:
-        """Warn only for a declared run artifact that is not completely Saved."""
-        data = self._snapshots.get(ArtifactRef("run", "measurement_data"))
-        return data is not None and data.status is not SaveStatus.SAVED
+        """Return whether the displayed tab holds measured data not fully saved."""
+        return has_unsaved_data(self._snapshots.values())
 
     def update_from_snapshot(self, snapshot: TabSnapshot) -> None:
         """Project declared sections and every planned/attempted member output.
@@ -449,100 +419,69 @@ class ArtifactSaveCenter(QWidget):
         """
         if snapshot.save is None:
             raise RuntimeError("Save center needs the tab's save pane snapshot")
-        artifacts = {
-            artifact.ref: artifact
-            for section in snapshot.artifacts
-            for artifact in section.artifacts
-        }
-        for ref in tuple(self._rows):
-            if ref not in artifacts:
-                row = self._rows.pop(ref)
+        artifacts = {artifact.name: artifact for artifact in snapshot.artifacts}
+        for name in tuple(self._rows):
+            if name not in artifacts:
+                row = self._rows.pop(name)
                 self._rows_layout.removeWidget(row.container)
                 row.container.deleteLater()
         wanted_outputs = {
-            (member.key, index)
+            (artifact.name, index)
             for artifact in artifacts.values()
-            for member in artifact.members
-            for index, _output in enumerate(member.outputs)
+            for index in range(len(artifact.files))
         }
         for identity in tuple(self._output_rows):
             if identity not in wanted_outputs:
                 self._output_rows.pop(identity).container.deleteLater()
         bases = snapshot.save.display_bases
-        set_foreground(self._no_persistence_hint, secondary_colour(self))
-        self._no_persistence_hint.setVisible(not snapshot.save.saves_to_entry)
-        per_section = {
-            section.section: len(section.artifacts) for section in snapshot.artifacts
-        }
-        for index, (ref, artifact) in enumerate(artifacts.items()):
-            # One artifact per section needs no internal artifact name.
-            section_title = _SECTION_TITLE.get(ref.section, ref.section)
-            title = (
-                section_title
-                if per_section[ref.section] == 1
-                else f"{section_title}: {ref.name}"
-            )
-            self._render_artifact(index, artifact, title, bases)
+        for index, artifact in enumerate(artifacts.values()):
+            self._render_artifact(index, artifact, bases)
         self._snapshots = artifacts
 
     def _render_artifact(
         self,
         index: int,
         artifact: ArtifactSnapshot,
-        title: str,
         bases: tuple[Path, ...],
     ) -> None:
         """Place one artifact row at index and refresh its title, status and outputs."""
-        ref = artifact.ref
-        if ref not in self._rows:
-            self._rows[ref] = self._build_row(ref)
-        row = self._rows[ref]
+        if artifact.name not in self._rows:
+            self._rows[artifact.name] = self._build_row()
+        row = self._rows[artifact.name]
         self._rows_layout.insertWidget(index, row.container)
-        row.title.set_full_text(title)
+        row.title.set_full_text(_TITLE.get(artifact.name, artifact.name))
         row.status.setText(_STATUS_TEXT[artifact.status])
         set_foreground(row.status, _STATUS_COLOR[artifact.status](self))
-        output_index = 0
-        for member in artifact.members:
-            for member_output_index, output in enumerate(member.outputs):
-                identity = (member.key, member_output_index)
-                if identity not in self._output_rows:
-                    self._output_rows[identity] = self._build_output()
-                output_row = self._output_rows[identity]
-                row.outputs.insertWidget(output_index, output_row.container)
-                output_index += 1
-                output_row.name.set_full_text(output.path.name)
-                output_row.path.set_path(
-                    _display_path(output.path, bases), str(output.path)
-                )
-                output_row.status.setText(_output_status_text(output))
-                error_text = _output_error_text(output)
-                output_row.error.set_error(error_text)
+        for file_index, output in enumerate(artifact.files):
+            identity = (artifact.name, file_index)
+            if identity not in self._output_rows:
+                self._output_rows[identity] = self._build_output()
+            output_row = self._output_rows[identity]
+            row.outputs.insertWidget(file_index, output_row.container)
+            output_row.name.set_full_text(output.path.name)
+            output_row.path.set_path(
+                _display_path(output.path, bases), str(output.path)
+            )
+            output_row.status.setText(_output_status_text(output))
+            output_row.error.set_error(_output_error_text(output))
 
     def update_interaction(
         self, snapshot: TabSnapshot, *, writable: bool = True
     ) -> None:
         """Refresh evidence and enable commands only for idle, ready tabs.
 
-        A complete live snapshot is required. Save All and every row's Save need
-        at least one artifact that is not Saved. The annotation is disabled while
-        an operation owns the captured content.
+        A complete live snapshot is required. Save All needs something to write.
+        The annotation is disabled during an operation and read-only for an opened file.
         """
         if snapshot.interaction is None or snapshot.capabilities is None:
             raise RuntimeError("Save center needs a live tab snapshot")
         self.update_from_snapshot(snapshot)
         state = snapshot.interaction
         idle = writable and not (state.is_running or state.is_analyzing)
-        can_save = (
-            idle
-            and state.has_active_context
-            and any(
-                artifact.status is not SaveStatus.SAVED
-                for artifact in self._snapshots.values()
-            )
-        )
-        for row in self._rows.values():
-            row.save.setEnabled(can_save)
         self._comment_edit.setEnabled(idle)
+        self._comment_edit.setReadOnly(
+            snapshot.run is not None and snapshot.run.source_path is not None
+        )
         if self._has_load:
             self.load_button.setEnabled(idle and state.has_context)
-        self.save_all_button.setEnabled(can_save)
+        self.save_all_button.setEnabled(idle and bool(self._snapshots))

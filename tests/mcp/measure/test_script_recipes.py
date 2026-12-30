@@ -42,8 +42,8 @@ def test_async_declaration_runs_edits_analysis_and_single_synchronous_save(
         fit = await tab.analyze("primary", result=Fit)
         assert fit.result is not None
         assert fit.result.estimate == 3.5
-        saved = tab.save()
-        assert saved.run_id == run.run_id
+        with tab.save_on_exit():
+            pass
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
@@ -63,19 +63,16 @@ def test_async_declaration_runs_edits_analysis_and_single_synchronous_save(
             "completed",
         )
         assert len(run.saves) == 1
-        assert {output.format for output in run.saves[0].outputs} == {"data_h5", "json"}
+        assert {output.path for output in run.saves[0].outputs} == {
+            "/synthetic/data",
+            "/synthetic/analysis",
+        }
         methods = [name for name, _ in client.transport.sent]
         assert methods.index("tab.get_analyze_result") < methods.index(
             "tab.save_artifacts"
         )
-        assert (
-            next(
-                params
-                for method, params in client.transport.sent
-                if method == "tab.save_artifacts"
-            )["artifacts"]
-            == "all"
-        )
+        [save] = [p for m, p in client.transport.sent if m == "tab.save_artifacts"]
+        assert "artifacts" not in save
     finally:
         client.context.session.close()
 
@@ -216,7 +213,8 @@ def test_writeback_question_validates_before_accept_and_save(
             receipt = tab.accept_writeback(decision.selections)
             assert receipt.status == "completed"
             assert receipt.items[0].target == "Q1.freq"
-        tab.save()
+        with tab.save_on_exit():
+            pass
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
@@ -417,7 +415,8 @@ def test_save_transport_failure_does_not_claim_an_unreceived_report(
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic")
         await tab.run()
-        tab.save()
+        with tab.save_on_exit():
+            pass
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))

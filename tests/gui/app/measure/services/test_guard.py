@@ -28,8 +28,11 @@ from zcu_tools.gui.app.measure.services.guard import (
 )
 from zcu_tools.gui.app.measure.state import Session, SessionEnv, State
 from zcu_tools.gui.form_adapter import Form
+from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.state import DeviceState, DeviceStatus
+from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.program.v2.modules import PulseCfg
+from zcu_tools.resources.entry.schema import ParameterContent
 
 from tests.gui.app.measure._cfg_fakes import parameter_capture
 from tests.gui.app.measure._form_fakes import make_form
@@ -74,7 +77,7 @@ def _make_state(
     tab_id = "tab-1"
     if adapter is None:
         adapter = MagicMock()
-    adapter.experiment_tag = None
+    adapter.save_stem.return_value = "any"
     adapter.capabilities = AdapterCapabilities(
         load_data=True, analysis=AnalysisMode.FIT, post_analysis=True
     )
@@ -106,7 +109,13 @@ def test_run_admission_orders_readiness_cfg_soc_and_busy() -> None:
     guard = _make_guard(state)
     decision = guard.admit(tab_id, guard_api.TabAction.RUN)
     assert not decision.allowed and decision.reason == "no_active_context"
-    state.set_context(replace(state.session_env, readiness=ContextReadiness.POINT))
+    state.set_context(
+        replace(
+            state.session_env,
+            parameters=parameter_capture(),
+            readiness=ContextReadiness.POINT,
+        )
+    )
     decision = guard.admit(tab_id, guard_api.TabAction.RUN)
     assert not decision.allowed and decision.reason == "not_valid"
     assert decision.message.startswith("gain: ")
@@ -276,7 +285,6 @@ def test_run_inputs_issued_for_active_valid_cfg():
     assert inputs.accepted_cfg.values == {}
     assert inputs.request.soc is state.session_env.soc
     parameters = inputs.parameters
-    assert parameters is not None
     assert inputs.request.cfg_context == parameters.library.validation_context()
     assert inputs.adapter is state.get_tab(tab_id).adapter
 
@@ -298,6 +306,46 @@ def test_run_inputs_freezes_published_expression_and_provenance() -> None:
     assert inputs.accepted_cfg.values == {"gain": 0.25}
     assert inputs.accepted_cfg.source_basis == before.source_basis
     assert cfg.accept().values == {"gain": 0.25}
+
+
+def _capture_at(point: str) -> DocumentSetCapture:
+    source = parameter_capture()
+    return DocumentSetCapture(
+        point=ParameterContent(),
+        library=source.library,
+        target=DocumentSetRef(entry_name="entry", point=point),
+        storage=replace(source.capture_storage(), point=point),
+    )
+
+
+def test_run_records_the_tabs_own_point_or_the_open_one_without_any() -> None:
+    opened_at, open_now = _capture_at("a"), _capture_at("b")
+    state, tab_id = _make_state(readiness=ContextReadiness.EMPTY)
+    guard = _make_guard(state)
+    assert state.get_tab(tab_id).cfg.env.parameters is None
+    state.set_context(
+        replace(
+            state.session_env, parameters=open_now, readiness=ContextReadiness.POINT
+        )
+    )
+    unbound = guard.capture_run_inputs(tab_id)
+    assert unbound.parameters is open_now
+    assert unbound.snapshot.point == unbound.storage.point == "b"
+
+    state.set_context(replace(state.session_env, parameters=opened_at))
+    state.get_tab(tab_id).cfg = make_form(Form(ConfigBase, {}), state=state)
+    state.set_context(replace(state.session_env, parameters=open_now))
+    bound = guard.capture_run_inputs(tab_id)
+    assert bound.snapshot.point == bound.storage.point == "a"
+
+
+def test_run_is_refused_when_its_files_cannot_be_named() -> None:
+    adapter = MagicMock()
+    state, tab_id = _make_state(readiness=ContextReadiness.POINT, adapter=adapter)
+    adapter.save_stem.return_value = "mux.onetone_R1/R2"
+    with pytest.raises(GuardError, match="R1/R2") as caught:
+        _make_guard(state).capture_run_inputs(tab_id)
+    assert caught.value.reason_code == "unsavable_name"
 
 
 def test_run_inputs_rejects_invalid_expression() -> None:
@@ -423,11 +471,6 @@ def test_run_inputs_rejected_for_unknown_tab():
 
     with pytest.raises(GuardError, match="Unknown tab"):
         guard.capture_run_inputs("does-not-exist")
-
-
-# ---------------------------------------------------------------------------
-# Save check
-# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------

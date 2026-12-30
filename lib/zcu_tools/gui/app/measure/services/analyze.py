@@ -30,7 +30,6 @@ if TYPE_CHECKING:
     from zcu_tools.gui.session.types import SessionEnv
     from zcu_tools.plotting.plots import Plots
 
-    from ..artifacts import LayoutPlanner
     from ..state import State
     from ..writeback import WritebackService
 
@@ -61,17 +60,15 @@ class AnalyzeService(StagedAnalyzeService):
         bus: EventBus,
         writeback: WritebackService,
         handles: OperationHandles,
-        *,
-        plan_layout: LayoutPlanner | None = None,
     ) -> None:
-        """Borrow operation/WB owners; plan_layout=None leaves outputs unplanned."""
+        """Borrow operation/WB owners."""
         # FIT analyze runs off-main with explicit operation plots (no progress
         # or cancellation scope). It takes **only a Handle, no exclusion**
         # (ADR-0066): analyze never conflicts with hardware, so it no longer fakes
         # an exclusion lease just to obtain the async handle (operation_id + await).
         # The handle is settled exactly once on the terminal slot (_finish /
         # _fail), the per-tab token map of which lives in the base.
-        super().__init__(state, runner, bus, handles, plan_layout=plan_layout)
+        super().__init__(state, runner, bus, handles)
         self._writeback = writeback
 
     def start_analyze(
@@ -171,8 +168,7 @@ class AnalyzeService(StagedAnalyzeService):
             summarize_analysis(analyze_result)
 
         def proposals() -> Iterator[Any]:
-            # Lazy: create_draft keeps the analysis when the captured library is
-            # too old for the adapter to read.
+            # Lazy: create_draft keeps the analysis when a proposal fails.
             if analyze_result is not None:
                 yield from adapter.get_writeback_items(
                     WritebackRequest(
@@ -198,12 +194,7 @@ class AnalyzeService(StagedAnalyzeService):
                 source_operation_id=self._active_tokens[tab_id],
                 summary_lines=summary_lines,
             )
-            self._publish_with_preview(
-                tab_id,
-                lambda planner: commit_analysis(
-                    self._state, tab_id, pane, plan_layout=planner
-                ),
-            )
+            commit_analysis(self._state, tab_id, pane)
         except BaseException:
             if draft is not None:
                 try:

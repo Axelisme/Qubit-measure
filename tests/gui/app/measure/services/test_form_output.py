@@ -17,6 +17,7 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 
 from tests.gui.app.measure._cfg_fakes import parameter_capture
 from tests.gui.app.measure._record_support import require_record
+from tests.program._profiles import load_soccfg
 
 from ._run_support import make_plots, make_run_service
 
@@ -68,7 +69,7 @@ def test_form_output_is_forwarded_without_rebuilding() -> None:
         SessionEnv(
             parameters=parameters,
             soc=MagicMock(),
-            soccfg=MagicMock(),
+            soccfg=load_soccfg(),
             readiness=ContextReadiness.POINT,
         )
     )

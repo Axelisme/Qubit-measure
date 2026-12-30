@@ -34,6 +34,7 @@ from zcu_lab.v2.onetone.freq.core import (
 )
 from zcu_lab.v2.onetone.freq.form import FreqInput, HomophasalInput, make_form
 from zcu_lab.v2.onetone.freq.two_pole_analysis import TwoPoleAnalysis
+from zcu_lab.v2.support.measure.ctx_helpers import recorded_parameters
 from zcu_lab.v2.support.measure.writeback_helpers import (
     pulse_readout_module_writeback_items,
 )
@@ -151,11 +152,15 @@ def _readout_route(result: OneToneFreqRunResult) -> tuple[int, int] | None:
 def _analyze_options(
     source: OneToneFreqRunResult, env: SessionEnv
 ) -> OneToneFreqAnalyzeParams:
-    """Prefill from the fixed Run/Load capture and its saved readout route."""
+    """Prefill the delay from the Run's recorded parameters and readout route.
+
+    The delay stays blank when the Run recorded no parameters or no route.
+    """
     route = _readout_route(source)
-    if env.parameters is None or route is None:
+    parameters = recorded_parameters(env.parameters)
+    if parameters is None or route is None:
         return OneToneFreqAnalyzeParams()
-    lookup = env.parameters.lookup("$resonator.ext.edelay")
+    lookup = parameters.lookup("$resonator.ext.edelay")
     seed = route_matched_delay(lookup.value, route) if lookup.present else None
     return OneToneFreqAnalyzeParams(edelay=seed)
 

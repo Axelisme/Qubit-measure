@@ -24,7 +24,10 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
+from zcu_tools.gui.app.measure.writeback import (
+    calibrated_module_writeback,
+    require_run_settings,
+)
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.measure.mux_results import (
@@ -40,6 +43,7 @@ from zcu_lab.v2.support.singleshot.ge_review import (
 )
 
 from .core import (
+    GEAnalysis,
     GEAnalyzeOptions,
     GEPostAnalyzeOptions,
     MuxGEAnalysis,
@@ -212,44 +216,56 @@ def _post_analyze(
     return MuxGEPostAnalyzeResult(outcomes, req.analyze_result.names)
 
 
+def _fitted_primaries(
+    source: MuxGERunResult, analysis: MuxGEAnalyzeResult
+) -> dict[int, GEAnalysis]:
+    """Map original tone index to its Analyze result, for fitted tones only.
+
+    Tones whose fit failed or whose shots are incomplete are left out.
+    """
+    primaries: dict[int, GEAnalysis] = {}
+    for row, outcome in enumerate(analysis.outcomes):
+        if (
+            isinstance(outcome, MuxFitFailure)
+            or not np.isfinite(source.result.signals[row]).all()
+        ):
+            continue
+        outcome.primary.validate_calibration()
+        primaries[outcome.index] = outcome.primary
+    return primaries
+
+
 def _get_writeback_items(
     req: WritebackRequest[MuxGERunResult, MuxGEAnalyzeResult],
 ) -> Sequence[WritebackItem]:
     """Propose one complete module with all successful tones' circle centers.
 
-    Use the Run/Load readout slot and captured binding, never the current Form.
-    Replace metadata.fidelity in full tone order, with None for skipped tones.
-    Failed/partial tones keep their library classifiers. Review notes from any
-    successful tone deselect the whole proposal for manual review. No Apply.
+    Write the readout this Run used to the slot bound in its capture, never the
+    current Form. Replace metadata.fidelity in full tone order, with None for
+    skipped tones. Failed/partial tones keep the classifiers the Run used.
+    Review notes from any successful tone deselect the whole proposal for manual
+    review. No Apply.
     """
-    snapshot = req.run_result.cfg
-    if snapshot is None or req.ctx.parameters is None:
-        return []
-    qubits = captured_qubits(req.ctx.parameters, tuple(t.name for t in snapshot.tones))
+    snapshot, parameters = require_run_settings(req.run_result.cfg, req.ctx.parameters)
+    qubits = captured_qubits(parameters, tuple(t.name for t in snapshot.tones))
     if qubits is None:
+        return []
+    primaries = _fitted_primaries(req.run_result, req.analyze_result)
+    if not primaries:
         return []
     updates: dict[str, CircleClassifier] = {}
     fidelities: list[float | None] = [None] * len(snapshot.readout.tones)
     notes: list[str] = []
-    for row, outcome in enumerate(req.analyze_result.outcomes):
-        if (
-            isinstance(outcome, MuxFitFailure)
-            or not np.isfinite(req.run_result.result.signals[row]).all()
-        ):
-            continue
-        primary = outcome.primary
-        primary.validate_calibration()
+    for index, primary in primaries.items():
         note = ge_calibration_review_note(primary.fit_quality)
         if note is not None:
-            notes.append(f"{qubits[outcome.index]}: {note}")
-        updates[f"tones.{outcome.index}.classifier"] = CircleClassifier(
+            notes.append(f"{qubits[index]}: {note}")
+        updates[f"tones.{index}.classifier"] = CircleClassifier(
             g_center=primary.g_center, e_center=primary.e_center
         )
-        fidelities[outcome.index] = primary.fidelity
-    if not updates:
-        return []
+        fidelities[index] = primary.fidelity
     item = calibrated_module_writeback(
-        req.ctx.parameters,
+        parameters,
         snapshot.readout,
         target="$mux.module.readout",
         description="Mux single-shot ground/excited centers",
@@ -264,47 +280,50 @@ def _get_post_writeback_items(
         MuxGERunResult, MuxGEAnalyzeResult, MuxGEPostAnalyzeResult
     ],
 ) -> Sequence[WritebackItem]:
-    """Propose one complete module with successful same-source Post classifiers.
+    """Propose one complete module with the Analyze results plus the Post ones.
 
-    Keep failed/partial classifiers unchanged. Every updated circle contains its
-    primary centers and Post radius/3x3 prepared-to-measured confusion matrix.
-    Replace metadata.fidelity with primary scores for updated tones and None
-    for the other tones. Any review note deselects the whole proposal. No Apply.
+    A tone that succeeded in both stages gets its Analyze centers with the Post
+    radius/3x3 prepared-to-measured confusion matrix. A tone that failed only in
+    Post keeps what Analyze proposes for it: a centers-only circle. Tones that
+    failed in Analyze keep the classifiers the Run used. metadata.fidelity holds
+    the Analyze score of every fitted tone and None for the others. Any review
+    note deselects the whole proposal. No proposal if every tone failed in Post.
+    No Apply.
     """
-    snapshot = req.run_result.cfg
-    if snapshot is None or req.ctx.parameters is None:
-        return []
-    qubits = captured_qubits(req.ctx.parameters, tuple(t.name for t in snapshot.tones))
+    snapshot, parameters = require_run_settings(req.run_result.cfg, req.ctx.parameters)
+    qubits = captured_qubits(parameters, tuple(t.name for t in snapshot.tones))
     if qubits is None:
+        return []
+    primaries = _fitted_primaries(req.run_result, req.analyze_result)
+    confusions = {
+        outcome.index: outcome.post.confusion
+        for outcome in req.post_analyze_result.outcomes
+        if not isinstance(outcome, MuxFitFailure) and outcome.index in primaries
+    }
+    if not confusions:
         return []
     updates: dict[str, CircleClassifier] = {}
     fidelities: list[float | None] = [None] * len(snapshot.readout.tones)
     notes: list[str] = []
-    for row, (outcome, primary) in enumerate(
-        zip(req.post_analyze_result.outcomes, req.analyze_result.outcomes, strict=True)
-    ):
-        if (
-            isinstance(outcome, MuxFitFailure)
-            or isinstance(primary, MuxFitFailure)
-            or not np.isfinite(req.run_result.result.signals[row]).all()
-        ):
-            continue
-        note = ge_post_review_note(
-            primary.primary.fit_quality, outcome.post.confusion.condition_number
+    for index, primary in primaries.items():
+        classifier = CircleClassifier(
+            g_center=primary.g_center, e_center=primary.e_center
         )
+        confusion = confusions.get(index)
+        if confusion is None:
+            note = ge_calibration_review_note(primary.fit_quality)
+        else:
+            note = ge_post_review_note(primary.fit_quality, confusion.condition_number)
+            classifier = classifier.with_updates(
+                radius=confusion.radius,
+                confusion_matrix=confusion.matrix.tolist(),
+            )
         if note is not None:
-            notes.append(f"{qubits[outcome.index]}: {note}")
-        updates[f"tones.{outcome.index}.classifier"] = CircleClassifier(
-            g_center=primary.primary.g_center,
-            e_center=primary.primary.e_center,
-            radius=outcome.post.confusion.radius,
-            confusion_matrix=outcome.post.confusion.matrix.tolist(),
-        )
-        fidelities[outcome.index] = primary.primary.fidelity
-    if not updates:
-        return []
+            notes.append(f"{qubits[index]}: {note}")
+        updates[f"tones.{index}.classifier"] = classifier
+        fidelities[index] = primary.fidelity
     item = calibrated_module_writeback(
-        req.ctx.parameters,
+        parameters,
         snapshot.readout,
         target="$mux.module.readout",
         description="Mux single-shot centers, radius and confusion",

@@ -102,7 +102,6 @@ def test_measure_terminal_reads_back_on_worker_and_commits_on_owner(
                 point="point",
                 roles={},
             ),
-            experiment_tag=adapter.experiment_tag,
         )
         token = services.run.start_run(inputs, plots=make_plots())
         # This submitted, unblocked synthetic acquisition must deliver its terminal.

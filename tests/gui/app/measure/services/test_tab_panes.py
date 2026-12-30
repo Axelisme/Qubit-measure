@@ -6,7 +6,6 @@ from io import BytesIO
 from unittest.mock import MagicMock
 
 import pytest
-from zcu_tools.experiment.artifacts import ArtifactRef
 from zcu_tools.gui.app.measure.artifacts import SaveStatus
 from zcu_tools.gui.app.measure.services.pane_commit import (
     commit_analysis,
@@ -19,7 +18,6 @@ from zcu_tools.gui.app.measure.state import (
 )
 from zcu_tools.gui.app.measure.writeback import ParameterWriteback, WritebackService
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
-from zcu_tools.resources.entry import ArtifactKey
 
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._form_fakes import form_resources
@@ -95,40 +93,21 @@ def test_snapshot_exposes_independent_panes_and_paths(
     assert [item.description for item in snapshot.post_analysis.writeback_items] == [
         "post"
     ]
-    assert [
-        artifact.ref for section in snapshot.artifacts for artifact in section.artifacts
-    ] == [
-        ArtifactRef("run", "measurement_data"),
-        ArtifactRef("analysis", "results"),
-        ArtifactRef("post_analysis", "results"),
+    assert [(item.name, item.status) for item in snapshot.artifacts] == [
+        ("data", SaveStatus.NOT_SAVED),
+        ("analysis", SaveStatus.NOT_SAVED),
+        ("post_analysis", SaveStatus.NOT_SAVED),
     ]
-    assert all(
-        artifact.status is SaveStatus.NOT_SAVED
-        for section in snapshot.artifacts
-        for artifact in section.artifacts
-    )
     report = session.save_artifacts()
     saved = tabs.get_snapshot(tab_id)
-    assert {
-        member.key: tuple(
-            (output.path, output.status, output.error) for output in member.outputs
-        )
-        for section in saved.artifacts
-        for artifact in section.artifacts
-        for member in artifact.members
-    } == {
-        key: tuple(
-            (item.output.path, item.status, item.error)
-            for item in report.outputs
-            if item.key == key
-        )
-        for key in {item.key for item in report.outputs}
-    }
-    assert all(
-        artifact.status is SaveStatus.SAVED
-        for section in saved.artifacts
-        for artifact in section.artifacts
-    )
+    assert [
+        (item.name, file.path, file.status, file.error)
+        for item in saved.artifacts
+        for file in item.files
+    ] == [
+        (item.artifact, item.path, item.status, item.error) for item in report.outputs
+    ]
+    assert all(item.status is SaveStatus.SAVED for item in saved.artifacts)
     primary_plots.release()
     post_plots.release()
 
@@ -177,48 +156,27 @@ def test_named_panes_project_paths_and_retire_original_collections(
     assert snapshot.analysis.figures["fit"] is first
     assert snapshot.analysis.figures["diagnostic"] is second
     assert snapshot.post_analysis.figures["fit"] is post_figure
-    assert [
-        member.key
-        for section in snapshot.artifacts
-        for artifact in section.artifacts
-        for member in artifact.members
-    ] == [
-        ArtifactKey("run", "measurement_data", "data"),
-        ArtifactKey("analysis", "results", "figure", "fit"),
-        ArtifactKey("analysis", "results", "figure", "diagnostic"),
-        ArtifactKey("analysis", "results", "analysis", "analysis"),
-        ArtifactKey("post_analysis", "results", "figure", "fit"),
-        ArtifactKey("post_analysis", "results", "analysis", "post_analysis"),
+    layout = state.get_tab(tab_id).run.layout
+    assert layout is not None
+    assert [[file.path for file in item.files] for item in snapshot.artifacts[1:]] == [
+        [
+            layout.figure("analysis", "fit"),
+            layout.figure("analysis", "diagnostic"),
+            layout.analysis("analysis"),
+        ],
+        [layout.figure("post_analysis", "fit"), layout.analysis("post_analysis")],
     ]
-    session.save_artifacts()
-    assert all(
-        artifact.status is SaveStatus.SAVED
-        for section in tabs.get_snapshot(tab_id).artifacts
-        for artifact in section.artifacts
-    )
     newer = Plots(NonPresentingHost())
     newer.subplots(num="fit")
     newer.finish()
     commit_analysis(state, tab_id, AnalysisPaneState(result=PaneSummary(), plots=newer))
     assert state.get_tab(tab_id).post_analysis.plots is None
     current = tabs.get_snapshot(tab_id)
-    assert [
-        artifact.ref for section in current.artifacts for artifact in section.artifacts
-    ] == [
-        ArtifactRef("run", "measurement_data"),
-        ArtifactRef("analysis", "results"),
+    assert [item.name for item in current.artifacts] == ["data", "analysis"]
+    assert [file.path for file in current.artifacts[1].files] == [
+        layout.figure("analysis", "fit"),
+        layout.analysis("analysis"),
     ]
-    analysis = current.artifacts[1].artifacts[0]
-    assert analysis.status is SaveStatus.NOT_SAVED
-    assert [member.key for member in analysis.members] == [
-        ArtifactKey("analysis", "results", "figure", "fit"),
-        ArtifactKey("analysis", "results", "analysis", "analysis"),
-    ]
-    assert all(
-        output.status == "reserved"
-        for member in analysis.members
-        for output in member.outputs
-    )
     replacement.release()
     post.release()
     newer.release()

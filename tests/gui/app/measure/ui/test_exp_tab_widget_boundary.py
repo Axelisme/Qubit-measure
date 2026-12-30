@@ -18,7 +18,6 @@ from qtpy.QtWidgets import (
     QTabWidget,
 )
 from zcu_tools.cfg_model import FieldMeta
-from zcu_tools.experiment.artifacts import ArtifactRef
 from zcu_tools.gui.app.measure.adapter import (
     AdapterCapabilities,
     AnalysisMode,
@@ -38,6 +37,10 @@ from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._native_save_support import (
     NativeSaveSession,
+)
+from tests.gui.app.measure.artifacts._snapshots import (
+    save_all_button,
+    shown_artifacts,
 )
 from tests.gui.app.measure.ui._main_window_fakes import (
     editor_wiring_ctrl,
@@ -60,7 +63,7 @@ def _load_button(tab: ExpTabWidget) -> QPushButton:
 
 class _RecordingTabActions:
     def __init__(self) -> None:
-        self.calls: list[tuple[str, str] | tuple[str, str, ArtifactRef]] = []
+        self.calls: list[tuple[str, str]] = []
 
     def refresh_interaction(self, tab_id: str) -> None:
         self.calls.append(("refresh_interaction", tab_id))
@@ -85,9 +88,6 @@ class _RecordingTabActions:
 
     def apply_post_writeback(self, tab_id: str) -> None:
         self.calls.append(("apply_post_writeback", tab_id))
-
-    def save_artifact(self, tab_id: str, ref: ArtifactRef) -> None:
-        self.calls.append(("save_artifact", tab_id, ref))
 
     def save_all(self, tab_id: str) -> None:
         self.calls.append(("save_all", tab_id))
@@ -168,11 +168,7 @@ def test_exp_tab_disables_local_buttons_while_analyzing(
     assert load.isHidden() is False
     assert load.isEnabled() is False
     assert tab.writeback_widget.isEnabled() is False
-    saves = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(saves) == 2
-    assert all(not button.isEnabled() for button in saves)
+    assert not save_all_button(tab).isEnabled()
 
 
 def test_exp_tab_keeps_analyze_enabled_while_other_tab_running(
@@ -202,11 +198,7 @@ def test_exp_tab_keeps_analyze_enabled_while_other_tab_running(
 
     assert tab.run_btn.isEnabled() is False
     assert tab.analyze_btn.isEnabled() is True
-    saves = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(saves) == 2
-    assert all(button.isEnabled() for button in saves)
+    assert save_all_button(tab).isEnabled()
 
 
 def test_exp_tab_run_tooltip_shows_no_soc_reason(main_window_control_factory, qapp):
@@ -270,7 +262,7 @@ def test_exp_tab_run_tooltip_shows_cfg_repair_hint(main_window_control_factory, 
     assert tab.run_btn.toolTip() == "See the configuration form for errors"
 
 
-def test_exp_tab_unselected_context_allows_analysis_but_disables_run_and_save(
+def test_exp_tab_unselected_context_disables_only_run(
     main_window_control_factory, qapp
 ):
 
@@ -307,11 +299,7 @@ def test_exp_tab_unselected_context_allows_analysis_but_disables_run_and_save(
     assert load.isEnabled() is True
     assert tab.analyze_btn.isEnabled() is True
     assert tab.writeback_widget.isEnabled() is True
-    saves = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(saves) == 2
-    assert all(not button.isEnabled() for button in saves)
+    assert save_all_button(tab).isEnabled()
 
 
 def test_non_analysis_adapter_hides_analysis_widgets_but_keeps_save(
@@ -343,11 +331,8 @@ def test_non_analysis_adapter_hides_analysis_widgets_but_keeps_save(
     visible = [left_tabs.tabText(i) for i in range(left_tabs.count())]
     assert visible == ["Run", "Data", "Guide"]
     # ... but Save stays reachable and usable (run result + active context).
-    saves = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(saves) == 1
-    assert all(button.isEnabled() for button in saves)
+    assert shown_artifacts(tab) == ["Measurement data"]
+    assert save_all_button(tab).isEnabled()
 
 
 def test_analysis_adapter_shows_analysis_widgets_and_labels_tab(
@@ -372,10 +357,7 @@ def test_analysis_adapter_shows_analysis_widgets_and_labels_tab(
     assert analysis_pane is not None
     assert tab.analyze_form.isVisibleTo(analysis_pane) is True
     assert tab.analyze_btn.isHidden() is False
-    saves = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(saves) == 2
+    assert shown_artifacts(tab) == ["Measurement data", "Analysis results"]
 
 
 def test_exp_tab_load_button_requires_context_but_not_soc(
@@ -503,11 +485,6 @@ def test_exp_tab_buttons_dispatch_public_tab_actions(main_window_control_factory
     assert load.isEnabled() is True
     assert tab.analyze_btn.isEnabled() is True
     assert tab.post_analyze_btn.isEnabled() is True
-    saves = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(saves) == 3
-    assert all(button.isEnabled() for button in saves)
 
     actions.calls.clear()
     tab.run_btn.click()
@@ -516,13 +493,7 @@ def test_exp_tab_buttons_dispatch_public_tab_actions(main_window_control_factory
     tab.post_analyze_btn.click()
     tab.writeback_widget.apply_requested.emit()
     tab.post_writeback_widget.apply_requested.emit()
-    for button in saves:
-        button.click()
-    save_all = next(
-        button
-        for button in tab.findChildren(QPushButton)
-        if button.text() == "Save All"
-    )
+    save_all = save_all_button(tab)
     assert save_all.isEnabled()
     save_all.click()
 
@@ -533,9 +504,6 @@ def test_exp_tab_buttons_dispatch_public_tab_actions(main_window_control_factory
         ("post_analyze", "tab-1"),
         ("apply_writeback", "tab-1"),
         ("apply_post_writeback", "tab-1"),
-        ("save_artifact", "tab-1", ArtifactRef("run", "measurement_data")),
-        ("save_artifact", "tab-1", ArtifactRef("analysis", "results")),
-        ("save_artifact", "tab-1", ArtifactRef("post_analysis", "results")),
         ("save_all", "tab-1"),
     ]
 

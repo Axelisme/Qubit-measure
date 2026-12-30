@@ -3,52 +3,9 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
 from uuid import uuid4
 
-from zcu_tools.datafile import reserve_labber_filepath
-
 from ._path_segments import validate_path_segment
-from .ledger_models import OutputFormat
-
-
-@dataclass(frozen=True)
-class Output:
-    """One writer destination: format selects serialization, path is absolute and exact."""
-
-    format: OutputFormat
-    path: Path
-
-
-@dataclass(frozen=True)
-class ArtifactKey:
-    """One artifact member in a caller-defined section.
-
-    section and name are opaque, nonempty path components: no dot traversal,
-    slash/backslash, NUL or POSIX/Windows anchors. member selects data,
-    figure or analysis. member_name identifies a figure/analysis member and is
-    required for those kinds; data must use None. Invalid components, unknown
-    member kinds or inconsistent member_name raise ValueError at construction.
-    """
-
-    section: str
-    name: str
-    member: Literal["data", "figure", "analysis"]
-    member_name: str | None = None
-
-    def __post_init__(self) -> None:
-        """Validate member identity without interpreting section or artifact names."""
-        validate_path_segment(self.section, field="section")
-        validate_path_segment(self.name, field="name")
-        if self.member not in ("data", "figure", "analysis"):
-            raise ValueError("member must be data, figure or analysis")
-        if self.member == "data":
-            if self.member_name is not None:
-                raise ValueError("member_name must be None for data")
-        else:
-            if self.member_name is None:
-                raise ValueError("member_name is required for figure and analysis")
-            validate_path_segment(self.member_name, field="member_name")
 
 
 def _aware_time(value: datetime, *, field: str) -> None:
@@ -105,131 +62,52 @@ def workflow_roots(
     )
 
 
+@dataclass(frozen=True)
 class SaveLayout:
-    """Calculate run and member destinations without publishing files or directories.
+    """Where one Run's files go, fixed from what the Run captured or its opened file.
 
-    Caller stems name run directories, Result figure copies and Labber exports.
-    Fixed run/figure/JSON destinations may already exist; callers own replacement.
-    Labber names are selected by checking
-    existing files, not atomically reserved. Each instance tracks figure paths;
-    different keys sharing a path raise ValueError. Use a new instance for each
-    save selection. Writers and save orchestration own serialization, locking
-    and failure isolation.
+    run_path holds data.h5, figures/ and analysis/. labber is the exported copy, or
+    None for an opened file, whose data is never rewritten. Both are absolute.
+    Asking for a path creates nothing; a symlink inside the entry fails at Save.
     """
 
-    def __init__(
-        self,
-        *,
-        result_path: Path,
-        database_path: Path,
-        stem: str,
-        point: str | None,
-        saved_at: datetime,
-    ) -> None:
-        """Bind exact entry paths, caller stem and optional point identity.
+    run_path: Path
+    labber: Path | None
 
-        result_path and database_path resolve to absolute entry directories, not
-        parent roots; they need not exist. stem is used verbatim, without any
-        prefix, run_id or normalization. stem and non-None point must be
-        nonempty single components without dot
-        traversal, slash/backslash, NUL or POSIX/Windows anchors. saved_at must be
-        timezone-aware; its local date selects the Labber date tree. Invalid
-        names, identities or time raise ValueError before filesystem lookup.
+    @classmethod
+    def for_run(
+        cls, database_path: Path, *, stem: str, run_id: str, measured_at: datetime
+    ) -> "SaveLayout":
+        """Place a Run at <stem>_<run_id> under an entry's Database directory.
+
+        stem and run_id must each be one nonempty path component. measured_at must be
+        aware; its local date selects the Labber folder. Invalid input raises
+        ValueError. Relative database_path resolves now; nothing is created.
         """
         validate_path_segment(stem, field="stem")
-        if point is not None:
-            validate_path_segment(point, field="point")
-        _aware_time(saved_at, field="saved_at")
-        self._result_path = result_path.resolve()
-        self._database_path = database_path.resolve()
-        self._stem = stem
-        self._point = point
-        self._saved_at = saved_at
-        self._figure_keys: dict[Path, ArtifactKey] = {}
+        validate_path_segment(run_id, field="run_id")
+        _aware_time(measured_at, field="measured_at")
+        name = f"{stem}_{run_id}"
+        day = measured_at.astimezone()
+        folder = Path(f"Labber/{day:%Y}/{day:%m}/Data_{day:%m%d}")
+        root = database_path.resolve()
+        return cls(root / "runs" / name, root / folder / f"{name}.hdf5")
 
     @property
-    def run_path(self) -> Path:
-        """Return the exact absolute Database run directory without file creation.
+    def data(self) -> Path:
+        """Return where data.h5 goes."""
+        return self.run_path / "data.h5"
 
-        The caller's exact stem follows the same layout
-        as outputs(). A symlink escaping the Database entry raises ValueError.
-        """
-        return _checked_path(
-            self._database_path,
-            Path("runs") / self._stem,
-        )
+    def figure(self, artifact: str, name: str) -> Path:
+        """Return where a named figure of artifact goes. Unsafe names raise ValueError."""
+        validate_path_segment(artifact, field="artifact")
+        validate_path_segment(name, field="figure name")
+        return self.run_path / "figures" / f"{artifact}_results_{name}.png"
 
-    def outputs(self, key: ArtifactKey) -> tuple[Output, ...]:
-        """Return ordered destinations for one ArtifactKey without writing them.
-
-        Data returns runs/<stem>/data.h5 then <stem>.hdf5 in the Labber date
-        tree. Only an existing Labber path triggers the numeric suffix search.
-        Multiple data artifacts share the native path. Figure returns run PNG
-        then point/global <stem>_<figure>.png copy.
-        Analysis returns analysis/<member_name>.json in the same run directory;
-        section/name do not affect that destination. Producers supply their pane
-        as member_name.
-        Figure filename tokens are joined with underscores without encoding.
-        Different figure keys sharing a path within this layout raise ValueError
-        naming both keys and the path; repeating the same key is allowed.
-        Data and analysis destinations may be shared across keys.
-        A symlink escaping either entry root raises ValueError; filesystem
-        lookup errors propagate.
-        """
-        run = self.run_path
-        run_name = run.name
-        if key.member == "data":
-            data_path = _checked_path(self._database_path, run / "data.h5")
-            local = self._saved_at
-            labber = (
-                Path("Labber")
-                / f"{local.year:04d}"
-                / f"{local.month:02d}"
-                / f"Data_{local.month:02d}{local.day:02d}"
-                / f"{self._stem}.hdf5"
-            )
-            initial = _checked_path(self._database_path, labber)
-            labber_path = (
-                Path(reserve_labber_filepath(str(initial)))
-                if initial.exists()
-                else initial
-            )
-            # The suffix search may select a different existing symlink path.
-            labber_path = _checked_path(self._database_path, labber_path)
-            return Output("data_h5", data_path), Output("labber", labber_path)
-
-        # ArtifactKey validates this non-data invariant at construction.
-        assert key.member_name is not None
-        if key.member == "analysis":
-            return (
-                Output(
-                    "json",
-                    _checked_path(
-                        self._database_path,
-                        run / "analysis" / f"{key.member_name}.json",
-                    ),
-                ),
-            )
-
-        filename = "_".join((key.section, key.name, key.member_name))
-        figure = _checked_path(self._database_path, run / "figures" / f"{filename}.png")
-        copy_folder = (
-            Path("figures")
-            if self._point is None
-            else Path("points") / self._point / "figures"
-        )
-        copy = _checked_path(
-            self._result_path, copy_folder / f"{run_name}_{filename}.png"
-        )
-        for path in (figure, copy):
-            previous_key = self._figure_keys.get(path)
-            if previous_key is not None and previous_key != key:
-                raise ValueError(
-                    f"Figure output collision at {path}: {previous_key!r} and {key!r}"
-                )
-        for path in (figure, copy):
-            self._figure_keys[path] = key
-        return Output("png", figure), Output("png", copy)
+    def analysis(self, name: str) -> Path:
+        """Return where a named analysis JSON goes. Unsafe names raise ValueError."""
+        validate_path_segment(name, field="analysis name")
+        return self.run_path / "analysis" / f"{name}.json"
 
 
 def new_run_id(*, at: datetime | None = None) -> str:

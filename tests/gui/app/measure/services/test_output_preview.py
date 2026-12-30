@@ -57,40 +57,24 @@ def test_controller_load_previews_without_rejecting_unreadable_snapshot(
     original_bytes = source.read_bytes()
     ctrl.run_analyze_control.load_tab_result(tab_id, str(source))
     loaded = ctrl.tab_control.get_tab_snapshot(tab_id)
-    outputs = [
-        output
-        for section in loaded.artifacts
-        for artifact in section.artifacts
-        for member in artifact.members
-        for output in member.outputs
-    ]
     assert loaded.run is not None and loaded.run.run_id is None
-    if malformed_snapshot:
-        assert outputs == []
-        with pytest.raises(ValueError, match="snapshot"):
-            ctrl.save_control.save_artifacts(tab_id, origin=CommandOrigin("gui"))
-        assert source.read_bytes() == original_bytes
-        return
-    assert {output.path for output in outputs if output.format == "data_h5"} == {source}
+    assert loaded.artifacts == ()
     ctrl.run_analyze_control.analyze(tab_id, PaneParams())
     qt_until(lambda: ctrl.active_operation_count() == 0, label="primary analysis")
     ctrl.run_analyze_control.start_post_analyze(tab_id, PaneParams())
     qt_until(lambda: ctrl.active_operation_count() == 0, label="post analysis")
-    analyzed = ctrl.tab_control.get_tab_snapshot(tab_id)
     planned = {
-        output.path
-        for section in analyzed.artifacts
-        for artifact in section.artifacts
-        for member in artifact.members
-        for output in member.outputs
+        file.path
+        for item in ctrl.tab_control.get_tab_snapshot(tab_id).artifacts
+        for file in item.files
     }
-    assert all(
-        member.outputs
-        for section in analyzed.artifacts
-        for artifact in section.artifacts
-        for member in artifact.members
-    )
-    report = ctrl.save_control.save_artifacts(tab_id, origin=CommandOrigin("gui"))
-    assert planned == {item.output.path for item in report.outputs}
-    assert all(item.status == "saved" for item in report.outputs)
-    assert all(path.is_file() for path in planned)
+    if malformed_snapshot:
+        with pytest.raises(ValueError, match="snapshot"):
+            ctrl.save_control.save_artifacts(tab_id, origin=CommandOrigin("gui"))
+        assert not any(path.exists() for path in planned)
+    else:
+        report = ctrl.save_control.save_artifacts(tab_id, origin=CommandOrigin("gui"))
+        assert planned == {item.path for item in report.outputs}
+        assert all(item.status == "saved" for item in report.outputs)
+        assert all(path.is_file() for path in planned)
+    assert source.read_bytes() == original_bytes

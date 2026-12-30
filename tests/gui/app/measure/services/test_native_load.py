@@ -29,7 +29,6 @@ from zcu_tools.gui.app.measure.services.guard import GuardService
 from zcu_tools.gui.app.measure.services.load import LoadDataError, LoadService
 from zcu_tools.gui.app.measure.services.pane_commit import (
     commit_analysis,
-    commit_post_analysis,
     commit_run,
 )
 from zcu_tools.gui.app.measure.services.post_analyze import PostAnalyzeService
@@ -40,7 +39,6 @@ from zcu_tools.gui.app.measure.services.run_analyze_control import (
 from zcu_tools.gui.app.measure.services.tab import TabService
 from zcu_tools.gui.app.measure.state import (
     AnalysisPaneState,
-    PostAnalysisPaneState,
     RunPaneState,
 )
 from zcu_tools.gui.app.measure.writeback import (
@@ -59,7 +57,6 @@ from zcu_tools.resources.document_names import PARAMETERS_FILENAME
 from zcu_tools.resources.entry import (
     AcceptedPayload,
     ResultEntry,
-    SavedPayload,
 )
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
@@ -99,7 +96,7 @@ def _native_controls(
         lambda: form_sources(session.state),
         writeback=writeback,
     )
-    load = LoadService(session.state, plan_layout=session.save_service.plan_layout)
+    load = LoadService(session.state)
     run = RunService(
         session.state,
         runner,
@@ -108,7 +105,6 @@ def _native_controls(
         gate=MagicMock(),
         devices=lambda: {},
         refresh_devices=lambda: None,
-        plan_layout=session.save_service.plan_layout,
     )
     analyze = AnalyzeService(
         session.state,
@@ -116,7 +112,6 @@ def _native_controls(
         session.bus,
         writeback,
         session.handles,
-        plan_layout=session.save_service.plan_layout,
     )
     post = PostAnalyzeService(
         session.state,
@@ -124,7 +119,6 @@ def _native_controls(
         session.bus,
         session.handles,
         writeback,
-        plan_layout=session.save_service.plan_layout,
     )
     commands = RunAnalyzeControlFacet(
         state=session.state,
@@ -164,9 +158,7 @@ def test_native_load_uses_recorded_parameters_without_prevalidating_unused_metad
     before = path.read_bytes()
     session.context.clear_context()
 
-    LoadService(
-        session.state, plan_layout=session.save_service.plan_layout
-    ).load_result("tab", str(path))
+    LoadService(session.state).load_result("tab", str(path))
 
     tab = session.state.get_tab("tab")
     assert tab.run.parameters is not None
@@ -265,9 +257,7 @@ def test_native_load_rejects_malformed_recorded_snapshot_without_empty_fallback(
     before = session.native_data_path.read_bytes()
 
     with pytest.raises(LoadDataError, match="parameter_snapshot") as caught:
-        LoadService(
-            session.state, plan_layout=session.save_service.plan_layout
-        ).load_result("tab", str(session.native_data_path))
+        LoadService(session.state).load_result("tab", str(session.native_data_path))
 
     assert str(session.native_data_path) in str(caught.value)
     assert tab.run is previous
@@ -296,7 +286,7 @@ def test_native_load_analysis_and_writeback_keep_historical_point_aliases_and_id
         point=session.context.current_point_label(),
     )
     rows = session.context.get_aliases(point=session.context.current_point_label())
-    service = LoadService(session.state, plan_layout=session.save_service.plan_layout)
+    service = LoadService(session.state)
 
     service.load_result("tab", str(path))
 
@@ -389,11 +379,12 @@ def test_native_load_ignores_missing_or_corrupted_external_source(
             ),
             storage=None if tab.run.parameters is None else tab.run.parameters.storage,
             parameters=tab.run.parameters,
+            layout=tab.run.layout,
         ),
     )
     session.save()
     events = session.entry.ledger.events()
-    service = LoadService(session.state, plan_layout=session.save_service.plan_layout)
+    service = LoadService(session.state)
     if fault == "corrupt":
         source = (
             session.entry.result_path
@@ -429,13 +420,14 @@ def test_native_load_uses_parameter_snapshot_names_not_history_summary(
             if previous.parameters is None
             else previous.parameters.storage,
             parameters=previous.parameters,
+            layout=previous.layout,
         ),
     )
     session.save()
     saved_metadata = require_metadata(tab.run)
     events = session.entry.ledger.events()
     rows = session.context.get_aliases(point=session.context.current_point_label())
-    service = LoadService(session.state, plan_layout=session.save_service.plan_layout)
+    service = LoadService(session.state)
 
     service.load_result(
         "tab",
@@ -490,6 +482,7 @@ def context_free_load_session(
             ),
             storage=tab.run.storage,
             parameters=tab.run.parameters,
+            layout=tab.run.layout,
         ),
     )
     session.save()
@@ -522,6 +515,7 @@ def context_free_load_session(
                 if tab.run.parameters is None
                 else tab.run.parameters.storage,
                 parameters=tab.run.parameters,
+                layout=tab.run.layout,
             ),
         )
         session.save()
@@ -645,7 +639,7 @@ def test_public_writeback_targets_current_entry_not_historical_source(
 
 @pytest.mark.parametrize("started_at", [None, "2026-10-08T00:00:00+00:00"])
 @pytest.mark.parametrize("completion", ["complete", "partial", "stopped", "unknown"])
-def test_native_load_retains_history_and_resaves_captured_source(
+def test_native_load_retains_history(
     tmp_path: Path,
     qapp: QApplication,
     completion: Literal["complete", "partial", "stopped", "unknown"],
@@ -665,6 +659,7 @@ def test_native_load_retains_history_and_resaves_captured_source(
                 ),
                 storage=session.state.get_tab("tab").run.storage,
                 parameters=session.state.get_tab("tab").run.parameters,
+                layout=session.state.get_tab("tab").run.layout,
             ),
         )
         initial_report = session.save()
@@ -674,9 +669,7 @@ def test_native_load_retains_history_and_resaves_captured_source(
         path = session.native_data_path
         stored = datafile.load(path)
         events = session.entry.ledger.events()
-        service = LoadService(
-            session.state, plan_layout=session.save_service.plan_layout
-        )
+        service = LoadService(session.state)
         outcome = service.load_result("tab", str(path))
         original_capture = session.state.get_tab("tab").run.parameters
         other = ResultEntry.create(
@@ -700,179 +693,9 @@ def test_native_load_retains_history_and_resaves_captured_source(
         assert tab.run.parameters is original_capture
         assert session.entry.ledger.events() == events
 
-        report = session.save()
 
-        assert report.run_id == metadata_from_container(stored).run_id
-        saved = metadata_from_container(datafile.load(path))
-        assert saved == metadata_from_container(stored)
-        assert all(event.kind == "saved" for event in session.entry.ledger.events())
-        assert not other.ledger.events()
-
-
-@pytest.mark.parametrize("save_all", [False, True])
-def test_loaded_same_entry_different_point_resaves_original_run(
-    tmp_path: Path, qapp: QApplication, save_all: bool
-) -> None:
-    with native_save_session(tmp_path, qapp) as session:
-        session.save()
-        source = session.native_data_path
-        stored = metadata_from_container(datafile.load(source))
-        assert stored.snapshot.point == "p"
-        session.entry.new_point("destination-point")
-        control = session.context
-        control.use_point("destination-point")
-        tab = session.state.get_tab("tab")
-        service = LoadService(
-            session.state, plan_layout=session.save_service.plan_layout
-        )
-        service.load_result("tab", str(source))
-        assert tab.run.confirmed_run_id is None
-        planned_copies: tuple[Path, ...] = ()
-        if save_all:
-            declare_panes(session, ("fit",))
-            post_plots = Plots(NonPresentingHost())
-            post_plots.subplots(num="post")
-            post_plots.finish(present=False)
-            commit_post_analysis(
-                session.state,
-                "tab",
-                PostAnalysisPaneState(
-                    result=PostSummary(), plots=post_plots, params=PaneParams(4.0)
-                ),
-            )
-            planned_copies = tuple(
-                output.path
-                for section in session.state.get_artifact_snapshots("tab")
-                for artifact in section.artifacts
-                for member in artifact.members
-                for output in member.outputs
-                if output.format == "png"
-                and output.path.is_relative_to(session.entry.result_path)
-            )
-            assert planned_copies
-            assert all(
-                path.parent
-                == session.entry.result_path
-                / "points"
-                / stored.snapshot.point
-                / "figures"
-                for path in planned_copies
-            )
-        previous_events = session.entry.ledger.events()
-
-        save = session.save_artifacts if save_all else session.save
-        report = save()
-
-        assert report.run_id == stored.run_id
-        assert all(item.status == "saved" for item in report.outputs)
-        assert (
-            next(
-                item.output.path
-                for item in report.outputs
-                if item.output.format == "data_h5"
-            )
-            == source
-        )
-        saved = metadata_from_container(datafile.load(source))
-        assert require_metadata(tab.run) == saved
-        assert tab.run.confirmed_run_id == stored.run_id
-        assert tab.run.parameters is not None and tab.run.parameters.target is None
-        assert tab.run.storage is None
-        events = session.entry.ledger.events()
-        assert events[:-1] == previous_events
-        event = events[-1]
-        assert event.kind == "saved"
-
-        assert isinstance(event.payload, SavedPayload)
-        assert event.payload.run_id == stored.run_id
-        record = session.entry.ledger.get(event.id).record
-        assert record is not None
-        assert record["point"] == stored.snapshot.point
-        assert list((session.entry.database_path / "runs").iterdir()) == [source.parent]
-        if save_all:
-            copies = [
-                item.output.path
-                for item in report.outputs
-                if item.output.format == "png"
-                and item.output.path.is_relative_to(session.entry.result_path)
-            ]
-            assert len(copies) == 2
-            assert all(
-                path.parent == session.entry.result_path / "points" / "p" / "figures"
-                for path in copies
-            )
-            assert all(path.is_file() for path in copies)
-
-
-@pytest.mark.parametrize("save_all", [False, True])
-def test_loaded_foreign_selection_saves_recorded_names_and_historical_metadata(
-    tmp_path: Path,
-    qapp: QApplication,
-    save_all: bool,
-) -> None:
-    with native_save_session(tmp_path, qapp) as session:
-        session.save()
-        source = session.native_data_path
-        destination = ResultEntry.create(
-            "destination",
-            result_root=tmp_path / "Destination",
-            database_root=tmp_path / "DestinationDB",
-        )
-        destination.new_point("destination-point")
-        session.context.install_entry(destination)
-        control = session.context
-        control.use_point("destination-point")
-        tab = session.state.get_tab("tab")
-        captured = capture_focus(control).capture_storage()
-        assert captured.point == "destination-point"
-        service = LoadService(
-            session.state, plan_layout=session.save_service.plan_layout
-        )
-        service.load_result("tab", str(source))
-        assert require_metadata(tab.run) == metadata_from_container(
-            datafile.load(source)
-        )
-        assert tab.run.parameters is not None and tab.run.parameters.target is None
-        assert tab.run.storage is None
-        source_events = session.entry.ledger.events()
-        history = require_metadata(tab.run)
-        if save_all:
-            declare_panes(session, ("fit",))
-        planned_paths = {
-            output.path
-            for section in session.state.get_artifact_snapshots("tab")
-            for artifact in section.artifacts
-            for member in artifact.members
-            for output in member.outputs
-        }
-
-        save = session.save_artifacts if save_all else session.save
-        report = save()
-
-        assert report.run_id == history.run_id
-        assert all(item.status == "saved" for item in report.outputs)
-        assert planned_paths
-        saved_data = next(
-            item.output.path
-            for item in report.outputs
-            if item.output.format == "data_h5"
-        )
-        assert saved_data == source
-        assert metadata_from_container(datafile.load(saved_data)) == history
-        assert require_metadata(tab.run) == history
-        assert tab.run.storage is None
-        assert session.entry.ledger.events()[:-1] == source_events
-        assert destination.ledger.events() == ()
-        event = session.entry.ledger.events()[-1]
-        assert event.kind == "saved"
-        assert isinstance(event.payload, SavedPayload)
-        assert event.payload.run_id == history.run_id
-        assert tab.run.confirmed_run_id == history.run_id
-
-
-@pytest.mark.parametrize("save_all", [False, True])
-def test_unselected_entry_load_and_save_use_recorded_history(
-    tmp_path: Path, qapp: QApplication, save_all: bool
+def test_load_into_an_unselected_entry_writes_nothing(
+    tmp_path: Path, qapp: QApplication
 ) -> None:
     with native_save_session(tmp_path, qapp) as session:
         session.save()
@@ -880,7 +703,6 @@ def test_unselected_entry_load_and_save_use_recorded_history(
         path = session.native_data_path
         stored = datafile.load(path)
         session.context.install_entry(session.entry)
-        control = session.context
         assert session.state.session_env.parameters is not None
         assert session.state.session_env.parameters.target is not None
         assert session.state.session_env.parameters.target.point is None
@@ -890,10 +712,7 @@ def test_unselected_entry_load_and_save_use_recorded_history(
             for p in tmp_path.rglob("*")
             if p.is_file()
         }
-        events = session.entry.ledger.events()
-        service = LoadService(
-            session.state, plan_layout=session.save_service.plan_layout
-        )
+        service = LoadService(session.state)
 
         outcome = service.load_result("tab", str(path))
 
@@ -909,56 +728,35 @@ def test_unselected_entry_load_and_save_use_recorded_history(
         assert tab.run.storage is None
         assert tab.analysis.result is None
         assert tab.post_analysis.result is None
-        assert tab.artifacts.snapshot()
-        assert all(
-            member.outputs
-            for section in tab.artifacts.snapshot()
-            for artifact in section.artifacts
-            for member in artifact.members
-        )
         assert {
             p.relative_to(tmp_path): p.read_bytes()
             for p in tmp_path.rglob("*")
             if p.is_file()
         } == before
-        control.use_point("p")
-        save = session.save_artifacts if save_all else session.save
-        report = save()
-        assert all(item.status == "saved" for item in report.outputs)
-        assert (
-            next(
-                item.output.path
-                for item in report.outputs
-                if item.output.format == "data_h5"
-            )
-            == path
-        )
-        assert metadata_from_container(datafile.load(path)) == metadata_from_container(
-            stored
-        )
-        assert session.entry.ledger.events()[:-1] == events
 
 
-def test_native_experiment_mismatch_keeps_previous_result_and_history(
-    tmp_path: Path, qapp: QApplication
+@pytest.mark.parametrize(
+    ("doc", "field", "value"),
+    [("metadata", "experiment", "test/different"), ("comment", "text", 7)],
+)
+def test_file_of_another_kind_keeps_previous_result_and_history(
+    tmp_path: Path, qapp: QApplication, doc: str, field: str, value: str | int
 ) -> None:
     with native_save_session(tmp_path, qapp) as session:
         tab = session.state.get_tab("tab")
         session.save()
         path = session.native_data_path
         stored = datafile.load(path)
-        stored.docs["metadata"]["experiment"] = "test/different"
+        stored.docs[doc][field] = value
         datafile.save(path, stored, replace=True)
         old_run = tab.run
-        service = LoadService(
-            session.state, plan_layout=session.save_service.plan_layout
-        )
+        service = LoadService(session.state)
 
         with pytest.raises(LoadDataError) as error:
             service.load_result("tab", str(path))
 
         assert error.value.reason_code == "invalid_data_file"
-        assert "test/different" in str(error.value)
+        assert str(value) in str(error.value)
         assert tab.run is old_run
 
 
@@ -968,9 +766,7 @@ def test_unreadable_native_load_keeps_previous_result_and_history(
     with native_save_session(tmp_path, qapp) as session:
         tab = session.state.get_tab("tab")
         old_run = tab.run
-        service = LoadService(
-            session.state, plan_layout=session.save_service.plan_layout
-        )
+        service = LoadService(session.state)
 
         with pytest.raises(LoadDataError) as error:
             service.load_result("tab", str(tmp_path / "missing.h5"))

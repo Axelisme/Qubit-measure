@@ -8,13 +8,13 @@ from unittest.mock import MagicMock
 
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.device import BaseDevice
+from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
     AdapterCapabilities,
     ContextReadiness,
     RunRequest,
 )
-from zcu_tools.gui.app.measure.artifacts import LayoutPlanner
 from zcu_tools.gui.app.measure.events.run import RunFinishedPayload, RunStartedPayload
 from zcu_tools.gui.app.measure.events.tab import TabInteractionChangedPayload
 from zcu_tools.gui.app.measure.registry import RegisteredAdapter
@@ -57,6 +57,8 @@ def make_state(
     adapter = MagicMock()
     adapter.run.return_value = RunRecord(None, object())
     adapter.capabilities = AdapterCapabilities()
+    adapter.experiment_tag = "test/native"
+    adapter.save_stem.return_value = "any"
     state.add_tab(
         tab_id,
         Session(
@@ -75,19 +77,21 @@ def make_plots() -> Plots:
 def make_inputs(state: State, tab_id: str, adapter: RegisteredAdapter) -> RunInputs:
     ctx = state.session_env
     parameters = ctx.parameters
+    assert parameters is not None
     return RunInputs(
         tab_id=tab_id,
         adapter_name=state.get_tab(tab_id).adapter_name,
         request=RunRequest(
             soc=ctx.soc,
             soccfg=ctx.soccfg,
-            cfg_context=None
-            if parameters is None
-            else parameters.library.validation_context(),
+            cfg_context=parameters.library.validation_context(),
         ),
         accepted_cfg=state.get_tab(tab_id).cfg.accept(),
         adapter=adapter,
         parameters=parameters,
+        snapshot=RunSnapshot(entry_name="entry", point="working", roles={}),
+        storage=parameters.capture_storage(),
+        stem="any",
     )
 
 
@@ -141,7 +145,6 @@ def make_run_service(
     *,
     fail_submit: bool = False,
     devices: Mapping[str, BaseDevice[Any]] | None = None,
-    plan_layout: LayoutPlanner | None = None,
 ) -> tuple[RunService, OperationGate, FakeBg, OperationHandles]:
     bg = FakeBg(fail_submit=fail_submit)
     bus = bg.bus
@@ -157,7 +160,6 @@ def make_run_service(
         gate=gate,
         devices=lambda: {} if devices is None else devices,
         refresh_devices=lambda: None,
-        plan_layout=plan_layout,
     )
     return svc, gate, bg, handles
 

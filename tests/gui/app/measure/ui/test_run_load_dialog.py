@@ -1,6 +1,7 @@
 """User selection and native history filters at the Qt Load dialog seam."""
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -36,9 +37,19 @@ from tests.gui.app.measure.ui._qt_interactions import modal_action
 @pytest.fixture
 def rows(tmp_path: Path) -> tuple[SavedRunInfo, ...]:
     return (
-        SavedRunInfo("r1", "p", "scan", "2026-10-08T01:00:00Z", tmp_path / "r1.h5"),
-        SavedRunInfo("r2", "p", "fit", "2026-10-09T02:00:00Z", tmp_path / "r2.h5"),
-        SavedRunInfo("r3", "other", "scan", "2026-10-09T03:00:00Z", tmp_path / "r3.h5"),
+        SavedRunInfo(
+            "r1", "p", "scan", datetime(2026, 10, 8, 1, tzinfo=UTC), tmp_path / "r1.h5"
+        ),
+        SavedRunInfo(
+            "r2", "p", "fit", datetime(2026, 10, 9, 2, tzinfo=UTC), tmp_path / "r2.h5"
+        ),
+        SavedRunInfo(
+            "r3",
+            "other",
+            "scan",
+            datetime(2026, 10, 9, 3, tzinfo=UTC),
+            tmp_path / "r3.h5",
+        ),
     )
 
 
@@ -263,8 +274,11 @@ def test_dialog_filters_native_history_and_selects_file(
     assert table.rowCount() == 1
     point.setCurrentIndex(0)
     assert table.rowCount() == 2
-    time.setText("2026-10-09")
+    started = datetime(2026, 10, 9, 3, tzinfo=UTC).astimezone()
+    time.setText(f"{started:%Y-%m-%d %H}")
     assert table.rowCount() == 1
+    shown = table.item(0, 3)
+    assert shown is not None and shown.text() == f"{started:%Y-%m-%d %H:%M:%S}"
     table.selectRow(0)
     assert load.isEnabled()
     load.click()

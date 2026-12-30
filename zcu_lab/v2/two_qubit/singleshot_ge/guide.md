@@ -38,7 +38,7 @@ If a qubit cannot be calibrated, the IQ panels remain and the reason replaces th
 
 ## Next step
 
-The writeback replaces the two qubits' classifiers and readout fidelities in `$mux.module.readout`. A circle calibration saves the centers, radius and a 3×3 confusion matrix. A linear calibration saves the angle, threshold and a 2×2 confusion matrix. The per-qubit matrices remove the fitted preparation errors; the joint figure shows the measured fractions. Other tones, frequencies, gains and times stay unchanged. Nothing is proposed unless both qubits have a calibration. An unchecked proposal has a note that explains what to review.
+The writeback replaces the two qubits' classifiers and readout fidelities in `$mux.module.readout`. A circle calibration saves the centers, radius and a 3×3 confusion matrix. A linear calibration saves the angle, threshold and a 2×2 confusion matrix. The per-qubit matrices remove the fitted preparation errors; the joint figure shows the measured fractions. Everything else is written as this Run used it. Edits made to that library module after the Run are overwritten; check **Changes from library**. Nothing is proposed unless both qubits have a calibration. An unchecked proposal has a note that explains what to review.
 
 If a shift is above 10%, the note warns that the correction is inaccurate, because it treats the two qubits separately. The proposal can still be applied. To reduce the shift, change the readout frequencies or gains, then calibrate again.
 

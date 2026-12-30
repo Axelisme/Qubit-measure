@@ -141,9 +141,6 @@ class RecordingHost:
     def refresh_predictor_panel(self) -> None:
         self._log.add("host", "refresh_predictor_panel")
 
-    def handle_save_data_finished(self, payload: object) -> None:
-        self._log.add("host", "handle_save_data_finished", payload)
-
     def refresh_startup(self, payload: StartupChangedPayload) -> None:
         self._log.add("host", "refresh_startup", payload)
 
@@ -651,21 +648,3 @@ def test_ml_changed_has_no_main_window_reaction() -> None:
     bus.emit(MlChangedPayload(binding_id=1, content_changed=True, fault=None))
 
     assert log.calls == []
-
-
-def test_save_data_finished_payload_is_routed_with_exact_payload() -> None:
-    from zcu_tools.gui.app.measure.events.completion import SaveDataFinishedPayload
-
-    coordinator, log, _ctrl, _host = _coordinator()
-    bus = BaseEventBus()
-    coordinator.bind(bus)
-    payload = SaveDataFinishedPayload(tab_id="tab-1", data_path="/tmp/a.h5", error=None)
-    bus.emit(payload)
-    assert log.calls == [call("host", "handle_save_data_finished", payload)]
-    # Verify error propagation is routed unchanged
-    log.calls.clear()
-    payload_failed = SaveDataFinishedPayload(
-        tab_id="tab-1", data_path="/tmp/b.h5", error="disk full"
-    )
-    bus.emit(payload_failed)
-    assert log.calls == [call("host", "handle_save_data_finished", payload_failed)]

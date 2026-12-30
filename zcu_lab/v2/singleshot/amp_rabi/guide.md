@@ -22,6 +22,6 @@ Use the projected IQ histogram and fitted confusion matrix to check g/e separati
 
 ## Next step
 
-If the scan misses a full oscillation, widen it before relying on the fitted gains. A valid joint fit with finite calibration can propose a full circle classifier on the bound readout module (on the sole tone for Mux); it does not write the drive gain. The measured readout settings must match the captured module apart from its classifier.
+If the scan misses a full oscillation, widen it before relying on the fitted gains. A valid joint fit with finite calibration proposes the readout settings this Run used, with a full circle classifier (on the sole tone for Mux), for the readout module bound at Run. It does not write the drive gain.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

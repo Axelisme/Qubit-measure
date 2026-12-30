@@ -6,6 +6,8 @@
 
 日期為 2026-10-27。範圍是 GUI、Notebook run 保存與 workflow Labber export 的 comment，以及 Labber 檔名與單次 native run 目錄名。Container 內容格式、ledger、component record table、workflow 雙側 root 與 raw operation 檔名不變。
 
+自 2026-12-30 起，框架接上 run ID，重存覆寫同一份 Labber，見[單次 Run 重存時覆寫同一份檔](2026-12-30-single-run-save.md)。
+
 ## 改前形狀
 
 Labber comment 只有 cfg、可選使用者備註與格式化時間。例如：

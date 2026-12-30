@@ -245,27 +245,25 @@ def test_cz_module_writeback_accepts_and_persists_a_gate(
     assert capture_focus(control).library.module_spec("Q1.cz") == gate
 
 
-def test_cz_module_writeback_rejects_a_gate_with_a_pulse_key(session) -> None:
+def test_cz_module_writeback_omits_a_gate_with_a_pulse_key(session) -> None:
     _entry, control, service = session
     control.set_module(require_target(capture_focus(control)), PULSE, pulse_proposal())
     capture = capture_focus(control)
     gate = cz_proposal().model_copy(update={"pulse_qubit2": PULSE})
-    destination = "Q1.cz"
 
-    with (
-        pytest.warns(
-            UserWarning,
-            match=r"Pydantic serializer warnings:[\s\S]*field_name='pulse_qubit2'",
-        ),
-        pytest.raises(ValueError, match="pulse_qubit2"),
+    with pytest.warns(
+        UserWarning,
+        match=r"Pydantic serializer warnings:[\s\S]*field_name='pulse_qubit2'",
     ):
-        service.create_draft(
-            [ModuleWriteback(destination, "CZ gate", gate)],
+        draft = service.create_draft(
+            [ModuleWriteback("Q1.cz", "CZ gate", gate)],
             parameters=capture,
             experiment_name="synthetic",
         )
 
-    assert destination not in capture_focus(control).library.module_keys()
+    assert draft.preview() == []
+    (reason,) = draft.unavailable_reasons
+    assert "pulse_qubit2" in reason
 
 
 def test_module_preview_proposes_the_spec_in_the_current_shape(session):

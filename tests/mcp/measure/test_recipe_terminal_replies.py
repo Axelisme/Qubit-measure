@@ -143,7 +143,8 @@ def test_recipe_failure_identifies_the_failed_runtime_action(
         tab = session.open_tab("synthetic")
         await tab.run()
         if failed_method == "tab.save_artifacts":
-            tab.save()
+            with tab.save_on_exit():
+                pass
         elif failed_method == "tab.get_figure":
             tab.preview()
         else:
@@ -193,7 +194,8 @@ def test_analysis_decode_failure_survives_cleanup_but_not_author_recovery(
             if not recover:
                 raise
         finally:
-            tab.save()
+            with tab.save_on_exit():
+                pass
         raise RuntimeError("author failed after recovery")
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))

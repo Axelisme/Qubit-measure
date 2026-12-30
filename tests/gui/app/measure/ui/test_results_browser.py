@@ -83,7 +83,7 @@ def test_grouping_reuses_visible_cards_and_decoded_images(
 ) -> None:
     ui = populated_browser
     ui.enter_text(value="Q2", object_name="results.search")
-    ui.click("Filter by date (UTC)")
+    ui.click("Filter by date")
     if run_focus:
         ui.click(object_name="results.figure.0")
         ui.click(object_name="results.figure.1")
@@ -125,7 +125,7 @@ def test_grouping_reuses_visible_cards_and_decoded_images(
     assert ui.observe(object_name="results.focus").text == focus
     assert ui.observe(object_name="results.current_figure").text == current
     assert ui.observe(object_name="results.search").text == "Q2"
-    assert ui.observe("Filter by date (UTC)").checked
+    assert ui.observe("Filter by date").checked
     ui.select_tab("Comparison (1)")
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 1"
     ui.select_tab("Gallery")
@@ -236,7 +236,7 @@ def test_date_range_can_be_enabled_edited_and_disabled(
         object_name="results.navigation",
     )
     run_rows = [path for path in navigation_paths(ui) if len(path) == 4]
-    assert len(run_rows) == 1 and run_rows[0][-1].startswith("bbbbbb")
+    assert [path[-1] for path in run_rows] == ["bbbbbb  ·  00:30:00"]
     ui.open_calendar(object_name="results.date_from")
     ui.choose_calendar_day(21)
     assert ui.observe(object_name="results.visible_count").text == "3 / 3 runs"
@@ -250,7 +250,7 @@ def test_date_range_can_be_enabled_edited_and_disabled(
         in ui.observe(object_name="results.feedback").text
     )
     assert ui.observe(object_name="results.visible_count").text == "0 / 3 runs"
-    ui.click("Filter by date (UTC)")
+    ui.click("Filter by date")
     assert ui.observe(object_name="results.visible_count").text == "3 / 3 runs"
 
 
@@ -352,7 +352,7 @@ def test_entry_tree_paths_keep_entries_isolated(
             ui.expand_tree(navigation_path(ui, path), object_name="results.navigation")
             path = (*path, caption)
         ui.expand_tree(navigation_path(ui, path), object_name="results.navigation")
-        path = (*path, "aaaaaa  ·  01:00:00")
+        path = (*path, "aaaaaa  ·  00:30:00")
         assert path in navigation_paths(ui)
         ui.select_tree_row(navigation_path(ui, path), object_name="results.navigation")
         assert ui.observe(object_name="results.focus").text == f"{run_id} · 1 runs"
@@ -426,7 +426,7 @@ def test_history_reuses_images_and_restores_the_matching_gallery(
 ) -> None:
     ui = populated_browser
     ui.enter_text(value="Q2", object_name="results.search")
-    ui.click("Filter by date (UTC)")
+    ui.click("Filter by date")
     ui.select_combo("Experiment → point", object_name="results.group")
     ui.click(object_name="results.figure.0")
     ui.invoke_context_action(action="Add to comparison", object_name="results.figure.0")
@@ -475,7 +475,7 @@ def test_history_reuses_images_and_restores_the_matching_gallery(
         assert reads == []
         assert decodes == []
     assert ui.observe(object_name="results.search").text == "Q2"
-    assert ui.observe("Filter by date (UTC)").checked
+    assert ui.observe("Filter by date").checked
     assert ui.observe(object_name="results.group").text == "Experiment → point"
     ui.select_tab("Comparison (1)")
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 1"
@@ -526,7 +526,7 @@ def test_filters_grouping_and_focus_history(populated_browser: ComponentDriver) 
     ui.click("All results")
     ui.enter_text(value="Q2", object_name="results.search")
     ui.select_combo("mux/readout", object_name="results.experiment")
-    ui.click("Filter by date (UTC)")
+    ui.click("Filter by date")
     ui.open_calendar(object_name="results.date_from")
     ui.choose_calendar_day(22)
     assert ui.observe(object_name="results.focus").text == "All results · 2 runs"
@@ -684,6 +684,7 @@ def load_browser(
                 if tab.run.parameters is None
                 else tab.run.parameters.storage,
                 parameters=tab.run.parameters,
+                layout=tab.run.layout,
             ),
         )
     session.save()

@@ -7,16 +7,14 @@ import pytest
 from qtpy.QtCore import QEvent, Qt
 from qtpy.QtGui import QKeyEvent
 from qtpy.QtWidgets import QApplication, QLineEdit, QTextEdit
-from zcu_tools.experiment.artifacts import ArtifactRef, OutputResult, SaveReport
 from zcu_tools.gui.app.measure.artifacts import ArtifactSaveCenter, SaveStatus
 from zcu_tools.gui.app.measure.controller import Controller
-from zcu_tools.gui.app.measure.events.completion import SaveDataFinishedPayload
 from zcu_tools.gui.app.measure.services.pane_commit import commit_analysis, commit_run
 from zcu_tools.gui.app.measure.state import AnalysisPaneState, RunPaneState
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.expected_error import FailedPreconditionError
-from zcu_tools.resources.entry import Output
+from zcu_tools.gui.session.context_types import CommandOrigin
 
 from tests.gui._png import png_size, reading_png_size
 from tests.gui._user_input import ComponentDriver
@@ -26,8 +24,6 @@ from tests.gui.app.measure._native_save_support import (
     PaneParams,
     PaneSummary,
 )
-
-_RUN = ArtifactRef("run", "measurement_data")
 
 
 def test_named_selection_drives_screenshot_and_survives_same_collection_refresh(
@@ -66,17 +62,12 @@ def test_named_selection_drives_screenshot_and_survives_same_collection_refresh(
     assert (
         window.take_figure_screenshot_for_subtab(tab_id, "analysis") == diagnostic_png
     )
-    analysis = next(
-        section for section in snap.artifacts if section.section == "analysis"
-    )
-    assert [artifact.ref for artifact in analysis.artifacts] == [
-        ArtifactRef("analysis", "results")
+    [_, analysis] = snap.artifacts
+    assert [file.path.name for file in analysis.files] == [
+        "analysis_results_fit.png",
+        "analysis_results_diagnostic.png",
+        "analysis.json",
     ]
-    assert [
-        member.key.member_name
-        for member in analysis.artifacts[0].members
-        if member.key.member == "figure"
-    ] == ["fit", "diagnostic"]
 
     replacement = Plots(NonPresentingHost())
     replacement.subplots(num="new-fit")
@@ -102,7 +93,7 @@ def test_named_selection_drives_screenshot_and_survives_same_collection_refresh(
     cleared = ctrl.tab_control.get_tab_snapshot(tab_id)
     window.refresh_tab_figure(tab_id, cleared)
     window.refresh_tab_interaction(tab_id, cleared)
-    assert [section.section for section in cleared.artifacts] == ["run"]
+    assert [item.name for item in cleared.artifacts] == ["data"]
     with pytest.raises(FailedPreconditionError, match="no selected figure"):
         window.take_figure_screenshot_for_subtab(tab_id, "analysis")
 
@@ -144,32 +135,18 @@ def test_load_data_gates(
         assert center.load_button.isEnabled() is enabled
 
 
-def test_remote_save_completion_refreshes_state_owned_status(
+def test_remote_save_refreshes_the_shown_status(
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
 ) -> None:
-    session, ctrl, window, tab_id = live_ui
+    _, ctrl, window, tab_id = live_ui
     tab = window.findChild(ExpTabWidget)
     center = window.findChild(ArtifactSaveCenter)
     assert tab is not None and center is not None
     assert tab.has_unsaved_data()
-    before = ctrl.tab_control.get_tab_snapshot(tab_id)
-    report = ctrl.save_control.save_data(tab_id, origin=GUI_ORIGIN)
-    after = ctrl.tab_control.get_tab_snapshot(tab_id)
-    assert after.artifacts[0].artifacts[0].status is SaveStatus.SAVED
-    # Restore the view alone: the completion must read already-committed State.
-    center.update_interaction(before)
-    assert tab.has_unsaved_data()
-    data = next(
-        output for output in report.outputs if output.output.format == "data_h5"
-    )
-    session.bus.emit(
-        SaveDataFinishedPayload(
-            tab_id=tab_id, data_path=str(data.output.path), report=report
-        )
-    )
+    report = ctrl.save_control.save_artifacts(tab_id, origin=CommandOrigin("mcp"))
     assert not tab.has_unsaved_data()
     paths = [edit.toolTip() for edit in center.findChildren(QLineEdit)]
-    assert paths == [str(output.output.path) for output in report.outputs]
+    assert paths == [str(output.path) for output in report.outputs]
 
 
 def test_live_comment_typing_preserves_undo_through_state_projection(
@@ -178,14 +155,14 @@ def test_live_comment_typing_preserves_undo_through_state_projection(
 ) -> None:
     session, ctrl, window, tab_id = live_ui
     ctrl.save_control.set_comment(tab_id, "original")
-    report = ctrl.save_control.save_data(tab_id, origin=GUI_ORIGIN)
+    report = ctrl.save_control.save_artifacts(tab_id, origin=GUI_ORIGIN)
     window.refresh_tab_interaction(tab_id)
     center = window.findChild(ArtifactSaveCenter)
     assert center is not None
     editor = center.findChild(QTextEdit)
     assert editor is not None
     center.set_comment_text("programmatic")
-    assert session.state.get_tab(tab_id).save.comment == "original"
+    assert session.state.get_tab(tab_id).run.comment == "original"
     window.refresh_tab_interaction(tab_id)
     assert editor.toPlainText() == "original"
     editor.setFocus()
@@ -201,8 +178,8 @@ def test_live_comment_typing_preserves_undo_through_state_projection(
         )
     qapp.processEvents()
     assert editor.toPlainText() == "orig!inal"
-    assert session.state.get_tab(tab_id).save.comment == "orig!inal"
-    dirty = ctrl.tab_control.get_tab_snapshot(tab_id).artifacts[0].artifacts[0]
+    assert session.state.get_tab(tab_id).run.comment == "orig!inal"
+    dirty = ctrl.tab_control.get_tab_snapshot(tab_id).artifacts[0]
     assert dirty.status is SaveStatus.UNSAVED_CHANGES
     assert editor.textCursor().position() == 5
     document = editor.document()
@@ -211,17 +188,17 @@ def test_live_comment_typing_preserves_undo_through_state_projection(
     assert editor.textCursor().position() == 5
     editor.undo()
     qapp.processEvents()
-    assert session.state.get_tab(tab_id).save.comment == "original"
+    assert session.state.get_tab(tab_id).run.comment == "original"
     assert (
-        ctrl.tab_control.get_tab_snapshot(tab_id).artifacts[0].artifacts[0].status
+        ctrl.tab_control.get_tab_snapshot(tab_id).artifacts[0].status
         is SaveStatus.UNSAVED_CHANGES
     )
     assert [edit.toolTip() for edit in center.findChildren(QLineEdit)] == [
-        str(output.output.path) for output in report.outputs
+        str(output.path) for output in report.outputs
     ]
-    ctrl.save_control.save_data(tab_id, origin=GUI_ORIGIN)
+    ctrl.save_control.save_artifacts(tab_id, origin=GUI_ORIGIN)
     assert (
-        ctrl.tab_control.get_tab_snapshot(tab_id).artifacts[0].artifacts[0].status
+        ctrl.tab_control.get_tab_snapshot(tab_id).artifacts[0].status
         is SaveStatus.SAVED
     )
     ctrl.save_control.set_comment(tab_id, "external edit")
@@ -246,27 +223,11 @@ def test_tab_close_query_reads_only_data_artifact(
     session, ctrl, window, tab_id = live_ui
     tab = window.findChild(ExpTabWidget)
     assert tab is not None
+    if status is SaveStatus.PARTIALLY_SAVED:
+        session.entry.database_path.mkdir(parents=True)
+        (session.entry.database_path / "Labber").write_text("in the way")
     if status is not SaveStatus.NOT_SAVED:
-        current = ctrl.tab_control.get_tab_snapshot(tab_id)
-        outputs = tuple(
-            OutputResult(
-                member.key,
-                Output(output.format, output.path),
-                "failed"
-                if status is SaveStatus.PARTIALLY_SAVED and index == 1
-                else "saved",
-                "blocked output"
-                if status is SaveStatus.PARTIALLY_SAVED and index == 1
-                else None,
-            )
-            for section in current.artifacts
-            for artifact in section.artifacts
-            for member in artifact.members
-            for index, output in enumerate(member.outputs)
-        )
-        session.state.commit_save_report(
-            tab_id, SaveReport(session.metadata.run_id, outputs)
-        )
+        ctrl.save_control.save_artifacts(tab_id, origin=GUI_ORIGIN)
         if status is SaveStatus.UNSAVED_CHANGES:
             ctrl.save_control.set_comment(tab_id, "changed")
     commit_analysis(
@@ -275,15 +236,8 @@ def test_tab_close_query_reads_only_data_artifact(
         AnalysisPaneState(result=PaneSummary(), plots=None, params=PaneParams()),
     )
     current = ctrl.tab_control.get_tab_snapshot(tab_id)
-    assert (
-        next(
-            artifact.status
-            for section in current.artifacts
-            for artifact in section.artifacts
-            if artifact.ref == _RUN
-        )
-        is status
-    )
+    assert current.artifacts[0].name == "data"
+    assert current.artifacts[0].status is status
     window.refresh_tab_interaction(tab_id, current)
     assert tab.has_unsaved_data() is unsaved
     commit_run(session.state, tab_id, RunPaneState())

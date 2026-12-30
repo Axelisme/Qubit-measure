@@ -1,7 +1,7 @@
 """The cfg/comment envelope stored in Labber's root comment."""
 
 import json
-import time
+from datetime import datetime
 
 from pydantic import TypeAdapter
 
@@ -16,6 +16,7 @@ def encode_labber_comment(
     comment: str | None = None,
     *,
     snapshot: JsonObject | None = None,
+    measured_at: datetime | None = None,
 ) -> str:
     """Encode the root comment with cfg values and a local formatting timestamp.
 
@@ -34,5 +35,6 @@ def encode_labber_comment(
         envelope["snapshot"] = _CFG_JSON.validate_python(snapshot, strict=True)
     if comment is not None:
         envelope["comment"] = comment
-    envelope["timestamp"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    moment = datetime.now() if measured_at is None else measured_at.astimezone()
+    envelope["timestamp"] = moment.strftime("%Y-%m-%d %H:%M:%S")
     return json.dumps(envelope, indent=2, allow_nan=False)

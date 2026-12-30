@@ -561,11 +561,6 @@ class RecipeRuntime:
                 return AnalysisResult(None, status="failed", reason=analysis.reason)
             return AnalysisResult(TypeAdapter(result).validate_python(analysis.result))
 
-    def save(self, tab: str) -> SaveResult:
-        """Save this Run's outputs not yet saved and retain the per-file results."""
-        with self._failure_phase("image_save"):
-            return self._save(self._current_runs[tab])
-
     @contextmanager
     def save_on_exit(self, tab: str) -> Generator[None]:
         """Save the Run captured on entry once and retain any escaping diagnostic."""
@@ -601,7 +596,7 @@ class RecipeRuntime:
     def _save(self, run: RunAttempt) -> SaveResult:
         reply = self._tools.gui.send_gui_rpc(
             "tab.save_artifacts",
-            {"tab_id": run.tab, "artifacts": "all"},
+            {"tab_id": run.tab},
             run_operation_handle=run.handle,
         )
         report = TypeAdapter(SaveReport).validate_python(reply)

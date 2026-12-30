@@ -147,20 +147,17 @@ Global、point 與 template 另須使用 caller 提供的目前 `schema_version`
 
 ### SaveLayout
 
-[`SaveLayout`](save_layout.py) 用 exact entry paths、caller stem、選填 point 與帶時區 `saved_at` 算目的地。不建檔、不從 stem 推斷歷史身分、不查 ledger。`ArtifactKey` 有 section、name、member kind；figure 與 analysis 另有 `member_name`。拒絕非法段或 symlink 逃逸。
+[`SaveLayout`](save_layout.py) 列出一個 Run 的各檔路徑。`SaveLayout.for_run` 用 entry 的 Database 目錄、檔名前段、run ID 和帶時區的量測開始時間建立，一個 Run 只建一次。不建檔，也不看目的地有沒有檔案。前段、run ID 或圖名不是單一合法路徑段時拋 `ValueError`。
 
-| 產物 | 目的地與順序 |
+| 檔案 | 位置 |
 | --- | --- |
-| Data | 先 `Database/<name>/runs/<stem>/data.h5`，再當地日期樹 `Labber/YYYY/MM/Data_MMDD/<stem>.hdf5`。Labber 初始檔已存在才用 numeric suffix，不保留檔名。 |
-| Figure | 先 Run 的 `figures/<圖名>.png`，再 Result 的 point 或 global `figures/<stem>_<圖名>.png`。 |
-| Analysis | Run 的 `analysis/<member_name>.json`，不按 section 或 name 分開。 |
+| 數據 | `runs/<前段>_<run ID>/data.h5` |
+| 圖 | 同一個 Run 目錄的 `figures/<artifact 名字>_results_<圖名>.png` |
+| 分析 | 同一個 Run 目錄的 `analysis/<artifact 名字>.json` |
+| Labber | `Labber/YYYY/MM/Data_MMDD/<前段>_<run ID>.hdf5`，日期是量測開始的當地日期 |
 
-圖名直接以底線接 section、name、member_name，不跳脫 token。不同 figure key 撞名就報錯並指名兩 key，不自動改名。Data 與 analysis 可共用目的地。每次選集建新 layout，執行順序、覆寫與失敗隔離由保存 caller 負責，見 [ADR-0063〈Run 輸出位置與 writer 權責〉](../../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
-
-### bind_run_outputs
-
-[`bind_run_outputs`](storage.py) 用目前 roots 和歷史名稱，不開原資料或現選 point。只有 `entry_name=None` 用 `unnamed_entry`，空字串不接受；`point=None` 是 entry 層圖副本。`layout` 不建目錄；`prepare_ledger` 才建 Result 輸出並綁 ledger，不造 global 或 point 文件。
+開啟的檔案用 `SaveLayout(run_path=<該檔的目錄>, labber=None)`，圖和分析放在它旁邊。寫檔與覆寫由[存檔層](../../experiment/README.md#保存一組產物)負責，規則見 [ADR-0063〈Run 輸出位置與 writer 權責〉](../../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
 
 ### default_save_stem
 
-[`SaveContext`](save_names.py) 提供完整 frontend name、完整歷史 run ID、point、roles、cfg values 與 `saved_at`。`default_save_stem` 將名稱的 `/` 改為 `.`，展平有序 roles 並以 `-` 接名稱。預設 stem 用 `_` 接 dotted name、角色和完整 run ID，無角色就省該段。自訂 callback 的結果原樣交給 [SaveLayout](#savelayout)，不另外加前綴或 ID；自訂命名者負責讓不同 Run 不撞名。
+[`SaveContext`](save_names.py) 提供完整 frontend name、point、roles 和 cfg values。`default_save_stem` 將名稱的 `/` 改為 `.`，展平有序 roles 並以 `-` 接名稱，兩段以 `_` 相接；無角色就省略該段。自訂 callback 也只回傳前段，由 [SaveLayout](#savelayout) 接上 run ID。

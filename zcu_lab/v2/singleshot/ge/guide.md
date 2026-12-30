@@ -42,6 +42,6 @@ In **Post-Analysis**, choose **Classifier**: `circle` saves centers, radius and 
 
 Primary writes only g/e centers as a circle. Applying it after Post replaces the complete calibration with that centers-only circle. Both stages save Primary's assignment score to `metadata.fidelity`; the fitted width `ge_s` stays in the analysis result. You can accept Post on its own. The recipe uses circle by default and asks separately for each stage.
 
-The measured readout settings must match the captured library module apart from its classifier and metadata. Changing readout settings does not invalidate the stored classifier automatically. Rerun GE and Post before using it with the new settings.
+Writeback proposes the readout settings this Run used together with the new calibration, for the readout module bound at Run. If you changed the gain in the form, applying also writes that gain to the library. **Changes from library** lists every difference. If no readout module was bound or the saved settings cannot be read, Analyze still shows the result and **Writeback** names the reason. Changing readout settings later does not invalidate the stored classifier automatically. Rerun GE and Post before using it with the new settings.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

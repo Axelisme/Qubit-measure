@@ -37,6 +37,7 @@ from zcu_tools.gui.app.measure.services.load import LoadTabResultOutcome
 from zcu_tools.gui.app.measure.services.results_index import ResultRun, ResultsIndex
 from zcu_tools.gui.app.measure.services.results_index_owner import ResultsScanState
 from zcu_tools.gui.lifetime import LifetimeScope
+from zcu_tools.gui.local_time import local_time
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 from .results_comparison import ResultsComparison
@@ -312,7 +313,7 @@ class ResultsBrowser(QWidget):
         self._search.textChanged.connect(self._render)
         layout.addWidget(self._search, 1)
         dates = QHBoxLayout()
-        self._dates_enabled = QCheckBox("Filter by date (UTC)")
+        self._dates_enabled = QCheckBox("Filter by date")
         self._dates_enabled.setObjectName("results.dates_enabled")
         dates.addWidget(self._dates_enabled)
         self._date_from = self._date_filter("results.date_from", "2000-01-01", dates)
@@ -358,7 +359,7 @@ class ResultsBrowser(QWidget):
             self._experiment.addItems(names)
             self._experiment.setCurrentText(selected)
         if not self._dates_edited and not self._dates_enabled.isChecked():
-            dates = [run.at[:10] for run in self._index.runs if run.at]
+            dates = [local_time(run.at)[:10] for run in self._index.runs if run.at]
             if dates:
                 for field, value in (
                     (self._date_from, min(dates)),
@@ -374,8 +375,8 @@ class ResultsBrowser(QWidget):
         edit.setCalendarPopup(True)
         edit.setEnabled(False)
         edit.setToolTip(
-            "Enable Filter by date (UTC), then click the date text or right-hand arrow "
-            "to choose a date. From / To are inclusive; runs without a UTC time are excluded."
+            "Enable Filter by date, then click the date text or right-hand arrow "
+            "to choose a date. From / To are inclusive; runs without a time are excluded."
         )
         self._lifetime.connect(edit.dateChanged, self._date_changed)
         layout.addWidget(edit)
@@ -482,8 +483,8 @@ class ResultsBrowser(QWidget):
             for run in self._index.runs
             if (experiment is None or self._experiment_name(run) == experiment)
             and run.matches_search(search)
-            and (not lower or (run.at is not None and run.at[:10] >= lower))
-            and (not upper or (run.at is not None and run.at[:10] <= upper))
+            and (not lower or (run.at is not None and local_time(run.at)[:10] >= lower))
+            and (not upper or (run.at is not None and local_time(run.at)[:10] <= upper))
         )
 
     def _focused(self, runs: tuple[ResultRun, ...]) -> tuple[ResultRun, ...]:
@@ -542,7 +543,7 @@ class ResultsBrowser(QWidget):
             (captions[0], first),
             (captions[1], second),
             (
-                f"{run.run_path.name[-6:]}  ·  {run.at[11:19] if run.at else 'Unknown time'}",
+                f"{run.run_path.name[-6:]}  ·  {local_time(run.at)[11:] or 'Unknown time'}",
                 replace(second, run_key=run.key),
             ),
         )
@@ -594,7 +595,7 @@ class ResultsBrowser(QWidget):
                     )
                     item.setToolTip(
                         0,
-                        f"{run.entry} / {run.point or 'Global / unknown'}\n{run.experiment or 'Unknown experiment'}\n{run.run_path.name}\n{run.at or 'Unknown time'}\n{run.run_path}",
+                        f"{run.entry} / {run.point or 'Global / unknown'}\n{run.experiment or 'Unknown experiment'}\n{run.run_path.name}\n{local_time(run.at, 'Unknown time')}\n{run.run_path}",
                     )
                     nodes[focus] = item
                 parent = nodes[focus]

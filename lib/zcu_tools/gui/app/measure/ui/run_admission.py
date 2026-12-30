@@ -27,7 +27,7 @@ def blocked_reason(
     tab's work holds the hardware.
     """
     repair_hint = "See the configuration form for errors"
-    no_entry = decision.reason in {"no_active_context", "no_context"}
+    no_entry = decision.reason == "no_active_context"
     if error_count and not no_entry:
         return repair_hint
     if not decision.allowed:

@@ -23,7 +23,6 @@ from .state import (
     RetiredPaneResources,
     RetiredRunResource,
     RunPaneState,
-    SavePaneState,
     Session,
     State,
 )
@@ -37,7 +36,6 @@ __all__ = [
     "RunPaneState",
     "AnalysisPaneState",
     "PostAnalysisPaneState",
-    "SavePaneState",
     "RetiredRunResource",
     "RetiredAnalysisResource",
     "RetiredPaneResources",

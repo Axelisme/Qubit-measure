@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from zcu_lab.v2.support.measure.ctx_helpers import optional_parameter_float
+from zcu_lab.v2.support.measure.ctx_helpers import (
+    optional_parameter_float,
+    recorded_parameters,
+)
 
 if TYPE_CHECKING:
     from zcu_tools.gui.session.parameters import DocumentSetCapture
@@ -19,13 +22,15 @@ def read_analysis_float(
 ) -> float | None:
     """Read an optional finite scalar at a canonical path from the Run capture.
 
-    Missing/null leaves return None for the core's optional analysis input.
+    Missing/null leaves, and a data file that recorded no parameters, return
+    None for the core's optional analysis input.
     Missing capture raises RuntimeError; invalid sources, aliases and values
     propagate without falling back to current globals or static calibration.
     """
     if parameters is None:
         raise RuntimeError(f"Analysis requires a captured parameter source: {path}")
-    return optional_parameter_float(parameters, path)
+    recorded = recorded_parameters(parameters)
+    return None if recorded is None else optional_parameter_float(recorded, path)
 
 
 def read_chi_kappa(parameters: DocumentSetCapture | None) -> tuple[float, float]:

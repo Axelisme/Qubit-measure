@@ -23,7 +23,7 @@ class RunSpec(Generic[ResultT, CfgT]):
     result_type is a BaseResult subclass; cfg_type is the concrete ConfigBase
     subclass, with cfg_schema_version in ASCII major.minor form. Neither
     version nor tag is inferred from the path. save_stem receives captured
-    SaveContext and returns the exact stem used by callers that choose paths.
+    SaveContext and returns the filename stem, to which SaveLayout adds the run ID.
 
     Choose labber_variables to filter Native keys in save order, or supply
     labber_builder(result) to derive channels, not both. The builder takes

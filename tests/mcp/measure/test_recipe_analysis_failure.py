@@ -41,7 +41,8 @@ def test_unhandled_analysis_failure_ends_recipe(
         await tab.run()
         fit = await tab.analyze("primary", result=Fit)
         observed.append((fit.status, fit.result, fit.reason))
-        tab.save()
+        with tab.save_on_exit():
+            pass
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))

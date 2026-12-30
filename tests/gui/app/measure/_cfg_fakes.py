@@ -1,10 +1,13 @@
 """Fixed parameter captures for application tests."""
 
 from collections.abc import Mapping
+from pathlib import Path
+from unittest.mock import MagicMock
 
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
+from zcu_tools.resources.entry import StorageBinding
 from zcu_tools.resources.entry.registry import component_registry
 from zcu_tools.resources.entry.schema import ComponentSchema, ParameterDocument
 
@@ -20,7 +23,8 @@ def parameter_capture(
     components maps native names such as R1/Q1 to existing ComponentSchema
     instances. Missing kinds are registered only while validating the point;
     pre-existing registrations retain their model identity and order on failure
-    as well as success. No source files or consumer roles are created.
+    as well as success. No source files or consumer roles are created; the
+    storage names an entry that does not exist, and its ledger is a mock.
     """
     components = {} if components is None else components
     before = component_registry.kinds()
@@ -60,4 +64,12 @@ def parameter_capture(
         point=point,
         library=library,
         target=DocumentSetRef(entry_name="entry", point="working"),
+        storage=StorageBinding(
+            entry_name="entry",
+            point="working",
+            description=None,
+            result_path=Path("pytest-tmp/result/entry").resolve(),
+            database_path=Path("pytest-tmp/Database/entry").resolve(),
+            ledger=MagicMock(),
+        ),
     )

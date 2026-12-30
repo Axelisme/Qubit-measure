@@ -98,7 +98,7 @@ def test_save_selects_data_before_start_and_supports_headless(headless):
         adapter,
         {
             "tab_id": "t",
-            "artifacts": "all",
+            "artifacts": None,
             "run_operation_id": None,
             "operation_id": None,
             "comment": None,
@@ -116,7 +116,7 @@ def test_failed_save_view_selection_does_not_start_save():
             adapter,
             {
                 "tab_id": "t",
-                "artifacts": "all",
+                "artifacts": None,
                 "run_operation_id": None,
                 "operation_id": None,
                 "comment": None,

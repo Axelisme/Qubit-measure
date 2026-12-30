@@ -150,7 +150,7 @@ def test_ftf_yaml_environment_runs_and_saves_only_public_iq(ftf_window):
     terminal = await_operation(sock, started)["result"]
     assert terminal["reason"] == "completed", terminal
     assert terminal["status"] == "finished", terminal
-    saved = call(sock, "tab.save_data", {"tab_id": tab})
+    saved = call(sock, "tab.save_artifacts", {"tab_id": tab})
     assert saved["ok"], saved
     runs = ctrl.save_control.list_saved_runs()
     assert len(runs) == 1 and runs[0].data_path is not None

@@ -23,7 +23,7 @@ from zcu_tools.gui.form import FormPath
 if TYPE_CHECKING:
     from zcu_tools.experiment.metadata import RecordedRunSelection
     from zcu_tools.gui.app.measure.adapter import AdapterCapabilities
-    from zcu_tools.gui.app.measure.artifacts import ArtifactSectionSnapshot
+    from zcu_tools.gui.app.measure.artifacts import ArtifactSnapshot
     from zcu_tools.gui.app.measure.state import (
         TabInteractionState,
     )
@@ -115,14 +115,11 @@ class SavePaneSnapshot:
     comment is the annotation draft. display_bases are the directories output
     paths are shown relative to: the parents of the Run's own result and
     database roots (so "Database/<entry>/runs/…" and "result/<entry>/…"), or
-    () when the Run has no saved-point storage. saves_to_entry is False when
-    the adapter declares no persistence (experiment_tag is None), so the Data
-    tab can say why nothing is saveable. Destinations belong to outputs.
+    () for an opened file. Destinations belong to outputs.
     """
 
     comment: str = ""
     display_bases: tuple[Path, ...] = ()
-    saves_to_entry: bool = True
 
 
 @dataclass(frozen=True)
@@ -145,7 +142,7 @@ class TabSnapshot:
     analysis: AnalysisPaneSnapshot | None = None
     post_analysis: PostAnalysisPaneSnapshot | None = None
     save: SavePaneSnapshot | None = None
-    artifacts: tuple[ArtifactSectionSnapshot, ...] = ()
+    artifacts: tuple[ArtifactSnapshot, ...] = ()
 
 
 @dataclass(frozen=True)

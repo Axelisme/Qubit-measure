@@ -13,11 +13,7 @@ from zcu_tools.gui.app.measure.adapter import (
     AdapterGuide,
     AnalysisMode,
 )
-from zcu_tools.gui.app.measure.artifacts import (
-    ArtifactSectionSnapshot,
-    ArtifactSnapshot,
-    SaveStatus,
-)
+from zcu_tools.gui.app.measure.artifacts import SaveStatus
 from zcu_tools.gui.app.measure.services import TabSnapshot
 from zcu_tools.gui.app.measure.state import TabInteractionState
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
@@ -254,25 +250,17 @@ def make_tab_snapshot(
     if data_status is None or data_status is SaveStatus.NOT_SAVED:
         return snapshot
     # Close-guard specimens retain planned paths and project the Run save facts.
-    sections: list[ArtifactSectionSnapshot] = []
-    for section in snapshot.artifacts:
-        if section.section != "run":
-            sections.append(section)
-            continue
-        artifacts: list[ArtifactSnapshot] = []
-        for artifact in section.artifacts:
-            members = tuple(
-                replace(
-                    member,
-                    outputs=tuple(
-                        replace(output, status="saved") for output in member.outputs
-                    ),
-                )
-                for member in artifact.members
-            )
-            artifacts.append(replace(artifact, status=data_status, members=members))
-        sections.append(replace(section, artifacts=tuple(artifacts)))
-    return replace(snapshot, artifacts=tuple(sections))
+    artifacts = tuple(
+        replace(
+            artifact,
+            status=data_status,
+            files=tuple(replace(file, status="saved") for file in artifact.files),
+        )
+        if artifact.name == "data"
+        else artifact
+        for artifact in snapshot.artifacts
+    )
+    return replace(snapshot, artifacts=artifacts)
 
 
 def tab_pane_tabs(tab: ExpTabWidget) -> QTabWidget:

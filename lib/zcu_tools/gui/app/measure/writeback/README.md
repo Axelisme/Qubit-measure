@@ -6,13 +6,19 @@ Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資�
 
 查目的地與分組順序，讀 [Apply](#apply)。核對預檢與已確認的寫入，讀 [Captured acceptance](#captured-acceptance)。
 
-舊 Run 擷取的 library 若是別的主版本，任何一筆提案要讀它時，draft 不含提案，`unavailable_reasons` 寫明原因；分析結果照常發布。其他錯誤仍讓分析失敗。
+**規則。** 準備提案時出任何錯，分析結果照常發布。該 draft 不含任何提案，`unavailable_reasons` 寫明原因，traceback 進 log。例如別名或 slot 沒有綁定、舊檔沒有存參數、存檔的 cfg 讀不回來。規則只在 [`WritebackService.create_draft`](service.py)，adapter 直接拋出錯誤，不自己接住。
+
+**依據。** 使用者 2026-12-30 裁定，不能寫回時圖和數值仍要顯示。
 
 ## Complete module proposals
 
-[`calibrated_module_writeback`](proposal.py) 從 Run／Load 的只讀 capture 建立完整 `ModuleWriteback`。用當次受測 cfg 核對 capture 所指的 module，排除 metadata 和本次精確更新的欄位；例如更新 `tones.1.classifier` 仍核對該 tone 的頻率和 ADC。等值 inline 副本可匹配，也可匹配以不同 child key 表示的等值 cfg；提案保留 capture 的原 child key。
+[`calibrated_module_writeback`](proposal.py) 取 Run 實際使用的 module，只換上本次校準的欄位，建立完整 `ModuleWriteback`。例如 library 的 gain 是 0.0005、Run 用 0.2，提案就是 gain 0.2 加上新的 classifier。它不和 library 比對，差異由 **Changes from library** 列給人看。Run／Load 的只讀 capture 只用來把 slot 或 alias 解析成 library key。Run cfg 裡的波形已展開，所以提案是 inline 波形，不保留原本的 child key。
 
-`metadata.<key>` 更新單個 literal key，保留同份 capture 的其他 key；值須是有限 JSON。其餘更新透過 model field path，完成後驗整份 Spec。Builder 不讀 live library。Apply 用完整提案替換，所以被替換的舊 metadata 不會自動合併，後 Apply 的完整提案也可移除前一筆寫入的欄位。**Changes from library** 比對目前與提案的葉，含 metadata 新增和移除；布林與數字分開，含點的 key 用如 `metadata["fit.ci"]` 的表示。
+`metadata.<key>` 更新單個 literal key，保留 Run cfg 帶的其他 key；readout 若在表單轉成 inline，cfg 就不帶原 module 的 metadata；值須是有限 JSON。其餘更新透過 model field path，完成後驗整份 Spec。Builder 不讀 live library。Apply 用完整提案替換，所以被替換的舊 metadata 不會自動合併，後 Apply 的完整提案也可移除前一筆寫入的欄位。**Changes from library** 比對目前與提案的葉，含 metadata 新增和移除；布林與數字分開，含點的 key 用如 `metadata["fit.ci"]` 的表示。
+
+**規則。** Analyze 和 Post-Analysis 都寫同一個 module 時，兩筆各自完整，可以只套用 Analyze。Post 的輸入有 Analyze 結果，所以它的提案也要包含 Analyze 會寫回的內容，再加上自己的結果。例如 mux GE 有一個 tone 只在 Post 失敗，Post 仍提出它的新中心。每次 Apply 都寫整個 module，後套用的取代先套用的，框架不鎖定順序。
+
+**依據。** 使用者 2026-12-30 裁定，適用於所有兩段都寫回的實驗。只寫個別欄位的做法未採用：GE 兩段都寫 `classifier`，只寫欄位仍會互相覆寫，也得另外核對其他設定和 Run 相同。自動取消 Analyze 的勾選因機制太複雜而否決。
 
 ## Dialog lifetime
 

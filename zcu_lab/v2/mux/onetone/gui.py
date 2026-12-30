@@ -34,6 +34,7 @@ from zcu_lab.v2.mux.onetone.core import (
     validate_analysis_source,
 )
 from zcu_lab.v2.mux.onetone.form import make_form
+from zcu_lab.v2.support.measure.ctx_helpers import recorded_parameters
 from zcu_lab.v2.support.measure.mux_save_names import mux_readout_save_stem
 from zcu_lab.v2.support.resonator import route_matched_delay
 
@@ -166,9 +167,10 @@ class MuxOnetoneAnalyzeResult:
 def _resonators(
     parameters: DocumentSetCapture | None, count: int
 ) -> tuple[tuple[str, ...] | None, str | None]:
-    if parameters is None:
+    recorded = recorded_parameters(parameters)
+    if recorded is None:
         return None, "No Run/Load parameter capture; resonator parameters unavailable"
-    lookup = parameters.lookup("$mux.resonators")
+    lookup = recorded.lookup("$mux.resonators")
     raw = lookup.value
     if not lookup.present or raw is None:
         raise ValueError(
