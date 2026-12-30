@@ -57,16 +57,17 @@ Preview first. This changes nothing:
 uv run --directory . --no-sync -- python -m migrations.entry_layout /path/to/result/*/
 ```
 
-Add `--backup /path/to/backup` to move the files. Each file is first copied to `<backup>/<entry>/` under its old path. The backup directory must be outside the entries.
+Add `--backup /path/to/backup` to move the files. Each file is first copied to `<backup>/<entry>/` under its old path. The backup directory must be outside the entries. Every argument must be an entry. If one has no `parameters.yaml`, or two have the same name, the tool stops before the first move.
 
 - A file whose destination exists stays where it is and is listed as `failed`. The others still move. Exit code 1 means that at least one file failed.
+- Symbolic links are not moved. Each is listed as `failed`; move it by hand.
 - A rerun continues after an interruption.
 - `kept` lists top-level items that are not in the layout, for example `figures/`.
 - Old folders that end up empty are removed.
 
 ## Convert old analysis files
 
-The T1, T2, design and MIST notebooks read separate files in a result entry. [`migrations.analysis_files`](analysis_files.py) writes those files from an old `params.json`, and updates two older formats inside the entry. It handles one component per call. An entry with the old folders must be [moved](#move-old-entries-to-the-current-layout) first. Close programs that use the entry first.
+The T1, T2, design and MIST notebooks read separate files in a result entry. [`migrations.analysis_files`](analysis_files.py) writes those files from an old `params.json`, and updates two older formats inside the entry. It handles one component per call. An entry with the old folders must be [moved](#move-old-entries-to-the-current-layout) first; the tool refuses it. Close programs that use the entry first.
 
 | Input | Output |
 | --- | --- |

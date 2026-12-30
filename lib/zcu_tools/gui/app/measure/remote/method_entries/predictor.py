@@ -11,8 +11,8 @@ from ._registry import RemoteMethodEntry, method_entry
 _SOURCES = (
     optional_string(
         "filename",
-        "V2 predictor JSON filename including .json in the opened entry's predictors "
-        "directory, not a path, component or alias. No selected point is required. "
+        "V2 predictor JSON filename including .json in the opened entry's "
+        "analysis/predictors directory, not a path, component or alias. No selected point is required. "
         "Supply exactly one non-null source: filename or params. Omission/null means "
         "no source. Filename uses recorded flux and forbids a separate flux argument.",
     ),
@@ -68,7 +68,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             5.0,
             "Read-only discovery of the opened entry's predictor files. Returns "
             "{files: [filename, ...]} sorted by filename, including .json, relative "
-            "to that entry's predictors directory. Use a filename with predictor.info, "
+            "to that entry's analysis/predictors directory. Use a filename with predictor.info, "
             "predictor.predict or predictor.calibrate. No selected point is required. "
             "No entry or absent directory returns {files: []}. Listing does not read "
             "or validate content and never creates files or directories. Other I/O "

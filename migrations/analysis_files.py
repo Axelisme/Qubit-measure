@@ -27,6 +27,7 @@ from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
 from zcu_tools.utils import atomic_replace
 
 from migrations.backup import keep_copy
+from migrations.entry_layout import OLD_FOLDERS
 
 type JsonRow = dict[str, JsonValue]
 
@@ -159,14 +160,19 @@ def convert_entry(
     Without backup nothing is written. With backup, each replaced file is first
     copied there under its path relative to entry. params is never changed.
     Every item converts independently and reports its own Outcome. Raise
-    ValueError for a backup inside entry, a missing entry directory, and a
-    component that is not a single path component.
+    ValueError for a backup inside entry, a missing entry directory, a component
+    that is not a single path component, and an entry in the old layout, whose
+    newer results would be missed.
     Close programs that write to the entry first.
     """
     if not entry.is_dir():
         raise ValueError(f"{entry} is not a directory")
     if backup is not None and backup.resolve().is_relative_to(entry.resolve()):
         raise ValueError("the backup directory must be outside the entry")
+    if old := [folder for folder in OLD_FOLDERS if (entry / folder).exists()]:
+        raise ValueError(
+            f"{entry} still has {', '.join(old)}; run migrations.entry_layout first"
+        )
     bind_record_table(entry, component)  # refuses names that lead elsewhere
     outcomes: list[Outcome] = []
     if params is not None:

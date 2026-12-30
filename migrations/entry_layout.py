@@ -1,6 +1,7 @@
 """Move the files of old result entries to the current entry layout."""
 
 import argparse
+import os
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +16,7 @@ from zcu_tools.resources.document_names import (
 
 from migrations.backup import keep_copy
 
-_FOLDERS = {
+OLD_FOLDERS = {
     "predictors": "analysis/predictors",
     "dispersive": "analysis/dispersive",
     "t1_curve": "analysis/t1_curve",
@@ -40,7 +41,7 @@ class Outcome:
 
     moved: now at destination. movable: a preview found it. failed: still at
     path, and detail says why. kept: not part of the layout and left at path.
-    destination is None only for kept.
+    destination is None for kept and for an old folder that could not be removed.
     """
 
     path: Path
@@ -55,7 +56,7 @@ def move_entry(entry: Path, *, backup: Path | None = None) -> list[Outcome]:
     File contents never change. Without backup nothing is written. With backup,
     each file is first copied there under its old path relative to entry, and
     old folders that end up empty are removed. A file whose destination exists
-    fails and stays; the others still move, so a rerun continues.
+    and a symbolic link fail and stay; the others still move, so a rerun continues.
     Raise ValueError if entry has no parameters.yaml or contains backup.
     Close programs that use the entry first.
     """
@@ -65,12 +66,16 @@ def move_entry(entry: Path, *, backup: Path | None = None) -> list[Outcome]:
         for path, destination in list(_old_files(entry))
     ]
     if backup is not None:
-        for folder in _FOLDERS:
-            _remove_empty(entry / folder)
+        for folder in OLD_FOLDERS:
+            try:
+                _remove_empty(entry / folder)
+            except OSError as error:
+                # The files have moved; the report must still list them.
+                outcomes.append(Outcome(entry / folder, None, "failed", str(error)))
     outcomes += [
         Outcome(path, None, "kept", "not part of the layout")
         for path in sorted(entry.iterdir())
-        if path.name not in _LAYOUT and path.name not in _FOLDERS
+        if path.name not in _LAYOUT and path.name not in OLD_FOLDERS
     ]
     return outcomes
 
@@ -84,13 +89,24 @@ def check_arguments(entry: Path, backup: Path | None) -> None:
 
 
 def _old_files(entry: Path) -> Iterator[tuple[Path, Path]]:
-    for old, new in _FOLDERS.items():
-        for path in sorted((entry / old).rglob("*")):
-            if path.is_file():
-                yield path, entry / new / path.relative_to(entry / old)
+    """Yield each old file or link with its new place; do not look behind links."""
     records = entry / "records"
+    if records.is_symlink():
+        yield records, records / "import"
+    for old, new in OLD_FOLDERS.items():
+        folder = entry / old
+        if folder.is_symlink():
+            yield folder, entry / new
+        elif not folder.parent.is_symlink():
+            for path in sorted(folder.rglob("*")):
+                if path.is_symlink() or path.is_file():
+                    yield path, entry / new / path.relative_to(folder)
+    if records.is_symlink():
+        return
     for path in sorted(records.glob("*")):
-        if path.is_file() and not _belongs_to_ledger(path):
+        is_item = path.is_symlink() or path.is_file()
+        # A linked components folder was already listed above.
+        if is_item and path.name != "components" and not _belongs_to_ledger(path):
             yield path, records / "import" / path.name
 
 
@@ -106,7 +122,9 @@ def _belongs_to_ledger(path: Path) -> bool:
 
 
 def _move(path: Path, destination: Path, kept: Path | None) -> Outcome:
-    if destination.exists():
+    if path.is_symlink():
+        return Outcome(path, destination, "failed", "a symbolic link; move it by hand")
+    if os.path.lexists(destination):
         return Outcome(path, destination, "failed", "the destination already exists")
     if kept is None:
         return Outcome(path, destination, "movable")
@@ -122,7 +140,7 @@ def _move(path: Path, destination: Path, kept: Path | None) -> Outcome:
 
 def _remove_empty(folder: Path) -> None:
     """Remove folder and its subfolders where no file is left."""
-    if folder.is_symlink() or not folder.is_dir():
+    if folder.is_symlink() or folder.parent.is_symlink() or not folder.is_dir():
         return
     for child in folder.iterdir():
         _remove_empty(child)
@@ -143,7 +161,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     options = parser.parse_args(argv)
     entries: list[Path] = options.entries
-    backups = [options.backup and options.backup / entry.name for entry in entries]
+    # abspath gives "." and ".." their real names.
+    names = [Path(os.path.abspath(entry)).name for entry in entries]
+    if options.backup is not None and len(set(names)) != len(names):
+        raise ValueError("two entries have the same name; move them in separate runs")
+    backups = [options.backup and options.backup / name for name in names]
     for entry, backup in zip(entries, backups, strict=True):
         check_arguments(entry, backup)
     failed = False

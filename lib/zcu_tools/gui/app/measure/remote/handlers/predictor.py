@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 
 class PredictorFilesReply(TypedDict):
-    """files lists sorted *.json filenames relative to the opened entry's predictors/.
+    """files lists sorted *.json filenames in the opened entry's analysis/predictors/.
 
     An unopened entry or absent directory yields an empty list. Content is not
     loaded or validated, so listing a filename does not prove it can be used.
@@ -75,7 +75,7 @@ def h_predictor_list_files(
     """Return {files: [filename, ...]} without requiring a selected point.
 
     params is empty. Filenames include .json and are relative to the opened
-    entry's predictors directory, suitable for predictor.info/predict/calibrate.
+    entry's analysis/predictors directory, suitable for predictor.info/predict/calibrate.
     No entry or absent directory returns {files: []}. Other I/O failures
     propagate. Listing neither reads file contents nor changes session state.
     """

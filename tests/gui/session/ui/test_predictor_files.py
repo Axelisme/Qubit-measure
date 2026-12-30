@@ -278,7 +278,7 @@ def test_no_entry_shows_empty_file_choice_and_hint(qapp):
         assert ui.observe(object_name="predictor_file").text == ""
         assert not ui.observe("Load").enabled
         assert ui.observe(
-            "Open an entry with predictors/*.json, or add predictor files."
+            "Open an entry with analysis/predictors/*.json, or add predictor files."
         ).visible
         ui.click("Refresh files")
         assert not ui.observe("Load").enabled

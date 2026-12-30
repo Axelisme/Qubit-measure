@@ -13,6 +13,7 @@
 | `fast_drag_designs/` | `analysis/fast_drag_designs/` |
 | `records/` 的匯入報告，例如 `migration-report.json` | `records/import/` |
 | `image/<名稱>/<Q>/`（Notebook 的圖） | `analysis/<名稱>/<Q>/` |
+| `points/<point>/analysis_exports/`（MIST branch Notebook 的匯出） | `analysis/mist/Q1/<point>/` |
 
 `records/` 只留 `ledger.jsonl` 和它的附件。現行的完整結構見 [entry〈目錄結構〉](../../lib/zcu_tools/resources/entry/README.md#目錄結構)。
 
@@ -20,6 +21,6 @@
 
 ## 舊資料處理
 
-程式不讀舊位置。用[搬移工具](../../migrations/README.md#move-old-entries-to-the-current-layout)先預覽再搬。`image/` 只在 2026-12-30 到這次變更之間寫過，工具不搬，會列出來。
+程式不讀舊位置。用[搬移工具](../../migrations/README.md#move-old-entries-to-the-current-layout)先預覽再搬。`image/` 只在 2026-12-30 到這次變更之間寫過，工具不搬，會列出來。`points/` 底下的 `analysis_exports/` 也不搬，而且不會列出，需要時手動搬。
 
 沒搬就用新程式繼續量測時，新的樣本會寫進 `samples/<Q>.jsonl`，舊的留在原位。這時工具不合併，會回報目的地已有檔。

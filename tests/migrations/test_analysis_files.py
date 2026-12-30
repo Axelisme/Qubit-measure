@@ -265,6 +265,16 @@ def test_a_different_backup_is_never_overwritten(entry: Path) -> None:
     assert (path.read_bytes(), kept.read_bytes()) == (before, earlier)
 
 
+def test_an_entry_with_old_folders_is_refused(entry: Path, tmp_path: Path) -> None:
+    newer = _write(entry / "dispersive/Q4.json", {"newer": True})
+    params = _write(tmp_path / "params.json", PARAMS)
+
+    with pytest.raises(ValueError, match="entry_layout"):
+        _convert(entry, "--params", str(params))
+
+    assert _files(entry) == {"dispersive/Q4.json": newer.read_bytes()}
+
+
 def test_backup_inside_the_entry_is_refused(entry: Path) -> None:
     with pytest.raises(ValueError, match="outside"):
         main([str(entry), "--component", "Q4", "--backup", str(entry / "backup")])
