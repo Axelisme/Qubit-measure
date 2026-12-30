@@ -109,47 +109,32 @@ def toolbar_ui(qapp):
         qapp.processEvents()
 
 
-def test_promoted_tools_fold_and_restore_without_changing_commands(
-    toolbar_ui, tmp_path
-):
+def test_promoted_tools_fold_and_restore_without_changing_commands(toolbar_ui):
     toolbar, host, driver = toolbar_ui
     driver.resize_window(1100, 700)
-    driver.screenshot(tmp_path / "01-wide.png")
     driver.click("Predictor…")
-    driver.screenshot(tmp_path / "02-predictor.png")
     driver.click("Results browser…")
-    driver.screenshot(tmp_path / "03-results.png")
     toolbar.set_writable(writable=False)
     driver.resize_window(620, 300)
-    driver.screenshot(tmp_path / "04-narrow.png")
     driver.select_menu("More ▾", ("Predictor…",))
-    driver.screenshot(tmp_path / "05-folded-predictor.png")
     driver.select_menu("More ▾", ("Results browser…",))
-    driver.screenshot(tmp_path / "06-folded-results.png")
     driver.resize_window(1100, 700)
-    driver.screenshot(tmp_path / "07-restored.png")
     driver.click("Predictor…")
     driver.click("Results browser…")
-    driver.screenshot(tmp_path / "08-restored-actions.png")
     assert host.opened == [DialogName.PREDICTOR] * 3
     assert host.commands == ["results"] * 3
 
 
-def test_promoted_tool_shortcuts_survive_overflow(toolbar_ui, tmp_path) -> None:
+def test_promoted_tool_shortcuts_survive_overflow(toolbar_ui) -> None:
     _, host, driver = toolbar_ui
     for step, (width, height) in enumerate(((1100, 700), (620, 300), (1100, 700)), 1):
         driver.resize_window(width, height)
-        driver.screenshot(tmp_path / f"{step}-01-resized.png")
         driver.press_key(Qt.Key.Key_P, modifiers=Qt.KeyboardModifier.ControlModifier)
-        driver.screenshot(tmp_path / f"{step}-02-predictor.png")
         assert host.opened == [DialogName.PREDICTOR] * step
         driver.press_key(Qt.Key.Key_R, modifiers=Qt.KeyboardModifier.ControlModifier)
-        driver.screenshot(tmp_path / f"{step}-03-results.png")
         assert host.commands == ["results"] * step
         if width == 620:
-            actions = driver.menu_actions(
-                "More ▾", evidence=tmp_path / f"{step}-04-more.png"
-            )
+            actions = driver.menu_actions("More ▾")
             assert [(a.text, a.shortcut) for a in actions[-2:]] == [
                 ("Predictor…", "Ctrl+P"),
                 ("Results browser…", "Ctrl+R"),
@@ -159,9 +144,7 @@ def test_promoted_tool_shortcuts_survive_overflow(toolbar_ui, tmp_path) -> None:
             assert "Ctrl+R" in driver.observe("Results browser…").tooltip
 
 
-def test_toolbar_dialog_buttons_and_more_menu_route_commands(
-    toolbar_ui, tmp_path
-) -> None:
+def test_toolbar_dialog_buttons_and_more_menu_route_commands(toolbar_ui) -> None:
     _, host, driver = toolbar_ui
     for caption in (
         "Entry…",
@@ -177,7 +160,6 @@ def test_toolbar_dialog_buttons_and_more_menu_route_commands(
         "Workflow tabs",
     ):
         driver.select_menu("More ▾", (caption,))
-    driver.screenshot(tmp_path / "toolbar.png")
     assert host.opened == [
         DialogName.ENTRY,
         DialogName.SOC,
@@ -191,15 +173,14 @@ def test_toolbar_dialog_buttons_and_more_menu_route_commands(
 @pytest.mark.parametrize("writable", [True, False])
 @pytest.mark.parametrize("retry_catalog, skipped_count", [(False, 0), (True, 2)])
 def test_more_menu_projects_recovery_and_write_gates(
-    toolbar_ui, tmp_path, writable, retry_catalog, skipped_count
+    toolbar_ui, writable, retry_catalog, skipped_count
 ):
     toolbar, host, driver = toolbar_ui
     toolbar.set_reload_recovery(
         retry_catalog=retry_catalog, skipped_count=skipped_count
     )
     toolbar.set_writable(writable=writable)
-    driver.screenshot(tmp_path / "toolbar.png")
-    actions = driver.menu_actions("More ▾", evidence=tmp_path / "more-expanded.png")
+    actions = driver.menu_actions("More ▾")
     reload = "Retry reload" if retry_catalog else "Reload experiments"
     expected = [reload]
     if skipped_count:
@@ -224,7 +205,7 @@ def test_more_menu_projects_recovery_and_write_gates(
     assert host.opened == [DialogName.PREDICTOR]
     toolbar.set_reload_recovery(retry_catalog=False, skipped_count=0)
     toolbar.set_writable(writable=True)
-    restored = driver.menu_actions("More ▾", evidence=tmp_path / "restored.png")
+    restored = driver.menu_actions("More ▾")
     assert tuple(a.text for a in restored) == (
         "Reload experiments",
         "Workflow tabs",

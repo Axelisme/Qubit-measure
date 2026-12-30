@@ -1,7 +1,6 @@
 """The right-click Expression action switches a text row between Direct and Expression."""
 
 from collections.abc import Callable, Iterator, Mapping
-from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
@@ -49,7 +48,7 @@ class SeededAmount(FormModel):
 
 
 def test_default_expression_opens_in_eval_and_refreshes_visible_value(
-    qapp: QApplication, tmp_path: Path
+    qapp: QApplication,
 ) -> None:
     env = captured_ext_env(seed=4.0)
     state = FormState(SeededAmount.default_input(env))
@@ -66,7 +65,6 @@ def test_default_expression_opens_in_eval_and_refreshes_visible_value(
     qapp.processEvents()
     driver = ComponentDriver(host)
     try:
-        driver.screenshot(tmp_path / "01-default-expression.png")
         assert (
             driver.text_input(object_name="form.input.amount").text
             == "general.ext.seed * 2"
@@ -76,10 +74,8 @@ def test_default_expression_opens_in_eval_and_refreshes_visible_value(
         driver.invoke_context_action(
             object_name="form.input.amount",
             action="Select All\tCtrl+A",
-            evidence=tmp_path / "02-expression-menu.png",
         )
         driver.click("Refresh sources")
-        driver.screenshot(tmp_path / "03-refreshed-expression.png")
         assert (
             driver.text_input(object_name="form.input.amount").text
             == "general.ext.seed * 2"

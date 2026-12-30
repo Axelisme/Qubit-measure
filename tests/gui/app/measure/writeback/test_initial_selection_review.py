@@ -1,7 +1,6 @@
 """Visible adapter notes and manual selection in the writeback review component."""
 
 import json
-import os
 from collections.abc import Generator, Sequence
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -144,10 +143,8 @@ def review(
 
 def test_adapter_note_is_visible_through_manual_selection_and_apply(
     review: ComponentDriver,
-    tmp_path: Path,
 ) -> None:
     driver = review
-    driver.screenshot(tmp_path / "01-initial-note.png")
     assert not driver.observe("general.ext.fake_peak*").checked
     note = driver.observe(object_name="writebackNote")
     assert note.visible and note.fully_visible
@@ -155,12 +152,10 @@ def test_adapter_note_is_visible_through_manual_selection_and_apply(
     assert driver.observe("general.ext.fake_peak*").enabled
     assert not driver.observe("Apply Selected").enabled
     driver.click("general.ext.fake_peak*")
-    driver.screenshot(tmp_path / "02-manual-selection.png")
     assert driver.observe("general.ext.fake_peak*").checked
     assert driver.observe("Apply Selected").enabled
     assert driver.observe(object_name="writebackNote").text == note.text
     driver.click("Apply Selected")
-    driver.screenshot(tmp_path / "03-applied.png")
     applied_checks = [
         widget
         for widget in driver.visible().widgets
@@ -173,12 +168,10 @@ def test_adapter_note_is_visible_through_manual_selection_and_apply(
 
 @pytest.mark.parametrize("review", ["arb"], indirect=True)
 def test_arb_asset_row_can_select_and_copy_summary_but_not_edit(
-    review: ComponentDriver, tmp_path: Path
+    review: ComponentDriver,
 ) -> None:
-    evidence = Path(os.environ.get("WRITEBACK_ARB_EVIDENCE", str(tmp_path)))
     driver = review
     target = f"{ARB_PROPOSAL_KEY} · arb asset"
-    driver.screenshot(evidence / "01-asset-row.png")
     assert driver.observe(f"{target}*").checked
     assert driver.observe(object_name="writebackCurrent").text == "absent"
     assert (
@@ -189,26 +182,20 @@ def test_arb_asset_row_can_select_and_copy_summary_but_not_edit(
     assert not any(w.text == "Edit" for w in driver.visible().widgets)
 
     driver.click(f"{target}*")
-    driver.screenshot(evidence / "02-deselected.png")
     assert not driver.observe("Apply Selected").enabled
     driver.click("Copy")
-    driver.screenshot(evidence / "03-copy.png")
     driver.invoke_context_action(
         object_name="copiedArbSummary",
         action="&Paste\tCtrl+V",
-        evidence=evidence / "04-paste-menu.png",
     )
-    driver.screenshot(evidence / "05-pasted.png")
     assert json.loads(driver.observe(object_name="copiedArbSummary").text) == {
         "sample_count": 3,
         "duration_us": 0.75,
         "peak_abs": 0.5,
     }
     driver.click(f"{target}*")
-    driver.screenshot(evidence / "06-reselected.png")
     assert driver.observe("Apply Selected").enabled
     driver.click("Apply Selected")
-    driver.screenshot(evidence / "07-applied.png")
     assert driver.observe(target).checked
     assert driver.observe(object_name="writebackCurrent").text == "identical"
     assert driver.dialogs() == ()

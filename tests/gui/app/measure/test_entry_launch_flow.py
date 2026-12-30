@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
@@ -215,10 +214,8 @@ def test_observation_controls_recover_via_real_user_input(qapp, tmp_path, name):
             DialogName.INSPECT: ("Inspect…", "New"),
         }
         opener, action = captions[name]
-        evidence = Path(os.environ.get("ENTRY_TITLE_EVIDENCE", str(tmp_path)))
         if name is DialogName.ENTRY:
             assert driver.dialogs()[0].title == "Entry"
-        driver.screenshot(evidence / f"{name.value}-01-local.png")
         # Isolate toolbar reopening from the separately tested startup handoff.
         driver.click("Close")
         app.invoke("connect", {"port": app.remote.port, "mode": "owner"})
@@ -227,24 +224,19 @@ def test_observation_controls_recover_via_real_user_input(qapp, tmp_path, name):
         if name is DialogName.INSPECT:
             driver.select_tab("Modules")
         assert not driver.observe(action).enabled
-        driver.screenshot(evidence / f"{name.value}-02-remote.png")
         created = app.invoke(
             "rpc_call", {"method": "entry.new", "params": {"name": "observed-entry"}}
         )
         assert created["name"] == "observed-entry"
-        driver.screenshot(evidence / f"{name.value}-03-agent-command.png")
         driver.click(object_name="control_indicator")
         assert driver.observe(action).enabled
         assert driver.observe(object_name="control_indicator").text == "Local locked"
-        driver.screenshot(evidence / f"{name.value}-04-local-reclaim.png")
         driver.click("Close")
         assert driver.dialogs() == ()
-        driver.screenshot(evidence / f"{name.value}-05-closed.png")
         driver.click(opener)
         if name is DialogName.INSPECT:
             driver.select_tab("Modules")
         assert driver.observe(action).enabled
-        driver.screenshot(evidence / f"{name.value}-06-reopened.png")
         driver.click("Close")
 
 
@@ -255,28 +247,18 @@ def entry_title_ui(qapp, tmp_path):
         yield ComponentDriver(app.window)
 
 
-def test_entry_toolbar_opens_the_entry_window_via_real_user_input(
-    entry_title_ui, tmp_path
-):
+def test_entry_toolbar_opens_the_entry_window_via_real_user_input(entry_title_ui):
     driver = entry_title_ui
-    evidence = Path(os.environ.get("ENTRY_TITLE_EVIDENCE", str(tmp_path)))
     assert driver.dialogs()[0].title == "Entry"
-    driver.screenshot(evidence / "entry-title-01-startup.png")
     driver.click("Close")
-    driver.screenshot(evidence / "entry-title-02-toolbar.png")
     driver.click("Entry…")
     assert driver.dialogs()[0].title == "Entry"
-    driver.screenshot(evidence / "entry-title-03-reopened.png")
     driver.enter_text(object_name="point_label", value="title-point", commit=False)
-    driver.screenshot(evidence / "entry-title-04-point-label.png")
     driver.click("Create")
     assert driver.dialogs()[0].title == "Entry"
     assert [row.text for row in driver.list_rows()] == ["Global", "● title-point"]
-    driver.screenshot(evidence / "entry-title-05-point-created.png")
     driver.select_list_row("Global")
-    driver.screenshot(evidence / "entry-title-06-global-selected.png")
     driver.click("Switch to selected")
     assert driver.dialogs()[0].title == "Entry"
     assert [row.text for row in driver.list_rows()] == ["● Global", "title-point"]
-    driver.screenshot(evidence / "entry-title-07-global-focused.png")
     driver.click("Close")

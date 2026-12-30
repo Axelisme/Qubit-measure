@@ -38,9 +38,7 @@ def defaults_window(qapp, tmp_path):
 
 
 @pytest.mark.parametrize("decision", ["confirm", "cancel", "failure"])
-def test_workflow_defaults_confirmation_and_atomic_feedback(
-    defaults_window, tmp_path, decision
-):
+def test_workflow_defaults_confirmation_and_atomic_feedback(defaults_window, decision):
     _, window, bias = defaults_window
     driver = ComponentDriver(window)
     toggle_tab_family(driver)
@@ -52,18 +50,15 @@ def test_workflow_defaults_confirmation_and_atomic_feedback(
     driver.enter_text(value="7", object_name="form.input.cycles")
     driver.select_tab("Tunables")
     driver.enter_text(value="(", object_name="form.input.gain")
-    driver.screenshot(tmp_path / "01-before-defaults.png")
     reads = bias.events.count("read")
     if decision == "failure":
         bias.read_failure = OSError("synthetic bias read timeout")
 
     driver.click("Defaults")
     prompt = driver.dialog("Reset config")
-    prompt.screenshot(tmp_path / "02-confirmation.png")
     assert bias.events.count("read") == reads
     prompt.click("&No" if decision == "cancel" else "&Yes")
 
-    driver.screenshot(tmp_path / "03-tunables.png")
     assert driver.observe(object_name="form.input.gain").text == (
         "0.25" if decision == "confirm" else "("
     )
@@ -71,18 +66,16 @@ def test_workflow_defaults_confirmation_and_atomic_feedback(
     assert not driver.observe(object_name="workflow.message").text
     if decision == "failure":
         failed = driver.dialog("Reset config failed")
-        failed.screenshot(tmp_path / "03-failure.png")
         reason = "Device 'bias' read failed: synthetic bias read timeout"
         assert any(w.text == reason for w in failed.visible().widgets)
         failed.click("OK")
     driver.select_tab("Plan")
-    driver.screenshot(tmp_path / "04-plan.png")
     assert driver.observe(object_name="form.input.cycles").text == (
         "1" if decision == "confirm" else "7"
     )
 
 
-def test_terminal_failure_replaces_an_earlier_answer_error(defaults_window, tmp_path):
+def test_terminal_failure_replaces_an_earlier_answer_error(defaults_window):
     ctrl, window, _bias = defaults_window
 
     def fail() -> None:
@@ -100,7 +93,6 @@ def test_terminal_failure_replaces_an_earlier_answer_error(defaults_window, tmp_
     )
     driver.enter_text(value="[]", object_name="workflow.answer")
     driver.click("Answer")
-    driver.screenshot(tmp_path / "01-answer-refused.png")
     assert "JSON object" in driver.observe(object_name="workflow.message").text
 
     # An outside answer lets the author fail without clearing this pane's error.
@@ -109,12 +101,11 @@ def test_terminal_failure_replaces_an_earlier_answer_error(defaults_window, tmp_
     request_id = tab.pending_question["request_id"]
     control.answer(tab.run_id, {"value": 1}, request_id=request_id)
     qt_until(lambda: not control.tabs()[0].busy, label="author failure delivered")
-    driver.screenshot(tmp_path / "02-workflow-failed.png")
     message = driver.observe(object_name="workflow.message").text
     assert "synthetic author failure" in message
 
 
-def test_form_commands_keep_the_terminal_failure_visible(defaults_window, tmp_path):
+def test_form_commands_keep_the_terminal_failure_visible(defaults_window):
     ctrl, window, bias = defaults_window
     context = ctrl.context_control
     storage = context.read_context(
@@ -125,7 +116,6 @@ def test_form_commands_keep_the_terminal_failure_visible(defaults_window, tmp_pa
     driver = ComponentDriver(window)
     toggle_tab_family(driver)
     driver.select_menu("New Tab ▾", ("synthetic",))
-    driver.screenshot(tmp_path / "01-open.png")
     driver.click("Start")
     qt_until(
         lambda: (
@@ -138,23 +128,18 @@ def test_form_commands_keep_the_terminal_failure_visible(defaults_window, tmp_pa
         label="workflow startup failure delivered",
     )
     terminal_reason = driver.observe(object_name="workflow.message").text
-    driver.screenshot(tmp_path / "02-workflow-failed.png")
 
     bias.read_failure = OSError("synthetic command failure")
     driver.click("Refresh")
     failed = driver.dialog("Refresh sources failed")
-    failed.screenshot(tmp_path / "03-refresh-failed.png")
     failed.click("OK")
     after_failure = driver.observe(object_name="workflow.message").text
     bias.read_failure = None
     driver.click("Refresh")
     after_refresh = driver.observe(object_name="workflow.message").text
-    driver.screenshot(tmp_path / "04-refreshed.png")
 
     driver.click("Defaults")
     prompt = driver.dialog("Reset config")
-    prompt.screenshot(tmp_path / "05-confirmation.png")
     prompt.click("&Yes")
     after_defaults = driver.observe(object_name="workflow.message").text
-    driver.screenshot(tmp_path / "06-defaults.png")
     assert {after_failure, after_refresh, after_defaults} == {terminal_reason}

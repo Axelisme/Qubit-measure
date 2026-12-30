@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from dataclasses import asdict, replace
@@ -188,7 +187,6 @@ def open_tab(qapp: QApplication) -> Iterator[Callable[..., TabView]]:
 
 def capture_step(ui: ComponentDriver, folder: Path, name: str) -> None:
     """Keep a rendered PNG and named visible facts for one user interaction."""
-    ui.screenshot(folder / f"{name}.png")
     (folder / f"{name}.json").write_text(
         json.dumps(asdict(ui.visible()), indent=2), encoding="utf-8"
     )
@@ -560,11 +558,9 @@ def source_window(tmp_path, qapp: QApplication) -> Iterator[MainWindow]:
 
 
 def test_tab_refresh_reset_edit_and_run_with_component_driver(
-    tmp_path: Path, source_window: MainWindow
+    source_window: MainWindow,
 ) -> None:
     driver = ComponentDriver(source_window)
-    images = Path(os.environ.get("RUN_DEFAULTS_EVIDENCE", str(tmp_path)))
-    driver.screenshot(images / "01-open.png")
     assert (
         driver.observe(object_name="form.input.gain").text == "general.ext.amount * 1.5"
     )
@@ -573,13 +569,11 @@ def test_tab_refresh_reset_edit_and_run_with_component_driver(
         item.text == "Refresh" and item.enabled for item in driver.visible().widgets
     ), "Tabs need an explicit Refresh action"
     driver.click("Refresh")
-    driver.screenshot(images / "02-refreshed.png")
     assert (
         driver.observe(object_name="form.input.gain").text == "general.ext.amount * 1.5"
     )
     assert any(item.text == "= 0.75" for item in driver.visible().widgets)
     driver.enter_text(object_name="form.input.gain", value="general.ext.amount * 1.2")
-    driver.screenshot(images / "03-edited.png")
     assert any(item.text == "= 0.6" for item in driver.visible().widgets)
     driver.click("Run")
     driver.select_tab("Analysis")
@@ -587,22 +581,18 @@ def test_tab_refresh_reset_edit_and_run_with_component_driver(
         lambda: driver.observe("Analyze").enabled,
         label="source tab run complete",
     )
-    driver.screenshot(images / "04-ran.png")
     driver.select_tab("Run")
-    driver.screenshot(images / "05-before-defaults.png")
-    click_defaults(driver, images / "06-confirmation.png")
-    driver.screenshot(images / "07-restored-defaults.png")
+    click_defaults(driver)
     assert driver.observe(object_name="form.input.gain").text == "general.ext.amount"
     assert any(item.text == "= 0.5" for item in driver.visible().widgets)
     assert driver.observe("Run").enabled
 
 
-def click_defaults(driver: ComponentDriver, confirmation: Path) -> None:
+def click_defaults(driver: ComponentDriver) -> None:
     """Drive the real modal confirmation from inside its Qt event loop."""
 
     def answer() -> None:
         prompt = driver.dialog("Reset config")
-        prompt.screenshot(confirmation)
         prompt.click("&Yes")
 
     QTimer.singleShot(0, answer)
@@ -641,12 +631,10 @@ def live_bias_window(
 
 @pytest.mark.parametrize("situation", ["success", "read-failure", "occupied"])
 def test_live_device_form_actions_with_component_driver(
-    live_bias_window, tmp_path: Path, situation: str
+    live_bias_window, situation: str
 ) -> None:
     window, ctrl, bias, _ = live_bias_window
     driver = ComponentDriver(window)
-    images = Path(os.environ.get("LIVE_BIAS_UI_EVIDENCE", str(tmp_path))) / situation
-    images.mkdir(parents=True, exist_ok=True)
     start = "form.input.sweep.start"
     local_field = "form.input.sweep.stop"
     bias.value = 0.75
@@ -655,10 +643,9 @@ def test_live_device_form_actions_with_component_driver(
         driver.click(object_name=fold)
     assert float(driver.observe(object_name=start).text) == 0.0
     if situation == "success":
-        click_defaults(driver, images / "01-confirmation.png")
+        click_defaults(driver)
         if driver.observe(object_name=fold).text.startswith("▸"):
             driver.click(object_name=fold)
-        driver.screenshot(images / "02-form.png")
         assert float(driver.observe(object_name=start).text) == 0.75
         return
 
@@ -667,7 +654,7 @@ def test_live_device_form_actions_with_component_driver(
     assert driver.observe(object_name=local_field).text == "-"
     if situation == "read-failure":
         bias.read_failure = OSError("synthetic timeout")
-        click_defaults(driver, images / "01-confirmation.png")
+        click_defaults(driver)
         title, message = (
             "Reset config failed",
             "Device 'bias' read failed: synthetic timeout",
@@ -678,10 +665,8 @@ def test_live_device_form_actions_with_component_driver(
         title = "Refresh sources failed"
         message = "Cannot read connected devices: run is active for 'other'."
     dialog = driver.dialog(title)
-    dialog.screenshot(images / "02-error.png")
     assert any(message == item.text for item in dialog.visible().widgets)
     dialog.click("OK")
-    driver.screenshot(images / "03-form.png")
     assert float(driver.observe(object_name=start).text) == 0.0
     assert driver.observe(object_name=local_field).text == "-"
 
@@ -713,7 +698,7 @@ def test_empty_context_reads_before_form_actions(
     )
     with hold:
         if action == "Defaults":
-            click_defaults(driver, tmp_path / "confirm.png")
+            click_defaults(driver)
         else:
             driver.click("Refresh")
 

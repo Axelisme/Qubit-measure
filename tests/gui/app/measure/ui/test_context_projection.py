@@ -1,7 +1,5 @@
 """Existing tab views follow the current session source without changing identity."""
 
-import os
-from pathlib import Path
 from typing import NoReturn
 
 import pytest
@@ -64,8 +62,6 @@ def test_document_set_scope_is_visible_when_opening_inspect(
     window.refresh_context_panel()
     window.resize(1300, 850)
     window.show()
-    evidence = Path(os.environ.get("CONTEXT_PROJECTION_EVIDENCE", str(tmp_path)))
-    scope = "global" if point is None else "point"
     driver = ComponentDriver(window)
     try:
         qapp.processEvents()
@@ -73,15 +69,12 @@ def test_document_set_scope_is_visible_when_opening_inspect(
         assert driver.observe(object_name="current_point").text == (
             "Global" if point is None else point
         )
-        driver.screenshot(evidence / scope / "01-scope.png")
         driver.click("Inspect…")
         assert driver.dialogs()
-        driver.screenshot(evidence / scope / "02-inspect.png")
         driver.click("Close")
         assert driver.observe(object_name="current_point").text == (
             "Global" if point is None else point
         )
-        driver.screenshot(evidence / scope / "03-returned.png")
     finally:
         ctrl.close()
         window.dispose()

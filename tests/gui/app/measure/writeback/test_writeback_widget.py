@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Generator
-from dataclasses import asdict
-from pathlib import Path
 from typing import Literal
 from unittest.mock import MagicMock
 
@@ -86,7 +83,7 @@ def _default_analyze_params(result: SampleRun, ctx: SessionEnv) -> SampleParams:
 
 
 @pytest.mark.parametrize("pane", ["analysis", "post_analysis"])
-def test_invalid_module_warning_follows_selection(qapp, tmp_path, pane):
+def test_invalid_module_warning_follows_selection(qapp, pane):
     ctrl = MagicMock()
     item = ModuleWriteback(
         "Q1.tuned",
@@ -107,44 +104,22 @@ def test_invalid_module_warning_follows_selection(qapp, tmp_path, pane):
     widget.resize(700, 350)
     widget.show()
     ui = ComponentDriver(widget)
-    evidence = (
-        Path(os.environ.get("WRITEBACK_SELECTION_EVIDENCE", str(tmp_path))) / pane
-    )
-
-    def capture(step: str) -> None:
-        ui.screenshot(evidence / f"{step}.png")
-        (evidence / f"{step}.json").write_text(
-            json.dumps(
-                {
-                    "visible": asdict(ui.visible()),
-                    "warning": asdict(ui.observe(object_name="writebackModuleWarning")),
-                    "apply": asdict(ui.observe("Apply Selected")),
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-
     try:
-        capture("01-invalid-selected")
         warning = ui.observe(object_name="writebackModuleWarning")
         assert warning.visible
         assert warning.text == "Fix or uncheck invalid module: Q1.tuned"
         assert not ui.observe("Apply Selected").enabled
 
         ui.click("Q1.tuned*")
-        capture("02-invalid-unchecked")
         assert not ui.observe("Q1.tuned*").checked
         assert not ui.observe(object_name="writebackModuleWarning").visible
         assert ui.observe("Apply Selected").enabled
 
         ui.click("Q1.tuned*")
-        capture("03-invalid-reselected")
         assert ui.observe(object_name="writebackModuleWarning").visible
         assert not ui.observe("Apply Selected").enabled
 
         ui.click("Q1.tuned*")
-        capture("04-invalid-unchecked-again")
         assert not ui.observe(object_name="writebackModuleWarning").visible
         assert ui.observe("Apply Selected").enabled
     finally:
@@ -617,20 +592,12 @@ def test_captured_paths_stderr_and_matrix_copy_are_visible_in_each_pane(
         qapp.processEvents()
 
 
-@pytest.fixture
-def sample_evidence(tmp_path: Path, request: pytest.FixtureRequest) -> Path:
-    return (
-        Path(os.environ.get("WRITEBACK_RECORD_EVIDENCE", str(tmp_path)))
-        / request.node.name
-    )
-
-
 @pytest.fixture(
     params=[("analysis", 620, False), ("post_analysis", 360, True)],
     ids=["analysis-wide-unapplied", "post-analysis-narrow-applied"],
 )
 def sample_row(
-    qapp: QApplication, sample_evidence: Path, request: pytest.FixtureRequest
+    qapp: QApplication, request: pytest.FixtureRequest
 ) -> Generator[tuple[ComponentDriver, str]]:
     pane, width, applied = request.param
     item = RecordWriteback(
@@ -678,9 +645,7 @@ def sample_row(
     host.show()
     driver = ComponentDriver(host)
     try:
-        driver.screenshot(sample_evidence / "01-overview.png")
         driver.select_tab("Writeback")
-        driver.screenshot(sample_evidence / "02-sample-row.png")
         yield driver, "Q1 · record" if applied else "Q1 · record*"
     finally:
         host.close()
@@ -700,13 +665,10 @@ def test_sample_row_current_is_entry_sample(sample_row) -> None:
     assert current.text == current.tooltip == "entry record"
 
 
-def test_sample_proposal_summarizes_nested_fields_on_one_line(
-    sample_row, sample_evidence: Path
-) -> None:
+def test_sample_proposal_summarizes_nested_fields_on_one_line(sample_row) -> None:
     driver, _ = sample_row
     summary = "freq_mhz=7492.38, freq_err_mhz=0.221, devices{3}, flux_frame{2}"
     driver.resize_window(1800, 600)
-    driver.screenshot(sample_evidence / "03-wide-summary.png")
     proposed = driver.observe(object_name="writebackProposed")
     assert proposed.text == summary
     assert proposed.fully_visible and proposed.caption_fits
@@ -736,7 +698,6 @@ def test_sample_proposal_summarizes_nested_fields_on_one_line(
 }"""
     )
     driver.resize_window(360, 600)
-    driver.screenshot(sample_evidence / "04-narrow-summary.png")
     narrow = driver.observe(object_name="writebackProposed")
     prefix, suffix = narrow.text.split("…")
     assert prefix and suffix
@@ -744,7 +705,6 @@ def test_sample_proposal_summarizes_nested_fields_on_one_line(
     assert narrow.fully_visible and narrow.caption_fits
     assert narrow.tooltip == proposed.tooltip
     driver.resize_window(1800, 600)
-    driver.screenshot(sample_evidence / "05-restored-summary.png")
     assert driver.observe(object_name="writebackProposed").text == summary
 
 
@@ -765,7 +725,7 @@ def test_sample_proposal_summarizes_nested_fields_on_one_line(
     ids=["newline-value", "newline-field-and-crlf-value"],
 )
 def test_record_proposal_flattens_linebreaks_without_changing_json(
-    qapp: QApplication, sample_evidence: Path, field: str, value: str, summary: str
+    qapp: QApplication, field: str, value: str, summary: str
 ) -> None:
     item = RecordWriteback(
         "Q1", "Record with line breaks", record={field: value, "tail": "end-of-record"}
@@ -794,7 +754,6 @@ def test_record_proposal_flattens_linebreaks_without_changing_json(
     host.show()
     driver = ComponentDriver(host)
     try:
-        driver.screenshot(sample_evidence / "01-wide-linebreak-record.png")
         proposed = driver.observe(object_name="writebackProposed")
         assert len(proposed.text.splitlines()) == 1, "Proposed must be a single line"
         assert proposed.text == summary
@@ -804,7 +763,6 @@ def test_record_proposal_flattens_linebreaks_without_changing_json(
         assert current.text == current.tooltip == "entry record"
 
         driver.resize_window(360, 600)
-        driver.screenshot(sample_evidence / "02-narrow-linebreak-record.png")
         narrow = driver.observe(object_name="writebackProposed")
         assert len(narrow.text.splitlines()) == 1, "Proposed must be a single line"
         prefix, suffix = narrow.text.split("…")
@@ -814,16 +772,12 @@ def test_record_proposal_flattens_linebreaks_without_changing_json(
         assert narrow.tooltip == proposed.tooltip
 
         driver.resize_window(1800, 600)
-        driver.screenshot(sample_evidence / "03-restored-linebreak-record.png")
         assert driver.observe(object_name="writebackProposed").text == summary
         driver.click("Copy")
-        driver.screenshot(sample_evidence / "04-copy.png")
         driver.invoke_context_action(
             object_name="copiedRecord",
             action="&Paste\tCtrl+V",
-            evidence=sample_evidence / "05-paste-menu.png",
         )
-        driver.screenshot(sample_evidence / "06-pasted-json.png")
         assert json.loads(driver.observe(object_name="copiedRecord").text) == record
     finally:
         host.close()
@@ -831,20 +785,15 @@ def test_record_proposal_flattens_linebreaks_without_changing_json(
         qapp.processEvents()
 
 
-def test_sample_copy_pastes_complete_json_without_edit_dialog(
-    sample_row, sample_evidence: Path
-) -> None:
+def test_sample_copy_pastes_complete_json_without_edit_dialog(sample_row) -> None:
     driver, _ = sample_row
     actions = [w.text for w in driver.visible().widgets if w.kind == "QPushButton"]
     assert "Copy" in actions and "Edit" not in actions
     driver.click("Copy")
-    driver.screenshot(sample_evidence / "03-copy.png")
     driver.invoke_context_action(
         object_name="copiedSample",
         action="&Paste\tCtrl+V",
-        evidence=sample_evidence / "04-paste-menu.png",
     )
-    driver.screenshot(sample_evidence / "05-pasted-json.png")
     assert json.loads(driver.observe(object_name="copiedSample").text) == {
         "freq_mhz": 7492.38,
         "freq_err_mhz": 0.221,

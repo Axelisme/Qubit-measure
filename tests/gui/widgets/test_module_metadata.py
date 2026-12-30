@@ -1,8 +1,6 @@
 """Module metadata block lifetime through a host's public close path."""
 
-import os
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from qtpy.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
@@ -14,7 +12,7 @@ from tests.gui._user_input import ComponentDriver
 
 @pytest.fixture
 def retired_block(
-    qapp: QApplication, tmp_path: Path
+    qapp: QApplication,
 ) -> Iterator[tuple[ComponentDriver, ComponentDriver]]:
     host = QWidget()
     layout = QVBoxLayout(host)
@@ -32,16 +30,10 @@ def retired_block(
     host.activateWindow()
     qapp.processEvents()
     try:
-        evidence = (
-            Path(os.environ.get("METADATA_UI_EVIDENCE", str(tmp_path)))
-            / "block-lifetime"
-        )
         ui = ComponentDriver(host)
         ui.click("Edit…")
         popup = ui.dialog("Metadata — pulse")
-        popup.screenshot(evidence / "01-open.png")
         block.close()
-        ui.screenshot(evidence / "02-retired.png")
         yield ui, popup
     finally:
         host.close()

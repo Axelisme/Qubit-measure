@@ -1,7 +1,5 @@
 """Real input events switch logarithmic integer-list representations."""
 
-from pathlib import Path
-
 from zcu_tools import cfg_model
 from zcu_tools.gui.form import FormEnv, FormState
 from zcu_tools.gui.form_adapter import Form
@@ -14,7 +12,7 @@ class IntegerPlan(cfg_model.ConfigBase):
     depths: list[int]
 
 
-def test_log_list_real_input_and_actual_point_count(qapp, tmp_path: Path):
+def test_log_list_real_input_and_actual_point_count(qapp):
     env = FormEnv()
     form = Form(IntegerPlan, {"depths": cfg_model.LogPoints(max=128, points=9)})
     editor = FormEditor(FormState(form.default_input(env)), env)
@@ -24,22 +22,18 @@ def test_log_list_real_input_and_actual_point_count(qapp, tmp_path: Path):
     driver = ComponentDriver(editor)
     try:
         driver.click(object_name="form.fold.depths")
-        driver.screenshot(tmp_path / "01-log.png")
         driver.enter_text(object_name="form.input.depths.max", value="3")
-        driver.screenshot(tmp_path / "02-deduplicated.png")
         assert (
             driver.observe(object_name="form.value.depths.points").text
             == "Effective: 4"
         )
         driver.choose_option(object_name="form.input.depths", value="List")
-        driver.screenshot(tmp_path / "03-list.png")
         assert (
             driver.observe(object_name="form.input.depths.values").text
             == "[0, 1, 2, 3]"
         )
         driver.enter_text(object_name="form.input.depths.values", value="[0, 2, 7, 16]")
         driver.choose_option(object_name="form.input.depths", value="Log")
-        driver.screenshot(tmp_path / "04-log-from-list.png")
         assert driver.observe(object_name="form.input.depths.max").text == "16"
         assert driver.observe(object_name="form.input.depths.points").text == "4"
     finally:

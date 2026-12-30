@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -216,17 +215,10 @@ def _fresh_aliases(entry: ResultEntry) -> dict[str, AliasValue]:
     return fresh.get_aliases(point=fresh.current_point_label())
 
 
-def test_alias_cell_completion_add_and_remove_write_through(
-    entry_session, tmp_path: Path
-) -> None:
+def test_alias_cell_completion_add_and_remove_write_through(entry_session) -> None:
     ui = ComponentDriver(_open(entry_session))
-    tmp_path = Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
     ui.select_tab("Aliases")
     ui.edit_table_value("Q1", "Q2", object_name="inspect.aliases.table", column="Value")
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "aliases-cell-written.png"
-    )
     assert ui.observe(object_name="inspect.saved").text.startswith("Saved")
     assert ui.table_rows(object_name="inspect.aliases.table")[0].columns == (
         "qubit",
@@ -234,17 +226,9 @@ def test_alias_cell_completion_add_and_remove_write_through(
         "Q2",
     )
     ui.click(object_name="inspect.aliases.add")
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "aliases-empty-new-row.png"
-    )
     assert ui.table_rows(object_name="inspect.aliases.table")[1].columns == ("", "", "")
     ui.type_text("spare")
     ui.press_key(Qt.Key.Key_Return)
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "aliases-new-row-complete.png"
-    )
     assert [
         row.columns for row in ui.table_rows(object_name="inspect.aliases.table")
     ] == [
@@ -253,10 +237,6 @@ def test_alias_cell_completion_add_and_remove_write_through(
     ]
     ui.select_table_row("spare", object_name="inspect.aliases.table")
     ui.click(object_name="inspect.aliases.remove")
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "aliases-row-removed.png"
-    )
     assert [
         row.columns for row in ui.table_rows(object_name="inspect.aliases.table")
     ] == [
@@ -264,17 +244,12 @@ def test_alias_cell_completion_add_and_remove_write_through(
     ]
 
 
-def test_duplicate_alias_keeps_draft_without_saving(
-    entry_session: _Session, tmp_path: Path
-) -> None:
+def test_duplicate_alias_keeps_draft_without_saving(entry_session: _Session) -> None:
     ui = ComponentDriver(_open(entry_session))
-    evidence = Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
     ui.select_tab("Aliases")
-    ui.screenshot(evidence / "aliases-duplicate-01-installed.png")
     ui.click(object_name="inspect.aliases.add")
     ui.type_text("qubit")
     ui.press_key(Qt.Key.Key_Return)
-    ui.screenshot(evidence / "aliases-duplicate-02-rejected.png")
 
     error = ui.observe(object_name="inspect.aliases.error")
     assert error.visible and "duplicate alias 'qubit'" in error.text.lower()
@@ -287,26 +262,20 @@ def test_duplicate_alias_keeps_draft_without_saving(
     assert ui.table_rows(object_name="inspect.aliases.table")[0].columns[2] == "Q1"
 
 
-def test_external_point_switch_clears_saved_hint(entry_session, tmp_path: Path) -> None:
+def test_external_point_switch_clears_saved_hint(entry_session) -> None:
     """An external context actor changes point; only the rendered hint is read."""
     entry_session.entry.new_point("second")
     ui = ComponentDriver(_open(entry_session))
-    evidence = Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
     ui.select_tab("Aliases")
-    ui.screenshot(evidence / "saved-switch-01-aliases.png")
     ui.edit_table_value("Q1", "Q2", object_name="inspect.aliases.table", column="Value")
-    ui.screenshot(evidence / "saved-switch-02-written.png")
     assert ui.observe(object_name="inspect.saved").text.startswith("Saved")
 
     # External actor at the public context seam, not a simulated UI operation.
     entry_session.control.use_point("second")
-    ui.screenshot(evidence / "saved-switch-03-cleared.png")
     assert ui.observe(object_name="inspect.saved").text == ""
 
 
-def test_edit_without_entry_shows_actionable_error(
-    qapp: QApplication, tmp_path: Path
-) -> None:
+def test_edit_without_entry_shows_actionable_error(qapp: QApplication) -> None:
     bus = BaseEventBus()
     control = _service(bus)
     session = _Session(control, bus)
@@ -316,10 +285,6 @@ def test_edit_without_entry_shows_actionable_error(
         ui.click(object_name="inspect.aliases.add")
         ui.type_text("qubit")
         ui.press_key(Qt.Key.Key_Return)
-        ui.screenshot(
-            Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-            / "aliases-no-point-error.png"
-        )
         error = ui.observe(object_name="inspect.aliases.error")
         assert error.visible
         assert "Open an entry first" in error.text
@@ -337,7 +302,7 @@ def test_clean_alias_draft_follows_selected_point(entry_session) -> None:
     assert _shown_rows(_table(page)) == [("other_alias", "R2")]
 
 
-def test_driver_edits_list_commits_and_reopens(entry_session, tmp_path: Path) -> None:
+def test_driver_edits_list_commits_and_reopens(entry_session) -> None:
     dialog = _open(entry_session)
     driver = ComponentDriver(dialog)
     driver.select_tab("Aliases")
@@ -346,14 +311,6 @@ def test_driver_edits_list_commits_and_reopens(entry_session, tmp_path: Path) ->
     )
     driver.edit_table_value(
         "Q1", "[Q3, Q1]", object_name="inspect.aliases.table", column="Value"
-    )
-    driver.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "list-draft.png"
-    )
-    driver.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "list-applied.png"
     )
     assert driver.observe(object_name="inspect.aliases.error").text == ""
     assert driver.table_rows(object_name="inspect.aliases.table")[0].columns == (
@@ -364,10 +321,6 @@ def test_driver_edits_list_commits_and_reopens(entry_session, tmp_path: Path) ->
     driver.click("Close")
     reopened = ComponentDriver(_open(entry_session))
     reopened.select_tab("Aliases")
-    reopened.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "list-reopened.png"
-    )
     assert reopened.table_rows(object_name="inspect.aliases.table")[0].columns == (
         "participants",
         "[Q3, Q1]",
@@ -390,16 +343,11 @@ def test_aliases_page_shows_the_installed_ordered_rows(memory_session) -> None:
 
 def test_invalid_cell_is_red_without_writing_and_repair_commits(
     entry_session,
-    tmp_path: Path,
 ) -> None:
     ui = ComponentDriver(_open(entry_session))
     ui.select_tab("Aliases")
     ui.edit_table_value(
         "Q1", "$missing.field", object_name="inspect.aliases.table", column="Value"
-    )
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "aliases-invalid-red.png"
     )
     assert ui.observe(object_name="inspect.aliases.error").text
     row = ui.table_rows(object_name="inspect.aliases.table")[0]
@@ -407,10 +355,6 @@ def test_invalid_cell_is_red_without_writing_and_repair_commits(
     assert row.columns == ("qubit", "$missing.field", "Q1")
     ui.edit_table_value(
         "$missing.field", "Q2", object_name="inspect.aliases.table", column="Value"
-    )
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "aliases-repaired.png"
     )
     assert ui.observe(object_name="inspect.aliases.error").text == ""
     assert ui.table_rows(object_name="inspect.aliases.table")[0].columns == (
@@ -420,9 +364,7 @@ def test_invalid_cell_is_red_without_writing_and_repair_commits(
     )
 
 
-def test_point_switch_discards_invalid_alias_input(
-    entry_session, tmp_path: Path
-) -> None:
+def test_point_switch_discards_invalid_alias_input(entry_session) -> None:
     entry_session.entry.new_point("second")
     ui = ComponentDriver(_open(entry_session))
     ui.select_tab("Aliases")
@@ -431,16 +373,8 @@ def test_point_switch_discards_invalid_alias_input(
     )
     assert ui.observe(object_name="inspect.aliases.error").text
     entry_session.control.use_point("second")
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "aliases-switch-discards-invalid.png"
-    )
     assert ui.table_rows(object_name="inspect.aliases.table") == ()
     entry_session.control.use_point("working")
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "aliases-switch-restores-saved.png"
-    )
     assert ui.observe(object_name="inspect.aliases.error").text == ""
     assert ui.table_rows(object_name="inspect.aliases.table")[0].columns == (
         "qubit",
@@ -450,7 +384,7 @@ def test_point_switch_discards_invalid_alias_input(
     ui.click("Close")
 
 
-def test_each_invalid_alias_row_is_marked(memory_session, tmp_path: Path) -> None:
+def test_each_invalid_alias_row_is_marked(memory_session) -> None:
     ui = ComponentDriver(_open(memory_session))
     ui.select_tab("Aliases")
     original_resolutions = [
@@ -464,10 +398,6 @@ def test_each_invalid_alias_row_is_marked(memory_session, tmp_path: Path) -> Non
         "bad second",
         object_name="inspect.aliases.table",
         column="Value",
-    )
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "aliases-two-invalid.png"
     )
     rows = ui.table_rows(object_name="inspect.aliases.table")
     assert rows[0].tooltips[1]

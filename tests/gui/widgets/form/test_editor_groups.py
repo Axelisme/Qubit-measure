@@ -4,7 +4,6 @@ Group blocks and model sections fold by a click on their bold title.
 """
 
 from collections.abc import Callable, Iterator
-from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
@@ -165,7 +164,7 @@ class GroupForm(FormModel):
 
 
 def test_folded_group_names_the_invalid_child_and_keeps_summary_visible(
-    build: Build, qapp: QApplication, tmp_path: Path
+    build: Build, qapp: QApplication
 ) -> None:
     view, _ = build(GroupForm, None)
     view.resize(1100, 700)
@@ -174,9 +173,7 @@ def test_folded_group_names_the_invalid_child_and_keeps_summary_visible(
     driver = ComponentDriver(view)
     driver.click(object_name="form.fold.group.Advanced")
     driver.enter_text(object_name="form.input.first", value="invalid")
-    driver.screenshot(tmp_path / "group-invalid.png")
     driver.click(object_name="form.fold.group.Advanced")
-    driver.screenshot(tmp_path / "group-folded-invalid.png")
     assert not driver.observe(object_name="form.input.first").visible
     note = error_note(view, "Advanced")
     assert note.isVisible() and "first" in note.text()
@@ -185,7 +182,7 @@ def test_folded_group_names_the_invalid_child_and_keeps_summary_visible(
 
 @pytest.mark.parametrize("hidden", [False, True])
 def test_initial_subtree_errors_expand_only_affected_sections(
-    build: Build, qapp: QApplication, tmp_path: Path, hidden: bool
+    build: Build, qapp: QApplication, hidden: bool
 ) -> None:
     class Required(BaseModel):
         value: Annotated[float, Display(hidden=hidden)]
@@ -202,7 +199,6 @@ def test_initial_subtree_errors_expand_only_affected_sections(
     view.show()
     qapp.processEvents()
     driver = ComponentDriver(view)
-    driver.screenshot(tmp_path / "initial-errors.png")
     assert driver.observe(object_name="form.fold.invalid").text == EXPANDED + "Invalid"
     assert driver.observe(object_name="form.fold.valid").text == FOLDED + "Valid"
     if not hidden:
@@ -210,7 +206,7 @@ def test_initial_subtree_errors_expand_only_affected_sections(
 
 
 def test_refresh_keeps_user_fold_of_an_invalid_section(
-    build: Build, qapp: QApplication, tmp_path: Path
+    build: Build, qapp: QApplication
 ) -> None:
     class Required(BaseModel):
         value: float
@@ -224,14 +220,11 @@ def test_refresh_keeps_user_fold_of_an_invalid_section(
     view.show()
     qapp.processEvents()
     driver = ComponentDriver(view)
-    driver.screenshot(tmp_path / "before-fold.png")
     assert driver.observe(object_name="form.fold.invalid").text == EXPANDED + "Invalid"
     assert driver.observe(object_name="form.input.invalid.value").visible
     driver.click(object_name="form.fold.invalid")
-    driver.screenshot(tmp_path / "user-fold.png")
     assert driver.observe(object_name="form.fold.invalid").text == FOLDED + "Invalid"
     driver.enter_text(object_name="form.input.other", value="2")
-    driver.screenshot(tmp_path / "after-refresh.png")
     assert float(driver.observe(object_name="form.input.other").text) == 2.0
     assert driver.observe(object_name="form.fold.invalid").text == FOLDED + "Invalid"
     assert "invalid.value" in driver.observe(object_name="form.row.invalid").tooltip

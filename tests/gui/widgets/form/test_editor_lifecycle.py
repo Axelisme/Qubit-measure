@@ -2,7 +2,6 @@
 
 import sys
 from collections.abc import Iterator, Mapping
-from pathlib import Path
 from types import TracebackType
 from typing import Annotated, Literal
 
@@ -128,7 +127,7 @@ def detaching_host(
 
 @pytest.mark.parametrize("pending", ["7", "invalid"])
 def test_focus_loss_from_host_detach_discards_pending_text(
-    qapp: QApplication, tmp_path: Path, pending: str
+    qapp: QApplication, pending: str
 ) -> None:
     env = FormEnv()
     state = FormState(AmountForm.default_input(env))
@@ -164,9 +163,7 @@ def test_focus_loss_from_host_detach_discards_pending_text(
     driver = ComponentDriver(host)
     try:
         driver.enter_text(object_name="form.input.amount", value=pending, commit=False)
-        driver.screenshot(tmp_path / "01-pending-text.png")
         driver.click("Detach")
-        driver.screenshot(tmp_path / "02-after-focus-out.png")
         assert not driver.observe(object_name="form.input.amount").enabled
         assert driver.observe(object_name="lifetime.status").text == "No commits"
     finally:
@@ -177,22 +174,18 @@ def test_focus_loss_from_host_detach_discards_pending_text(
 
 
 def test_host_detach_during_commit_leaves_the_replacement_usable(
-    detaching_host: tuple[ComponentDriver, ComponentDriver, str], tmp_path: Path
+    detaching_host: tuple[ComponentDriver, ComponentDriver, str],
 ) -> None:
     old, replacement, operation = detaching_host
-    old.screenshot(tmp_path / "01-active-editor.png")
     if operation == "reject select":
         old.choose_option(object_name="form.input.mode", value="alternate")
     elif operation == "reject command":
         old.invoke_context_action(object_name="form.input.mode", action="Activate")
     else:
         old.enter_text(object_name="form.input.amount", value="7")
-    old.screenshot(tmp_path / "02-detached-editor.png")
-    replacement.screenshot(tmp_path / "03-replacement.png")
     assert not old.observe(object_name="form.input.amount").enabled
     assert replacement.observe(object_name="lifecycle.status").text == (
         "Detached without late callbacks"
     )
     replacement.enter_text(object_name="form.input.amount", value="9")
-    replacement.screenshot(tmp_path / "04-replacement-edited.png")
     assert replacement.observe(object_name="form.input.amount").text == "9"

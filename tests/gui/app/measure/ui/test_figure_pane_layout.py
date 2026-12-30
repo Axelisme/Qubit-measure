@@ -2,7 +2,6 @@
 
 from io import BytesIO
 from operator import attrgetter
-from pathlib import Path
 
 import pytest
 from matplotlib.figure import Figure
@@ -37,7 +36,7 @@ class _MemberBounds(QObject):
 
 
 def test_selecting_a_tile_keeps_every_visible_member_in_its_bounds(
-    qapp: QApplication, tmp_path: Path
+    qapp: QApplication,
 ) -> None:
     pane = FigurePaneLayout()
     try:
@@ -51,7 +50,6 @@ def test_selecting_a_tile_keeps_every_visible_member_in_its_bounds(
         pane.resize(640, 480)
         pane.show()
         driver = ComponentDriver(pane)
-        driver.screenshot(tmp_path / "before-selection.png")
         assert all(
             driver.observe(object_name=tile.objectName()).visible for tile in members
         )
@@ -59,7 +57,6 @@ def test_selecting_a_tile_keeps_every_visible_member_in_its_bounds(
         assert not bounds.before["figure-1"].intersects(bounds.before["figure-4"])
 
         driver.click(object_name="figure-4")
-        driver.screenshot(tmp_path / "after-selection.png")
         assert pane.currentWidget() is members[3]
         assert {tile.objectName(): tile.geometry() for tile in members} == bounds.before
         assert not bounds.changes, bounds.changes

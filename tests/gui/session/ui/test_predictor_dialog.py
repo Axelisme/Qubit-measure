@@ -322,7 +322,7 @@ def test_predictor_dialog_persistent_reject_hides_without_finishing(qapp):
     finished.assert_not_called()
 
 
-def test_persistent_predictor_hide_reopen_keeps_callbacks_until_done(qapp, tmp_path):
+def test_persistent_predictor_hide_reopen_keeps_callbacks_until_done(qapp):
     from tests.gui._user_input import ComponentDriver
 
     host = QWidget()
@@ -349,18 +349,14 @@ def test_persistent_predictor_hide_reopen_keeps_callbacks_until_done(qapp, tmp_p
     try:
         host.show()
         ui.click("Open predictor")
-        ui.screenshot(tmp_path / "01-open.png")
         calibration_ui.enter_text(
             object_name=expression_name, value="1+1", commit=False
         )
         assert calibration_ui.observe(object_name="eval.preview").text == "= 2.0"
-        ui.screenshot(tmp_path / "02-expression.png")
         ui.click("Close")
         assert not calibration_ui.observe(object_name=expression_name).visible
-        ui.screenshot(tmp_path / "03-hidden.png")
         ui.click("Open predictor")
         assert calibration_ui.text_input(object_name=expression_name).text == "1+1"
-        ui.screenshot(tmp_path / "04-reopened.png")
         provider.reset_mock()
         changes.clear()
         calibration_ui.enter_text(
@@ -369,7 +365,6 @@ def test_persistent_predictor_hide_reopen_keeps_callbacks_until_done(qapp, tmp_p
         assert calibration_ui.observe(object_name="eval.preview").text == "= 4.0"
         assert provider.called
         assert changes
-        ui.screenshot(tmp_path / "05-reopened-edit.png")
 
         dialog.done(0)
         dialog.done(0)

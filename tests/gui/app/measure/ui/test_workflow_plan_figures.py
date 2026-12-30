@@ -205,7 +205,6 @@ def _host_plan_window(
 
 
 def _snapshot(driver: ComponentDriver, root: Path, name: str) -> None:
-    driver.screenshot(root / f"{name}.png")
     (root / f"{name}.txt").write_text(repr(driver.visible()), encoding="utf-8")
 
 

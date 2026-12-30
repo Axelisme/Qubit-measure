@@ -98,7 +98,6 @@ def plan_editor(app: QApplication, *, mux: bool):
 
 
 def capture(driver: ComponentDriver, output: Path, name: str) -> None:
-    driver.screenshot(output / f"{name}.png")
     (output / f"{name}.json").write_text(json.dumps(asdict(driver.visible()), indent=2))
 
 

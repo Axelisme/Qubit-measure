@@ -189,12 +189,10 @@ def layout_window(qapp, tmp_path: Path) -> Iterator[QWidget]:
 
 
 def test_run_keeps_the_same_complete_figure_in_three_tile_shapes(
-    presentation_window: QWidget, tmp_path: Path
+    presentation_window: QWidget,
 ) -> None:
     flow = ComponentDriver(presentation_window)
-    shots = tmp_path / "fixed-run"
     flow.click("Close")
-    flow.screenshot(shots / "01-ready.png")
     flow.click("Run")
     qt_until(
         lambda: any(w.text == "Run" and w.enabled for w in flow.visible().widgets),
@@ -208,7 +206,6 @@ def test_run_keeps_the_same_complete_figure_in_three_tile_shapes(
         ("balanced", 1275, 655),
     ):
         flow.resize_window(width, height)
-        flow.screenshot(shots / f"02-{shape}.png")
         assert flow.plot_inches(object_name=tile) == (12, 9)
         bounds = flow.observe(object_name=tile).bounds
         assert bounds is not None
@@ -241,10 +238,9 @@ def test_run_keeps_the_same_complete_figure_in_three_tile_shapes(
 
 
 def test_run_figure_label_stays_inside_after_export_and_data_preview(
-    presentation_window: MainWindow, tmp_path: Path
+    presentation_window: MainWindow,
 ) -> None:
     flow = ComponentDriver(presentation_window)
-    shots = tmp_path / "export-layout"
     flow.click("Close")
     flow.click("Run")
     qt_until(
@@ -254,20 +250,15 @@ def test_run_figure_label_stays_inside_after_export_and_data_preview(
         ),
         label="synthetic Run settled with its figure",
     )
-    flow.screenshot(shots / "01-run-before-export.png")
     _assert_visible_run_label_fits(flow)
 
     (tab,) = presentation_window.findChildren(ExpTabWidget)
     png = presentation_window.take_figure_screenshot_for_subtab(tab.tab_id, "run")
     assert png_size(png) == reading_png_size()
-    flow.screenshot(shots / "02-run-after-agent-export.png")
     _assert_visible_run_label_fits(flow)
     flow.select_tab("Data")
-    flow.screenshot(shots / "03-data-preview.png")
     flow.click(object_name="dataFigureView/run/signal")
-    flow.screenshot(shots / "04-data-reading.png")
     flow.select_tab("Run")
-    flow.screenshot(shots / "05-run-after-data.png")
     assert flow.observe(object_name="figures.tile.run.0").visible
     _assert_visible_run_label_fits(flow)
 
@@ -290,12 +281,10 @@ def _assert_visible_run_label_fits(flow: ComponentDriver) -> None:
 
 @pytest.mark.parametrize("pane", ["Run", "Analysis", "Data"])
 def test_user_sees_four_figures_then_pages_through_five(
-    layout_window: QWidget, pane: str, tmp_path: Path
+    layout_window: QWidget, pane: str
 ) -> None:
     flow = ComponentDriver(layout_window)
-    shots = tmp_path / f"layout-{pane}"
     flow.click("Close")
-    flow.screenshot(shots / "01-ready.png")
     flow.click("Run")
     qt_until(
         lambda: any(w.text == "Run" and w.enabled for w in flow.visible().widgets),
@@ -313,7 +302,6 @@ def test_user_sees_four_figures_then_pages_through_five(
     prefix = "Run" if pane == "Data" else pane
     if pane == "Data":
         flow.select_tab("Data")
-    flow.screenshot(shots / "02-four.png")
     if pane == "Data":
         assert {f"Run tone {i}" for i in range(1, 5)} <= {
             widget.text for widget in flow.visible().widgets
@@ -333,7 +321,6 @@ def test_user_sees_four_figures_then_pages_through_five(
     )
     if pane == "Data":
         flow.select_tab("Data")
-    flow.screenshot(shots / "03-five.png")
     if pane != "Data":
         assert flow.legends().texts == tuple(f"{prefix} tone {i}" for i in range(1, 5))
     assert flow.observe("1 / 2").visible
@@ -343,19 +330,15 @@ def test_user_sees_four_figures_then_pages_through_five(
         assert flow.observe("Run tone 5").visible
     else:
         assert flow.legends().texts == (f"{prefix} tone 5",)
-    flow.screenshot(shots / "04-second-page.png")
     flow.click("Previous page")
     assert flow.observe("1 / 2").visible
-    flow.screenshot(shots / "05-first-page.png")
 
 
 def test_user_switches_named_figures_gallery_and_left_panel(
-    presentation_window: QWidget, tmp_path: Path
+    presentation_window: QWidget,
 ) -> None:
     flow = ComponentDriver(presentation_window)
-    shots = tmp_path / "presentation"
     flow.click("Close")
-    flow.screenshot(shots / "01-ready.png")
     flow.click("Run")
     # The synthetic adapter completes its draw and returns, restoring the idle button.
     qt_until(
@@ -368,7 +351,6 @@ def test_user_switches_named_figures_gallery_and_left_panel(
         ),
         label="offline Run presentation",
     )
-    flow.screenshot(shots / "02-run.png")
     flow.select_tab("Analysis")
     flow.click("Analyze")
     # Both figures are committed by this finite offline analysis.
@@ -379,9 +361,7 @@ def test_user_switches_named_figures_gallery_and_left_panel(
         ),
         label="offline analysis presentation",
     )
-    flow.screenshot(shots / "03-analysis-fit.png")
     assert flow.legends().texts == ("fit", "residual")
-    flow.screenshot(shots / "04-analysis-together.png")
     flow.select_tab("Post-Analysis")
     flow.click("Run Post-Analysis")
     qt_until(
@@ -391,32 +371,24 @@ def test_user_switches_named_figures_gallery_and_left_panel(
         ),
         label="offline post-analysis presentation",
     )
-    flow.screenshot(shots / "05-post-summary.png")
     assert flow.legends().texts == ("summary", "detail")
-    flow.screenshot(shots / "06-post-together.png")
     flow.select_tab("Data")
     assert flow.observe(object_name="dataFigurePreviewGallery").visible
     assert flow.observe("Save All").enabled
-    flow.screenshot(shots / "07-data.png")
     flow.click_tooltip("Collapse left panel")
     assert not any(w.text == "Save All" for w in flow.visible().widgets)
-    flow.screenshot(shots / "08-data-collapsed.png")
     flow.click_tooltip("Expand left panel")
     assert flow.observe("Save All").visible
-    flow.screenshot(shots / "09-data-expanded.png")
     flow.select_tab("Guide")
     assert not flow.observe(object_name="dataFigurePreviewGallery").visible
     assert flow.legends().texts == ()
-    flow.screenshot(shots / "10-guide.png")
     flow.select_tab("Analysis")
     assert flow.legends().texts == ("fit", "residual")
-    flow.screenshot(shots / "11-analysis-retained.png")
     flow.select_tab("Post-Analysis")
     assert flow.legends().texts == (
         "summary",
         "detail",
     )
-    flow.screenshot(shots / "12-post-retained.png")
 
 
 @pytest.fixture

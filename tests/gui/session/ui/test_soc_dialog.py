@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -39,9 +38,7 @@ def _make_ctrl() -> MagicMock:
 
 
 @pytest.mark.parametrize("field", ["soc_ip", "qt_spinbox_lineedit"])
-def test_enter_submits_connection_once(
-    qapp: QApplication, field: str, tmp_path: Path
-) -> None:
+def test_enter_submits_connection_once(qapp: QApplication, field: str) -> None:
     ctrl = _make_ctrl()
     dialog = SocDialog(ctrl)
     try:
@@ -52,7 +49,6 @@ def test_enter_submits_connection_once(
         driver.enter_text(value="10.2.3.4", object_name="soc_ip", commit=False)
         driver.press_key(Qt.Key.Key_Return, object_name=field)
         driver.press_key(Qt.Key.Key_Return, object_name=field)
-        driver.screenshot(tmp_path / f"soc-enter-{field}.png")
         ctrl.start_connect.assert_called_once_with(
             ConnectRemoteRequest(ip="10.2.3.4", port=8887)
         )
@@ -110,7 +106,7 @@ def test_soc_dialog_connect_failure_signal_updates_status(qapp):
 
 
 def test_soc_dialog_read_only_disables_connection_fields_and_keeps_close(
-    qapp: QApplication, tmp_path: Path
+    qapp: QApplication,
 ) -> None:
     ctrl = _make_ctrl()
     dialog = SocDialog(ctrl)
@@ -119,10 +115,8 @@ def test_soc_dialog_read_only_disables_connection_fields_and_keeps_close(
         qapp.processEvents()
         driver = ComponentDriver(dialog)
         driver.enter_text("IP address:", value="10.1.2.3", commit=False)
-        driver.screenshot(tmp_path / "soc-editable.png")
         assert driver.observe(object_name="soc_ip").text == "10.1.2.3"
         dialog.set_read_only(read_only=True)
-        driver.screenshot(tmp_path / "soc-read-only.png")
         assert not driver.observe(object_name="soc_ip").enabled
         assert not driver.observe(object_name="soc_port").enabled
         assert not driver.observe("Connect").enabled
@@ -136,7 +130,7 @@ def test_soc_dialog_read_only_disables_connection_fields_and_keeps_close(
 
 
 def test_soc_dialog_reopen_prefills_preferences_and_observes_soc_changes(
-    qapp: QApplication, tmp_path: Path
+    qapp: QApplication,
 ) -> None:
     ctrl = _make_ctrl()
     bus = ctrl.get_bus()
@@ -154,7 +148,6 @@ def test_soc_dialog_reopen_prefills_preferences_and_observes_soc_changes(
         assert driver.observe(object_name="soc_ip").text == "10.4.5.6"
         assert driver.observe(object_name="qt_spinbox_lineedit").text == "7000"
         bus.emit(SocChangedPayload(soc=None, soccfg=None))
-        driver.screenshot(tmp_path / "soc-reopened-disconnected.png")
         assert any(widget.text == "Disconnected" for widget in driver.visible().widgets)
     finally:
         dialog.close()

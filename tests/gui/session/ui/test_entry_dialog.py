@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Generator
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -114,15 +113,13 @@ def entry_selector(dialog: EntryDialog) -> QComboBox:
 
 
 def test_point_modes_and_global_round_trip_through_visible_controls(
-    entry_dialog: tuple[EntryDialog, Controller, State], tmp_path: Path
+    entry_dialog: tuple[EntryDialog, Controller, State],
 ) -> None:
     dialog, _controller, _state = entry_dialog
     driver = ComponentDriver(dialog)
-    evidence = Path(os.environ.get("SESSION_DIALOG_EVIDENCE", str(tmp_path)))
     assert [row.text for row in driver.list_rows()] == ["● Global"]
     assert driver.observe(object_name="point_mode").text == "Inherit Global"
     assert not driver.observe(object_name="clone_from").enabled
-    driver.screenshot(evidence / "01-global.png")
 
     driver.enter_text(value="inherited", object_name="point_label", commit=False)
     driver.enter_text(
@@ -130,26 +127,22 @@ def test_point_modes_and_global_round_trip_through_visible_controls(
     )
     driver.click("Create")
     assert [row.text for row in driver.list_rows()] == ["Global", "● inherited"]
-    driver.screenshot(evidence / "02-inherited.png")
 
     driver.select_combo("Empty", object_name="point_mode")
     driver.enter_text(value="blank", object_name="point_label", commit=False)
     assert not driver.observe(object_name="clone_from").enabled
-    driver.screenshot(evidence / "03-empty-mode.png")
     driver.click("Create")
     assert [row.text for row in driver.list_rows()] == [
         "Global",
         "● blank",
         "inherited",
     ]
-    driver.screenshot(evidence / "04-empty-created.png")
 
     driver.select_combo("Clone point", object_name="point_mode")
     assert driver.observe(object_name="clone_from").enabled
     driver.select_combo("inherited", object_name="clone_from")
     driver.enter_text(value="cloned", object_name="point_label", commit=False)
     driver.enter_text(value="Local copy", object_name="point_description", commit=False)
-    driver.screenshot(evidence / "05-clone-mode.png")
     driver.click("Create")
     assert [row.text for row in driver.list_rows()] == [
         "Global",
@@ -158,25 +151,22 @@ def test_point_modes_and_global_round_trip_through_visible_controls(
         "inherited",
     ]
     assert driver.observe(object_name="point_mode").text == "Inherit Global"
-    driver.screenshot(evidence / "06-clone-created.png")
 
     driver.select_list_row("Global")
     driver.click("Switch to selected")
     assert [row.text for row in driver.list_rows()][0] == "● Global"
     assert driver.observe(object_name="entry_status").text == "Switched to Global"
-    driver.screenshot(evidence / "07-back-to-global.png")
     driver.double_click_list_row("cloned")
     assert [row.text for row in driver.list_rows()][2] == "● cloned"
     assert (
         driver.observe(object_name="selected_point_description").text
         == "Description: Local copy"
     )
-    driver.screenshot(evidence / "08-back-to-point.png")
 
 
 @pytest.mark.parametrize("field", ["point_label", "point_description"])
 def test_enter_creates_point_from_single_line_field(
-    entry_dialog: tuple[EntryDialog, Controller, State], field: str, tmp_path: Path
+    entry_dialog: tuple[EntryDialog, Controller, State], field: str
 ) -> None:
     dialog, _controller, _state = entry_dialog
     driver = ComponentDriver(dialog)
@@ -185,13 +175,12 @@ def test_enter_creates_point_from_single_line_field(
         value="Created by keyboard", object_name="point_description", commit=False
     )
     driver.press_key(Qt.Key.Key_Return, object_name=field)
-    driver.screenshot(tmp_path / f"enter-{field}.png")
     assert [row.text for row in driver.list_rows()] == ["Global", "● bias-enter"]
     assert driver.observe(object_name="point_label").text == ""
 
 
 def test_double_click_switches_to_selected_point(
-    entry_dialog: tuple[EntryDialog, Controller, State], tmp_path: Path
+    entry_dialog: tuple[EntryDialog, Controller, State],
 ) -> None:
     dialog, controller, _state = entry_dialog
     for label in ("first", "second"):
@@ -202,12 +191,11 @@ def test_double_click_switches_to_selected_point(
     dialog.show()
     driver = ComponentDriver(dialog)
     driver.double_click_list_row("first")
-    driver.screenshot(tmp_path / "double-click.png")
     assert [row.text for row in driver.list_rows()] == ["Global", "● first", "second"]
 
 
 def test_tab_visits_new_point_fields_in_reading_order(
-    entry_dialog: tuple[EntryDialog, Controller, State], tmp_path: Path
+    entry_dialog: tuple[EntryDialog, Controller, State],
 ) -> None:
     dialog, _controller, _state = entry_dialog
     driver = ComponentDriver(dialog)
@@ -220,17 +208,13 @@ def test_tab_visits_new_point_fields_in_reading_order(
     assert driver.focused_input().object_name == "point_label"
     for name in ("point_description", "point_mode", "track_device"):
         driver.press_key(Qt.Key.Key_Tab)
-        driver.screenshot(
-            Path(os.environ.get("SESSION_DIALOG_EVIDENCE", str(tmp_path)))
-            / f"tab-{name}.png"
-        )
         assert driver.focused_input().object_name == name, driver.focused_input()
     driver.press_key(Qt.Key.Key_Tab)
     assert driver.focused_input().text == "Create"
 
 
 def test_taller_dialog_gives_extra_height_only_to_point_list(
-    entry_dialog: tuple[EntryDialog, Controller, State], tmp_path: Path
+    entry_dialog: tuple[EntryDialog, Controller, State],
 ) -> None:
     dialog, _controller, _state = entry_dialog
     driver = ComponentDriver(dialog)
@@ -244,7 +228,6 @@ def test_taller_dialog_gives_extra_height_only_to_point_list(
     assert driver.observe(object_name="selected_point_description").text == (
         "Description: Near sweet spot"
     )
-    driver.screenshot(tmp_path / "entry-620x640.png")
 
     groups = {group.title(): group for group in dialog.findChildren(QGroupBox)}
     entry = groups["Result entry"]
@@ -262,7 +245,6 @@ def test_taller_dialog_gives_extra_height_only_to_point_list(
     window_height = driver.window_size().height()
 
     driver.resize_window(620, 900)
-    driver.screenshot(tmp_path / "entry-620x900.png")
     assert (entry.height(), new_point.height()) == form_heights
     assert point_list(dialog).height() > list_height
     assert point_list(dialog).height() - list_height == (
@@ -423,10 +405,8 @@ def test_unavailable_point_shows_reason_while_another_point_remains_selectable(
     with source.open("w") as stream:
         yaml.dump(document, stream)
     driver = ComponentDriver(dialog)
-    evidence = Path(os.environ.get("SESSION_DIALOG_EVIDENCE", str(tmp_path)))
 
     driver.click(text="Open")
-    driver.screenshot(evidence / "unavailable-point.png")
     rows = driver.list_rows()
     assert [row.text for row in rows] == ["● Global", "bad (unavailable)", "good"]
     assert "bad description" in rows[1].tooltip
@@ -434,7 +414,6 @@ def test_unavailable_point_shows_reason_while_another_point_remains_selectable(
     assert "schema_version" in rows[1].tooltip
     driver.select_list_row("good")
     driver.click(text="Switch to selected")
-    driver.screenshot(evidence / "available-point-selected.png")
     assert [row.text for row in driver.list_rows()] == [
         "Global",
         "bad (unavailable)",
@@ -831,14 +810,12 @@ def test_external_entry_creation_replaces_empty_hint_and_survives_reopen(
         dialog.show()
         qapp.processEvents()
         driver = ComponentDriver(dialog)
-        driver.screenshot(tmp_path / "empty.png")
         assert (
             "No result entries yet" in driver.observe(object_name="entry_status").text
         )
 
         # Another caller (e.g. RPC) installs an entry while Entry remains open.
         controller.entry_control.new_entry(EntryRequest("created-externally"))
-        driver.screenshot(tmp_path / "entry-created.png")
         assert driver.observe(object_name="result_entry").text == "created-externally"
         assert driver.observe(object_name="entry_status").text == (
             "Opened entry: created-externally"
@@ -847,7 +824,6 @@ def test_external_entry_creation_replaces_empty_hint_and_survives_reopen(
         driver.click("Close")
         dialog.show()
         qapp.processEvents()
-        driver.screenshot(tmp_path / "reopened.png")
         assert driver.observe(object_name="result_entry").text == "created-externally"
         assert (
             "No result entries yet"

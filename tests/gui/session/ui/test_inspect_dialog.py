@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
@@ -223,7 +222,7 @@ def _pulse(session: _Session, name: str = PULSE) -> PulseSpec:
 
 @pytest.mark.parametrize("submit", ["enter", "focus-loss"])
 def test_module_commits_on_enter_not_while_typing(
-    session: _Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, submit: str
+    session: _Session, monkeypatch: pytest.MonkeyPatch, submit: str
 ) -> None:
     from zcu_tools.gui.widgets.form import value_widgets
 
@@ -235,8 +234,6 @@ def test_module_commits_on_enter_not_while_typing(
     ui = ComponentDriver(dialog)
     ui.resize_window(1100, 760)
     ui.select_tree_row(("modules", "Q1", "pi"), object_name="inspect.library")
-    evidence = Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-    ui.screenshot(evidence / "modules-01-open.png")
     # Synthetic mouse delivery does not assign Qt focus. Traverse the real
     # focus chain so the focus-loss branch exercises an ordinary FocusOut.
     for _ in range(20):
@@ -246,39 +243,30 @@ def test_module_commits_on_enter_not_while_typing(
     assert ui.text_input(object_name="form.input.gain").focused
     ui.enter_text(object_name="form.input.gain", value="0.5", commit=False)
     clock.advance(1000)
-    ui.screenshot(evidence / "modules-02-typing.png")
     assert _pulse(session).gain == 0.25
     if submit == "enter":
         ui.press_key(Qt.Key.Key_Return, object_name="form.input.gain")
     else:
         ui.press_key(Qt.Key.Key_Tab, object_name="form.input.gain")
-    ui.screenshot(evidence / f"modules-03-{submit}.png")
     assert _pulse(session).gain == 0.5
     assert ui.observe(object_name="form.input.gain").text == "0.5"
     assert ui.observe(object_name="inspect.saved").text.startswith("Saved")
 
 
-def test_module_dropdown_writes_immediately(session: _Session, tmp_path: Path) -> None:
+def test_module_dropdown_writes_immediately(session: _Session) -> None:
     ui = ComponentDriver(_open(session, RecordingDialogPresenter()))
     ui.resize_window(1100, 760)
     ui.select_tree_row(("modules", "Q1", "pi"), object_name="inspect.library")
     ui.click(object_name="form.fold.group.Advanced")
     ui.choose_option(object_name="form.input.nqz", value="2")
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "dropdown-written.png"
-    )
     assert _pulse(session).nqz == 2
 
 
-def test_library_filter_and_hierarchy_keep_leaf_edit_actions(
-    session: _Session, tmp_path: Path
-) -> None:
+def test_library_filter_and_hierarchy_keep_leaf_edit_actions(session: _Session) -> None:
     presenter = RecordingDialogPresenter()
     dialog = _open(session, presenter)
     dialog.resize(1100, 760)
     ui = ComponentDriver(dialog)
-    evidence = Path(os.environ.get("INSPECT_FILTER_EVIDENCE", str(tmp_path)))
 
     def rows():
         return {
@@ -287,7 +275,6 @@ def test_library_filter_and_hierarchy_keep_leaf_edit_actions(
             if row.tree_name == "inspect.library"
         }
 
-    ui.screenshot(evidence / "modules-default.png")
     leaf = ("modules", "Q1", "pi")
     assert leaf in rows()
     assert ("waveforms", "Q1", "base") in rows()
@@ -296,7 +283,6 @@ def test_library_filter_and_hierarchy_keep_leaf_edit_actions(
     assert not rows()[("modules",)].expanded
     assert ui.observe(object_name="inspect.library.filter").visible
     ui.enter_text(object_name="inspect.library.filter", value="q1.PI", commit=False)
-    ui.screenshot(evidence / "modules-filtered.png")
     assert set(rows()) == {leaf[:depth] for depth in range(1, 4)}
     assert all(rows()[leaf[:depth]].expanded for depth in range(1, 3))
     ui.enter_text(object_name="inspect.library.filter", value="pi", commit=False)
@@ -398,7 +384,6 @@ def test_root_family_tag_has_no_row(session: _Session) -> None:
 
 def test_name_enter_renames_and_a_taken_name_keeps_input_inline(
     session: _Session,
-    tmp_path: Path,
 ) -> None:
     session.control.set_module(
         require_target(capture_focus(session.control)),
@@ -410,18 +395,10 @@ def test_name_enter_renames_and_a_taken_name_keeps_input_inline(
     ui.resize_window(1100, 760)
     ui.select_tree_row(("modules", "Q1", "pi"), object_name="inspect.library")
     ui.enter_text(object_name="inspect.entry.name", value=f"{PULSE}_v2")
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "name-rejected.png"
-    )
     assert ui.observe(object_name="inspect.entry.error").text
     assert ui.observe(object_name="inspect.entry.name").text == f"{PULSE}_v2"
     assert _library(session).document() == before
     ui.enter_text(object_name="inspect.entry.name", value=f"{PULSE}_v3")
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "name-renamed.png"
-    )
     assert ui.observe(object_name="inspect.entry.error").text == ""
     assert PULSE not in _library(session).module_keys()
     assert _pulse(session, f"{PULSE}_v3").gain == 0.25
@@ -429,7 +406,7 @@ def test_name_enter_renames_and_a_taken_name_keeps_input_inline(
 
 @pytest.mark.parametrize("invalid", ["oops", "2"])
 def test_invalid_module_input_is_red_and_discarded_when_switching(
-    session: _Session, tmp_path: Path, invalid: str
+    session: _Session, invalid: str
 ) -> None:
     presenter = RecordingDialogPresenter()
     ui = ComponentDriver(_open(session, presenter))
@@ -438,18 +415,10 @@ def test_invalid_module_input_is_red_and_discarded_when_switching(
     before = _library(session).document()
     help_before = ui.observe(object_name="form.row.gain").tooltip
     ui.enter_text(object_name="form.input.gain", value=invalid)
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "invalid-module.png"
-    )
     assert ui.observe(object_name="form.row.gain").tooltip != help_before
     assert ui.observe(object_name="form.input.gain").text == invalid
     assert _library(session).document() == before
     ui.select_tree_row(("waveforms", "Q1", "base"), object_name="inspect.library")
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "invalid-discarded.png"
-    )
     ui.select_tree_row(("modules", "Q1", "pi"), object_name="inspect.library")
     assert ui.observe(object_name="form.input.gain").text == "0.25"
     ui.click("Close")
@@ -457,7 +426,7 @@ def test_invalid_module_input_is_red_and_discarded_when_switching(
 
 
 def test_escape_retires_inspect_before_late_context_broadcast(
-    session: _Session, qapp: QApplication, tmp_path: Path
+    session: _Session, qapp: QApplication
 ) -> None:
     presenter = RecordingDialogPresenter()
     dialog = _open(session, presenter)
@@ -466,7 +435,6 @@ def test_escape_retires_inspect_before_late_context_broadcast(
     driver.expand_tree(("modules", "Q1", "pi"), object_name="inspect.library")
     assert driver.observe(object_name="inspect.entry.name").text == PULSE
     driver.enter_text(object_name="form.input.gain", value="0.8", commit=False)
-    driver.screenshot(tmp_path / "01-pending-inspect.png")
     # Reject removes the form synchronously. Target a surviving dialog control
     # so the real key release is not sent to the retired input.
     driver.press_key(Qt.Key.Key_Escape, text="Close")
@@ -477,12 +445,10 @@ def test_escape_retires_inspect_before_late_context_broadcast(
     replacement.resize(1100, 760)
     other = ComponentDriver(replacement)
     other.expand_tree(("modules", "Q1", "pi"), object_name="inspect.library")
-    other.screenshot(tmp_path / "02-reopened-inspect.png")
     assert other.observe(object_name="form.input.gain").text == "0.25"
     dialog.deleteLater()
     qapp.processEvents()
     session.bus.emit(ContextSwitchedPayload(binding_id=None, sources=None))
-    other.screenshot(tmp_path / "03-after-late-broadcast.png")
     assert other.observe(object_name="inspect.entry.name").text == PULSE
 
 
@@ -734,7 +700,6 @@ def test_new_entry_creates_from_the_suggested_key_or_a_typed_one(
 )
 def test_new_entry_uses_point_aliases_and_recovers_after_missing_bindings(
     session: _Session,
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     rows: dict[str, AliasValue],
     loaded: bool,
@@ -762,15 +727,7 @@ def test_new_entry_uses_point_aliases_and_recovers_after_missing_bindings(
     presenter = RecordingDialogPresenter()
     dialog = _open(session, presenter, templates=templates)
     ui = ComponentDriver(dialog)
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "01-inspect.png"
-    )
     ui.click("New")
-    ui.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "02-new-entry.png"
-    )
     assert not unhandled, f"New must handle template bindings: {unhandled}"
     assert any(d.title == "Create ModuleLibrary entry" for d in ui.dialogs())
     new = _child(dialog, QDialog, "inspect.new_entry")
@@ -791,10 +748,6 @@ def test_new_entry_uses_point_aliases_and_recovers_after_missing_bindings(
     editor.choose_option(
         object_name="inspect.new_entry.template", value="Drive pulse  (module)"
     )
-    editor.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "03-other-template.png"
-    )
     assert not unhandled, f"Template switching must not escape Qt: {unhandled}"
     assert editor.observe("Create").enabled
     assert not editor.observe(object_name="inspect.new_entry.error").visible
@@ -802,10 +755,6 @@ def test_new_entry_uses_point_aliases_and_recovers_after_missing_bindings(
 
     editor.choose_option(
         object_name="inspect.new_entry.template", value="Aliased pulse  (module)"
-    )
-    editor.screenshot(
-        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
-        / "04-return-to-aliased.png"
     )
     assert not unhandled
     assert editor.observe("Create").enabled == loaded

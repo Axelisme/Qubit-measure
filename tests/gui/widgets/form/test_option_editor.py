@@ -3,7 +3,6 @@
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from enum import StrEnum
-from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
@@ -278,7 +277,6 @@ class ModuleCore(ConfigBase):
 def test_dangling_module_blocks_unrelated_text_write_without_qt_slot_exception(
     build: Build,
     qapp: QApplication,
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class SourceCore(ConfigBase):
@@ -305,13 +303,11 @@ def test_dangling_module_blocks_unrelated_text_write_without_qt_slot_exception(
     editor.show()
     qapp.processEvents()
     driver = ComponentDriver(editor)
-    driver.screenshot(tmp_path / "01-dangling-source.png")
     assert "Q1.gone" in driver.observe(object_name="form.input.pulse").text
     assert driver.observe(object_name="form.input.note").text == "original"
     note_help = driver.observe(object_name="form.row.note").tooltip
 
     driver.enter_text(object_name="form.input.note", value="renamed")
-    driver.screenshot(tmp_path / "02-unrelated-write-rejected.png")
     refused = driver.observe(object_name="form.input.note")
     assert refused.text == "renamed"
     reason = driver.observe(object_name="form.row.note").tooltip
@@ -321,10 +317,8 @@ def test_dangling_module_blocks_unrelated_text_write_without_qt_slot_exception(
     assert unhandled == []
 
     driver.choose_option(object_name="form.input.pulse", value="Q1.pi")
-    driver.screenshot(tmp_path / "03-source-repaired.png")
     assert driver.observe(object_name="form.input.pulse").text == "Q1.pi"
     driver.enter_text(object_name="form.input.note", value="accepted")
-    driver.screenshot(tmp_path / "04-unrelated-write-accepted.png")
     assert driver.observe(object_name="form.input.note").text == "accepted"
     assert driver.observe(object_name="form.row.note").tooltip == note_help
     assert unhandled == []
@@ -370,7 +364,7 @@ def test_nullable_modules_offer_none_keys_and_inline_kinds_without_enabled(
 
 
 def test_default_none_module_selection_via_component_events(
-    build: Build, qapp: QApplication, tmp_path
+    build: Build, qapp: QApplication
 ) -> None:
     from tests.gui._user_input import ComponentDriver
 
@@ -386,15 +380,12 @@ def test_default_none_module_selection_via_component_events(
     qapp.processEvents()
     driver = ComponentDriver(editor)
 
-    driver.screenshot(tmp_path / "01-default-none.png")
     assert driver.observe(object_name="form.input.pulse").text == "None"
 
     driver.choose_option(object_name="form.input.pulse", value="Q1.pi")
-    driver.screenshot(tmp_path / "02-selected-module.png")
     assert driver.observe(object_name="form.input.pulse").text == "Q1.pi"
 
     driver.choose_option(object_name="form.input.pulse", value="None")
-    driver.screenshot(tmp_path / "03-disabled-again.png")
     assert driver.observe(object_name="form.input.pulse").text == "None"
 
 
@@ -800,7 +791,7 @@ def test_read_only_editor_keeps_commands_listed_but_disabled(build: Build) -> No
 
 
 def test_generated_nested_copy_and_fresh_selection_via_component_events(
-    build: Build, qapp: QApplication, tmp_path
+    build: Build, qapp: QApplication
 ) -> None:
     from tests.gui._user_input import ComponentDriver
 
@@ -843,14 +834,12 @@ def test_generated_nested_copy_and_fresh_selection_via_component_events(
     editor.show()
     qapp.processEvents()
     driver = ComponentDriver(editor)
-    driver.screenshot(tmp_path / "01-ref.png")
     assert driver.observe(object_name="form.input.pulse").text == "Q1.pi"
     assert driver.observe(object_name="form.input.note").text == "$literal-name"
     driver.invoke_context_action(
         object_name="form.input.pulse", action="Convert to inline"
     )
     driver.click(object_name="form.fold.pulse")
-    driver.screenshot(tmp_path / "02-outer-inline.png")
     assert driver.observe(object_name="form.input.pulse").text == "Inline"
     assert driver.observe(object_name="form.input.pulse.freq").text == "100.0"
     assert driver.observe(object_name="form.input.pulse.waveform").text == "Q1.wave"
@@ -858,22 +847,18 @@ def test_generated_nested_copy_and_fresh_selection_via_component_events(
         object_name="form.input.pulse.waveform", action="Convert to inline"
     )
     driver.click(object_name="form.fold.pulse.waveform")
-    driver.screenshot(tmp_path / "03-child-inline.png")
     assert (
         driver.observe(object_name="form.input.pulse.waveform").text == "Inline: const"
     )
     assert driver.observe(object_name="form.input.pulse.waveform.length").text == "0.1"
     driver.enter_text(object_name="form.input.pulse.waveform.length", value="0.25")
-    driver.screenshot(tmp_path / "04-edited-length.png")
     assert driver.observe(object_name="form.input.pulse.waveform.length").text == "0.25"
     driver.choose_option(
         object_name="form.input.pulse.waveform", value="Inline: cosine"
     )
-    driver.screenshot(tmp_path / "05-inherited-kind.png")
     assert (
         driver.observe(object_name="form.input.pulse.waveform").text == "Inline: cosine"
     )
     assert driver.observe(object_name="form.input.pulse.waveform.length").text == "0.25"
     driver.enter_text(object_name="form.input.note", value="$still-literal")
-    driver.screenshot(tmp_path / "06-literal-text.png")
     assert driver.observe(object_name="form.input.note").text == "$still-literal"

@@ -1,8 +1,5 @@
 """Visible path-first export, with a synthetic accepted tuning and Result entry."""
 
-import os
-from pathlib import Path
-
 from zcu_tools.gui.app.dispersive.controller import Controller
 from zcu_tools.gui.app.dispersive.state import DispersiveState
 from zcu_tools.gui.app.dispersive.ui.main_window import MainWindow
@@ -20,7 +17,6 @@ def test_export_fields_gate_and_remember_optional_writeback(
     qapp, tmp_path, analysis_entry, monkeypatch
 ):
     monkeypatch.chdir(tmp_path)
-    evidence = Path(os.environ.get("DISPERSIVE_EXPORT_EVIDENCE", str(tmp_path)))
     ctrl = Controller(DispersiveState())
     ctrl.set_manual_fit(0.068, 5.35)
     window = MainWindow(ctrl)
@@ -35,7 +31,6 @@ def test_export_fields_gate_and_remember_optional_writeback(
         assert driver.text_input(object_name=ENTRY).text == ""
         assert not driver.observe("Export").enabled
         assert "output path" in driver.observe(object_name=MESSAGE).text
-        driver.screenshot(evidence / "01-empty.png")
 
         for action in ("Cancel", "Replace"):
             driver.click(object_name=BROWSE)
@@ -46,7 +41,6 @@ def test_export_fields_gate_and_remember_optional_writeback(
             )
             chooser.click("&Save")
             prompt = driver.dialog("Replace output?")
-            driver.screenshot(evidence / f"02-{action.lower()}.png")
             prompt.click(action)
             assert driver.text_input(object_name=OUTPUT).text == (
                 "" if action == "Cancel" else str(output)
@@ -57,7 +51,6 @@ def test_export_fields_gate_and_remember_optional_writeback(
         driver.choose_option(value="", object_name=QUBIT)
         assert not driver.observe("Export").enabled
         assert "Select a qubit" in driver.observe(object_name=MESSAGE).text
-        driver.screenshot(evidence / "03-entry-only.png")
         driver.choose_option(value="Q1", object_name=QUBIT)
         driver.click("Export")
         assert (
@@ -69,12 +62,10 @@ def test_export_fields_gate_and_remember_optional_writeback(
             analysis_entry.result_path
         )
         assert driver.observe(object_name=QUBIT).text == "Q1"
-        driver.screenshot(evidence / "04-exported.png")
 
         driver.enter_text(value="", object_name=ENTRY)
         assert not driver.observe("Export").enabled
         assert "Enter an entry" in driver.observe(object_name=MESSAGE).text
-        driver.screenshot(evidence / "05-qubit-only.png")
     finally:
         window.close()
         window.deleteLater()

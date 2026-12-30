@@ -77,16 +77,13 @@ def test_entry_files_load_and_remain_manually_editable(qapp, tmp_path: Path):
         PredictorService(context),
         params=FluxoniumParams(),
     )
-    evidence = Path(os.environ.get("PREDICTOR_FILES_EVIDENCE", str(tmp_path)))
     try:
         dialog.show()
         qapp.processEvents()
         ui = ComponentDriver(dialog)
-        ui.screenshot(evidence / "01-entry-files.png")
         assert ui.observe(object_name="predictor_file").text == "fluxonium.json"
         assert ui.observe("Load").enabled
         ui.click("Load")
-        ui.screenshot(evidence / "02-loaded-fluxonium.png")
         assert ui.observe(object_name="predictor_input_EJ").text == "4.5"
         el = ui.observe(object_name="predictor_input_EL")
         assert el.text == "" and el.enabled
@@ -96,23 +93,18 @@ def test_entry_files_load_and_remain_manually_editable(qapp, tmp_path: Path):
             == "Loaded predictor file into local trial"
         )
         ui.enter_text(object_name="predictor_input_EJ", value="6.25", commit=False)
-        ui.screenshot(evidence / "03-manual-edit.png")
         assert ui.observe(object_name="predictor_input_EJ").text == "6.25"
         ui.click("Load")
-        ui.screenshot(evidence / "04-reloaded.png")
         assert ui.observe(object_name="predictor_input_EJ").text == "4.5"
         ui.select_combo("transmon.json", object_name="predictor_file")
-        ui.screenshot(evidence / "05-selected-transmon.png")
         assert ui.observe(object_name="predictor_file").text == "transmon.json"
         assert ui.observe(object_name="predictor_input_EJ").text == "4.5"
         ui.click("Load")
-        ui.screenshot(evidence / "06-loaded-transmon.png")
         assert ui.observe(object_name="predictor_input_EJmax").text == "17.0"
         asymmetry = ui.observe(object_name="predictor_input_d")
         assert asymmetry.text == "" and asymmetry.enabled
         assert ui.observe(object_name="predictor_offset").text == "0.2"
         ui.click("Refresh files")
-        ui.screenshot(evidence / "07-refreshed.png")
         assert ui.observe(object_name="predictor_file").text == "transmon.json"
         ui.click("Close")
     finally:
@@ -158,9 +150,7 @@ def multidevice_trial(qapp, tmp_path: Path):
         dialog.deleteLater()
 
 
-def _save_through_chooser(
-    ui: ComponentDriver, destination: Path, evidence: Path
-) -> None:
+def _save_through_chooser(ui: ComponentDriver, destination: Path) -> None:
     from qtpy.QtCore import QTimer
     from qtpy.QtWidgets import QApplication, QFileDialog
 
@@ -171,7 +161,7 @@ def _save_through_chooser(
             chooser = QApplication.activeModalWidget()
             assert isinstance(chooser, QFileDialog)
             driver = ComponentDriver(chooser)
-            driver.screenshot(evidence / "07-save-as-chooser.png")
+            qt_until(chooser.isActiveWindow, label="save chooser active")
             driver.enter_text(
                 object_name="fileNameEdit", value=str(destination), commit=False
             )
@@ -221,13 +211,11 @@ def test_multidevice_calibrate_and_save_as_visible_flow(
     original = source.read_bytes()
     evidence = Path(os.environ.get("PREDICTOR_MULTI_EVIDENCE", str(tmp_path)))
     destination = tmp_path / "saved-trial.json"
-    ui.screenshot(evidence / "01-before-load.png")
     ui.click("Load")
     qt_until(
         lambda: any(axis.visible_curves for axis in ui.plots().axes),
         label="loaded curves",
     )
-    ui.screenshot(evidence / "02-two-devices.png")
     assert ui.observe(object_name="predictor_value_coil").text == "0.3"
     assert ui.observe(object_name="predictor_value_trim").text == "-0.4"
     assert ui.observe(object_name="predictor_axis_coil").checked
@@ -241,14 +229,12 @@ def test_multidevice_calibrate_and_save_as_visible_flow(
         ),
         label="fixed-line effect",
     )
-    ui.screenshot(evidence / "03-fixed-line-changed.png")
     assert any(axis.visible_curves for axis in ui.plots().axes)
     ui.click(object_name="predictor_axis_trim")
     qt_until(
         lambda: any(axis.xlabel == "trim (V)" for axis in ui.plots().axes),
         label="trim axis",
     )
-    ui.screenshot(evidence / "04-trim-axis.png")
     assert ui.observe(object_name="predictor_axis_coil").checked is False
     assert ui.observe(object_name="predictor_axis_trim").checked is True
     ui.enter_text(object_name="predictor_value_trim", value="-0.4", commit=False)
@@ -263,7 +249,6 @@ def test_multidevice_calibrate_and_save_as_visible_flow(
         value=repr(measured),
         commit=False,
     )
-    ui.screenshot(evidence / "05-ready-to-calibrate.png")
     assert ui.observe("Calibrate").enabled
     ui.click("Calibrate")
     assert len(calibration_publications) == 1
@@ -276,15 +261,13 @@ def test_multidevice_calibrate_and_save_as_visible_flow(
         lambda: any(axis.visible_curves for axis in ui.plots().axes),
         label="calibrated curves",
     )
-    ui.screenshot(evidence / "06-calibrated-unsaved.png")
     (evidence / "calibration-publication.txt").write_text(
         f"Offset text before success status: {calibration_publications[0]}\n",
         encoding="utf-8",
     )
     assert abs(float(ui.observe(object_name="predictor_offset").text) - 0.23) < 1e-5
     assert source.read_bytes() == original
-    _save_through_chooser(ui, destination, evidence)
-    ui.screenshot(evidence / "08-saved-v2.png")
+    _save_through_chooser(ui, destination)
     saved = load_predictor_file(destination)
     assert saved.params == params
     assert abs(saved.flux.offset - 0.23) < 1e-5
@@ -292,21 +275,18 @@ def test_multidevice_calibrate_and_save_as_visible_flow(
     assert source.read_bytes() == original
 
 
-def test_no_entry_shows_empty_file_choice_and_hint(qapp, tmp_path: Path):
+def test_no_entry_shows_empty_file_choice_and_hint(qapp):
     dialog = PredictorDialog(PredictorService(), params=FluxoniumParams())
-    evidence = Path(os.environ.get("PREDICTOR_FILES_EVIDENCE", str(tmp_path)))
     try:
         dialog.show()
         qapp.processEvents()
         ui = ComponentDriver(dialog)
-        ui.screenshot(evidence / "08-no-entry.png")
         assert ui.observe(object_name="predictor_file").text == ""
         assert not ui.observe("Load").enabled
         assert ui.observe(
             "Open an entry with predictors/*.json, or add predictor files."
         ).visible
         ui.click("Refresh files")
-        ui.screenshot(evidence / "09-no-entry-refreshed.png")
         assert not ui.observe("Load").enabled
         ui.click("Close")
     finally:

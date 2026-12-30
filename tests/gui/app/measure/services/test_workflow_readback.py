@@ -69,9 +69,7 @@ def workflow_session(
         manager.close_all_devices()
 
 
-def _assert_device_dialog(
-    qapp: QApplication, services: AppServices, screenshot: Path
-) -> None:
+def _assert_device_dialog(qapp: QApplication, services: AppServices) -> None:
     dialog = DeviceDialog(
         services.session.device_control, parameter_provider=lambda: None
     )
@@ -83,7 +81,6 @@ def _assert_device_dialog(
             next(row.text for row in driver.list_rows() if "good (" in row.text)
         )
         assert any(widget.text == "0.75" for widget in driver.visible().widgets)
-        driver.screenshot(screenshot)
         driver.click("Close")
     finally:
         dialog.close()
@@ -205,5 +202,5 @@ def test_workflow_terminal_reads_back_without_holding_hardware(
         assert snapshot.info.model_dump()["value"] == 0.75
         assert devices.get_cached_device_value("bad") == 0.6
         if terminal == "done":
-            _assert_device_dialog(qapp, services, tmp_path / "workflow-readback.png")
+            _assert_device_dialog(qapp, services)
     assert control.close(tab)

@@ -2,7 +2,6 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -196,7 +195,7 @@ class AnalysisLayoutDriver(ComponentDriver):
 
 @pytest.mark.parametrize("hydration", ["dynamic", "static"])
 def test_analysis_parameter_text_remains_readable_after_hydration(
-    qapp: QApplication, tmp_path: Path, hydration: str
+    qapp: QApplication, hydration: str
 ) -> None:
     ctrl = MagicMock()
     configure_form_lookup(ctrl)
@@ -212,13 +211,11 @@ def test_analysis_parameter_text_remains_readable_after_hydration(
     flow = AnalysisLayoutDriver(tab)
     try:
         flow.select_tab("Analysis")
-        flow.screenshot(tmp_path / "00-initial.png")
         if hydration == "dynamic":
             flow.select_tab("Run")
             # Public view delivery while the already-shown Analysis pane is hidden.
             tab.populate_analyze_params(OptionalParameters())
             flow.select_tab("Analysis")
-        flow.screenshot(tmp_path / "01-hydrated.png")
         extents = flow.parameter_text()
         assert {item.text for item in extents} >= {"threshold:", "cutoff:"}
         assert all(
@@ -230,14 +227,11 @@ def test_analysis_parameter_text_remains_readable_after_hydration(
         assert flow.observe("Analyze").enabled
 
         flow.click("▼")
-        flow.screenshot(tmp_path / "02-collapsed.png")
         assert not flow.parameter_text()
         flow.click("▶")
-        flow.screenshot(tmp_path / "03-expanded.png")
         assert flow.parameter_text() == extents
         # Resize is window-manager fixture delivery, not a domain command.
         tab.resize(1200, 700)
-        flow.screenshot(tmp_path / "04-resized.png")
         assert all(
             item.available_height >= item.font_height and item.fully_visible
             for item in flow.parameter_text()
@@ -245,7 +239,6 @@ def test_analysis_parameter_text_remains_readable_after_hydration(
         flow.enter_text(value="0.75", object_name="qt_spinbox_lineedit")
         flow.enter_text("cutoff:", "0.25")
         flow.click("Analyze")
-        flow.screenshot(tmp_path / "05-edited.png")
         assert {item.text for item in flow.parameter_text()} >= {"0.75", "0.25"}
     finally:
         tab.close()

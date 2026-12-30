@@ -1,6 +1,5 @@
 """Writeback Edit dialogs: scalar parameter values and module item Forms."""
 
-import os
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -356,7 +355,7 @@ def _input(dialog: QDialog, path: str) -> QLineEdit:
 
 
 @pytest.fixture
-def module_ui(module_widget, tmp_path, request):
+def module_ui(module_widget):
     """Start with a matching library entry so changed leaves alter Proposed text."""
     ctrl, _, tab_id, pane = module_widget
     form = ctrl.writeback_control.get_writeback_item_form_for_pane(tab_id, pane, "ml-1")
@@ -369,9 +368,7 @@ def module_ui(module_widget, tmp_path, request):
     _, widget, _, _ = _populate_module(module_widget)
     driver = ComponentDriver(widget)
     driver.resize_window(900, 400)
-    evidence = Path(os.environ.get("WRITEBACK_UI_EVIDENCE", str(tmp_path)))
-    evidence = evidence / request.node.name
-    return driver, evidence
+    return driver
 
 
 @pytest.fixture
@@ -405,25 +402,21 @@ def test_invalid_shared_module_can_cancel_reopen_repair_and_retire(
     module_widget, invalid_shared_module_ui
 ):
     _, widget, _, _ = module_widget
-    driver, evidence = invalid_shared_module_ui
-    driver.screenshot(evidence / "01-invalid-ledger.png")
+    driver = invalid_shared_module_ui
     assert (
         "Invalid configuration" in driver.observe(object_name="writebackProposed").text
     )
     driver.click("Edit")
     editor = ComponentDriver(_find_open_dialog("Edit module —"))
     editor.resize_window(700, 700)
-    editor.screenshot(evidence / "02-open-invalid.png")
     _assert_shared_preview_unavailable(editor)
     assert not editor.observe("Save").enabled
     assert "gain" in editor.observe(object_name="writebackEditError").text
     assert editor.text_input(object_name="form.input.gain").text == "missing.value"
     editor.enter_text(object_name="form.input.gain", value="0.25")
-    editor.screenshot(evidence / "03-local-repair.png")
     _assert_shared_preview_unavailable(editor)
     assert editor.observe("Save").enabled
     editor.click("Cancel")
-    driver.screenshot(evidence / "04-cancelled.png")
     assert not driver.dialogs()
     assert (
         "Invalid configuration" in driver.observe(object_name="writebackProposed").text
@@ -431,53 +424,41 @@ def test_invalid_shared_module_can_cancel_reopen_repair_and_retire(
     driver.click("Edit")
     editor = ComponentDriver(_find_open_dialog("Edit module —"))
     editor.resize_window(700, 700)
-    editor.screenshot(evidence / "05-reopened-invalid.png")
     _assert_shared_preview_unavailable(editor)
     assert editor.text_input(object_name="form.input.gain").text == "missing.value"
     assert not editor.observe("Save").enabled
     editor.enter_text(object_name="form.input.gain", value="0.375")
-    editor.screenshot(evidence / "06-repaired.png")
     _assert_shared_preview_unavailable(editor)
     assert editor.observe("Save").enabled
     editor.click("Save")
-    driver.screenshot(evidence / "07-saved.png")
     assert not driver.dialogs()
     assert "0.375" in driver.observe(object_name="writebackProposed").tooltip
     driver.click("Edit")
     editor = ComponentDriver(_find_open_dialog("Edit module —"))
     editor.resize_window(700, 700)
-    editor.screenshot(evidence / "08-reopened-saved.png")
     assert editor.text_input(object_name="form.input.gain").text == "0.375"
     # Public owner teardown is not a user gesture; observe its effect via the driver.
     widget.detach()
-    driver.screenshot(evidence / "09-detached.png")
     assert not driver.dialogs()
 
 
 def test_module_cancel_then_save_updates_only_saved_ledger(module_ui):
-    driver, evidence = module_ui
+    driver = module_ui
     original = driver.observe(object_name="writebackProposed")
-    driver.screenshot(evidence / "01-ledger.png")
     driver.click("Edit")
     editor = ComponentDriver(_find_open_dialog("Edit module —"))
     editor.resize_window(700, 700)
-    editor.screenshot(evidence / "02-edit.png")
     editor.enter_text(object_name="form.input.freq", value="5100.125")
-    editor.screenshot(evidence / "03-changed.png")
     editor.click("Cancel")
-    driver.screenshot(evidence / "04-cancelled.png")
     assert not driver.dialogs()
     assert driver.observe(object_name="writebackProposed").text == original.text
     assert driver.observe(object_name="writebackProposed").tooltip == original.tooltip
     driver.click("Edit")
     editor = ComponentDriver(_find_open_dialog("Edit module —"))
     editor.resize_window(700, 700)
-    editor.screenshot(evidence / "05-reopen.png")
     assert editor.text_input(object_name="form.input.freq").text != "5100.125"
     editor.enter_text(object_name="form.input.freq", value="5100.125")
-    editor.screenshot(evidence / "06-changed.png")
     editor.click("Save")
-    driver.screenshot(evidence / "07-saved.png")
     assert not driver.dialogs()
     proposed = driver.observe(object_name="writebackProposed")
     assert proposed.text != original.text
@@ -485,12 +466,9 @@ def test_module_cancel_then_save_updates_only_saved_ledger(module_ui):
 
 
 def test_module_changes_from_library_lists_added_and_removed_metadata(
-    module_widget, tmp_path, request
+    module_widget, request
 ):
     ctrl, widget, tab_id, pane = module_widget
-    evidence = (
-        Path(os.environ.get("WRITEBACK_UI_EVIDENCE", str(tmp_path))) / request.node.name
-    )
     form = ctrl.writeback_control.get_writeback_item_form_for_pane(tab_id, pane, "ml-1")
     context = ctrl.context_control
     context.set_module(
@@ -503,16 +481,13 @@ def test_module_changes_from_library_lists_added_and_removed_metadata(
 
     driver = ComponentDriver(widget)
     driver.resize_window(900, 400)
-    driver.screenshot(evidence / "01-proposal.png")
     driver.click("Edit")
     editor = driver.dialog(f"Edit module — {MODULE_PROPOSAL_TARGET}")
     editor.resize_window(700, 700)
-    editor.screenshot(evidence / "02-metadata-changes.png")
     changes = editor.observe(object_name="writebackModuleChanges").text
     assert "metadata.fidelity  — → 0.96" in changes
     assert "metadata.note  'added after the Run' → —" in changes
     editor.click("Cancel")
-    driver.screenshot(evidence / "03-closed.png")
     assert not driver.dialogs()
 
 
@@ -520,23 +495,17 @@ def test_module_save_keeps_captured_expression_and_waveform_key(
     module_widget, module_ui
 ):
     ctrl, widget, tab_id, pane = module_widget
-    driver, evidence = module_ui
+    driver = module_ui
     driver.click("Edit")
     editor = ComponentDriver(_find_open_dialog("Edit module —"))
     editor.resize_window(700, 700)
-    editor.screenshot(evidence / "01-edit.png")
     editor.enter_text(object_name="form.input.freq", value="5100.125")
-    editor.screenshot(evidence / "02-frequency.png")
     editor.invoke_context_action(
         object_name="form.input.gain",
         action="Expression",
-        evidence=evidence / "03-expression-menu.png",
     )
-    editor.screenshot(evidence / "04-expression.png")
     editor.enter_text(object_name="form.input.gain", value="general.ext.gain / 2")
-    editor.screenshot(evidence / "05-gain.png")
     editor.enter_text(object_name="writebackApplyAs", value="Q1.retuned")
-    editor.screenshot(evidence / "06-name.png")
     context = ctrl.context_control
     context.set_parameter(
         require_target(capture_focus(context)),
@@ -544,7 +513,6 @@ def test_module_save_keeps_captured_expression_and_waveform_key(
         0.8,
     )
     editor.click("Save")
-    driver.screenshot(evidence / "07-saved.png")
     form = ctrl.writeback_control.get_writeback_item_form_for_pane(tab_id, pane, "ml-1")
     spec = form.spec()
     assert isinstance(spec, PulseSpec)
@@ -555,18 +523,16 @@ def test_module_save_keeps_captured_expression_and_waveform_key(
         lambda: ctrl.writeback_control.submit_writeback(tab_id, [PaneWrite(pane)])
     )
     driver.click("Apply Selected")
-    driver.screenshot(evidence / "08-applied.png")
     assert _pulse(ctrl, "Q1.retuned") == spec
 
 
 @pytest.mark.parametrize("busy", [False, True], ids=["convert", "busy-save-refusal"])
 def test_module_option_command_is_local_until_save(module_widget, module_ui, busy):
     ctrl, _, tab_id, pane = module_widget
-    driver, evidence = module_ui
+    driver = module_ui
     driver.click("Edit")
     editor = ComponentDriver(_find_open_dialog("Edit module —"))
     editor.resize_window(700, 700)
-    editor.screenshot(evidence / "01-edit.png")
     form = ctrl.writeback_control.get_writeback_item_form_for_pane(tab_id, pane, "ml-1")
     before = form.state.input.data
     captured = form.parameters.library.waveform_spec(MODULE_PROPOSAL_WAVEFORM)
@@ -581,12 +547,9 @@ def test_module_option_command_is_local_until_save(module_widget, module_ui, bus
         editor.invoke_context_action(
             object_name="form.input.waveform",
             action="Convert to inline",
-            evidence=evidence / "02-convert-menu.png",
         )
-        editor.screenshot(evidence / "03-converted.png")
         assert form.state.input.data == before
         editor.click("Save")
-        driver.screenshot(evidence / "04-save.png")
         if busy:
             assert driver.dialogs()
             assert (
@@ -602,25 +565,20 @@ def test_module_option_command_is_local_until_save(module_widget, module_ui, bus
 
 @pytest.mark.parametrize("invalid_kind", ["unparsed", "expression"])
 def test_invalid_module_copy_keeps_ledger_and_can_be_cancelled(module_ui, invalid_kind):
-    driver, evidence = module_ui
+    driver = module_ui
     original = driver.observe(object_name="writebackProposed")
     driver.click("Edit")
     editor = ComponentDriver(_find_open_dialog("Edit module —"))
     editor.resize_window(700, 700)
-    editor.screenshot(evidence / "01-edit.png")
     if invalid_kind == "expression":
         editor.invoke_context_action(
             object_name="form.input.gain",
             action="Expression",
-            evidence=evidence / "02-expression-menu.png",
         )
-        editor.screenshot(evidence / "03-expression.png")
     editor.enter_text(object_name="form.input.gain", value="missing.value")
-    editor.screenshot(evidence / "04-invalid.png")
     assert not editor.observe("Save").enabled
     assert "gain" in editor.observe(object_name="writebackEditError").text
     editor.click("Cancel")
-    driver.screenshot(evidence / "05-cancelled.png")
     assert not driver.dialogs()
     assert driver.observe(object_name="writebackProposed").text == original.text
     assert driver.observe(object_name="writebackProposed").tooltip == original.tooltip
@@ -683,93 +641,73 @@ def module_host(module_widget, qapp):
         qapp.processEvents()
 
 
-def _add_fidelity_metadata(editor: ComponentDriver, evidence: Path) -> None:
+def _add_fidelity_metadata(editor: ComponentDriver) -> None:
     editor.click("Edit…")
     popup = editor.dialog(f"Metadata — {MODULE_PROPOSAL_TARGET}")
-    popup.screenshot(evidence / "03-popup.png")
     popup.click("Add")
-    popup.screenshot(evidence / "04-add.png")
     popup.type_text("fidelity")
     popup.press_key(Qt.Key.Key_Return)
-    popup.screenshot(evidence / "05-key.png")
     popup.edit_table_value(
         "", "0.9992", object_name="moduleMetadata.rows", column="Value"
     )
-    popup.screenshot(evidence / "06-value.png")
     popup.click("OK")
 
 
 @pytest.mark.parametrize("module_widget", ["analysis"], indirect=True)
 def test_metadata_save_changes_the_proposal_and_apply_changes_the_library(
     module_host,
-    tmp_path: Path,
 ) -> None:
     _, window, *_ = module_host
     ledger = ComponentDriver(window)
-    evidence = Path(os.environ.get("METADATA_UI_EVIDENCE", str(tmp_path))) / "writeback"
     title = f"Edit module — {MODULE_PROPOSAL_TARGET}"
     summary = "moduleMetadata.summary"
     changes = "writebackModuleChanges"
-    ledger.screenshot(evidence / "01-ledger.png")
     ledger.click("Edit")
     editor = ledger.dialog(title)
     editor.resize_window(700, 700)
-    editor.screenshot(evidence / "02-open.png")
     assert editor.observe(object_name=summary).text == "(none)"
-    _add_fidelity_metadata(editor, evidence)
-    editor.screenshot(evidence / "07-local.png")
+    _add_fidelity_metadata(editor)
     assert editor.observe(object_name=summary).text == "fidelity = 0.9992"
     assert editor.observe(object_name=changes).text == "New library entry"
     editor.click("Save")
-    ledger.screenshot(evidence / "08-saved.png")
     assert not ledger.dialogs()
 
     ledger.click("Edit")
     editor = ledger.dialog(title)
-    editor.screenshot(evidence / "09-reopen-before-apply.png")
     assert editor.observe(object_name=summary).text == "fidelity = 0.9992"
     assert editor.observe(object_name=changes).text == "New library entry"
     editor.click("Cancel")
-    ledger.screenshot(evidence / "10-closed-before-apply.png")
     ledger.click("Apply Selected")
-    ledger.screenshot(evidence / "11-applied.png")
     assert not any(
         widget.text == f"{MODULE_PROPOSAL_TARGET}*"
         for widget in ledger.visible().widgets
     )
     ledger.click("Edit")
     editor = ledger.dialog(title)
-    editor.screenshot(evidence / "12-reopen-after-apply.png")
     assert editor.observe(object_name=changes).text == "No changes"
     assert editor.observe(object_name=summary).text == "fidelity = 0.9992"
     editor.click("Edit…")
     popup = editor.dialog(f"Metadata — {MODULE_PROPOSAL_TARGET}")
-    popup.screenshot(evidence / "13-popup-again.png")
     popup.edit_table_value(
         "0.9992", "0.9993", object_name="moduleMetadata.rows", column="Value"
     )
-    popup.screenshot(evidence / "14-revised.png")
     popup.click("OK")
-    editor.screenshot(evidence / "15-local-again.png")
     assert (
         "metadata.fidelity  0.9992 → 0.9993" in editor.observe(object_name=changes).text
     )
     editor.click("Save")
-    ledger.screenshot(evidence / "16-unapplied.png")
     assert ledger.observe(f"{MODULE_PROPOSAL_TARGET}*").text.endswith("*")
 
 
 @pytest.mark.parametrize("module_widget", ["analysis"], indirect=True)
-def test_tab_retirement_closes_its_open_writeback_editor(module_host, tmp_path):
+def test_tab_retirement_closes_its_open_writeback_editor(module_host):
     ctrl, window, _widget, tab_id, _pane, _presenter = module_host
     driver = ComponentDriver(window)
     driver.click("Edit")
     dialog = _find_open_dialog("Edit module —")
     editor = ComponentDriver(dialog)
-    editor.screenshot(tmp_path / "01-open-writeback.png")
     ctrl.tab_control.close_tab(tab_id)
     assert not editor.visible().widgets
-    driver.screenshot(tmp_path / "02-retired-tab.png")
 
 
 @pytest.mark.parametrize("module_widget", ["analysis"], indirect=True)

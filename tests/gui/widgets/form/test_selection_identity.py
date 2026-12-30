@@ -72,7 +72,6 @@ def test_restored_unlisted_selection_is_shown_without_rewriting_raw_input(
     driver = ComponentDriver(editor)
 
     def snapshot(name: str) -> None:
-        driver.screenshot(tmp_path / f"{name}.png")
         (tmp_path / f"{name}.json").write_text(
             json.dumps(asdict(driver.visible()), indent=2), encoding="utf-8"
         )
@@ -117,7 +116,6 @@ def test_selection_only_keeps_visible_child_and_local_parse_error(
     driver.click(object_name="form.fold.branch")
 
     def snapshot(name: str) -> None:
-        driver.screenshot(tmp_path / f"{name}.png")
         (tmp_path / f"{name}.json").write_text(
             json.dumps(asdict(driver.visible()), indent=2), encoding="utf-8"
         )
@@ -161,7 +159,6 @@ def test_selection_only_synthetic_host_accepts_and_discards_authored_identity(
     driver.click(object_name="form.fold.branch")
 
     def snapshot(name: str) -> None:
-        driver.screenshot(tmp_path / f"{name}.png")
         (tmp_path / f"{name}.json").write_text(
             json.dumps(asdict(driver.visible()), indent=2), encoding="utf-8"
         )
@@ -249,9 +246,7 @@ def test_converter_rejection_restores_selector_and_preserves_visible_drafts(
     driver.click(object_name="form.fold.branch")
     try:
         driver.enter_text(object_name="form.input.branch.amount", value="broken")
-        driver.screenshot(tmp_path / "01-child-draft.png")
         driver.choose_option(object_name="form.input.branch", value="second")
-        driver.screenshot(tmp_path / "02-rejected-selection.png")
         (tmp_path / "02-rejected-selection.json").write_text(
             json.dumps(asdict(driver.visible()), indent=2), encoding="utf-8"
         )

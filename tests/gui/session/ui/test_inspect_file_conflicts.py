@@ -6,7 +6,6 @@ model an editor writing temporary entry/point files, not a replacement owner.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Generator
 from pathlib import Path
 
@@ -31,7 +30,7 @@ from tests.resources.entry.fakes import register_fakes, registry_state, restore_
     "conflict_ui", ["parameters", "library", "aliases"], indirect=True
 )
 def test_clean_reload_does_not_present_a_draft_conflict(conflict_ui) -> None:
-    ui, path, evidence, source, _ = conflict_ui
+    ui, path, source, _ = conflict_ui
     document = next(
         file.document for file in source.get_file_revisions() if file.path == path
     )
@@ -43,7 +42,6 @@ def test_clean_reload_does_not_present_a_draft_conflict(conflict_ui) -> None:
     path.write_text(path.read_text() + "\n")
     source.synchronize_files(admit_reload=True)
     ui.click("Refresh")
-    ui.screenshot(evidence / "clean-reloaded.png")
     assert not ui.observe(object_name=f"inspect.{document}.sync.message").visible
 
 
@@ -84,7 +82,7 @@ def conflict_ui(
     tmp_path: Path,
     request: pytest.FixtureRequest,
     registered_components: None,
-) -> Generator[tuple[ComponentDriver, Path, Path, ContextService, InspectDialog]]:
+) -> Generator[tuple[ComponentDriver, Path, ContextService, InspectDialog]]:
     entry = ResultEntry.create(
         "entry", result_root=tmp_path / "results", database_root=tmp_path / "Database"
     )
@@ -133,11 +131,8 @@ def conflict_ui(
     dialog.show()
     dialog.activateWindow()
     qapp.processEvents()
-    evidence = (
-        Path(os.environ.get("INSPECT_SYNC_EVIDENCE", str(tmp_path))) / request.param
-    )
     try:
-        yield ComponentDriver(dialog), path, evidence, service, dialog
+        yield ComponentDriver(dialog), path, service, dialog
     finally:
         dialog.hide()
         dialog.close()
@@ -145,11 +140,9 @@ def conflict_ui(
         qapp.processEvents()
 
 
-def _select_entry_file(ui: ComponentDriver, document: str, evidence: Path) -> None:
+def _select_entry_file(ui: ComponentDriver, document: str) -> None:
     ui.select_tab("Parameters" if document == "parameters" else "Modules")
-    ui.screenshot(evidence / "01-active.png")
     ui.choose_option(object_name=f"inspect.{document}.destination", value="Global")
-    ui.screenshot(evidence / "02-entry.png")
     if document == "parameters":
         ui.enter_text(
             object_name="inspect.parameters.filter", value="Q1.rate", commit=False
@@ -181,36 +174,30 @@ def _edit_entry_value(
     "conflict_ui", ["entry-parameters", "entry-library"], indirect=True
 )
 def test_inactive_entry_reload_refreshes_clean_views(conflict_ui) -> None:
-    ui, path, evidence, source, _ = conflict_ui
-    evidence = evidence / "clean-entry"
+    ui, path, source, _ = conflict_ui
     document = "parameters" if path.name == "parameters.yaml" else "library"
-    _select_entry_file(ui, document, evidence)
+    _select_entry_file(ui, document)
     original = path.read_text()
     old, new, accepted = (
         ("1200.0", "4700.0", "4800.0")
         if document == "parameters"
         else ("0.1", "0.7", "0.8")
     )
-    ui.screenshot(evidence / "03-installed.png")
     assert _entry_value(ui, document) == old
     candidate = original.replace(old, new)
     path.write_text(candidate)
     source.synchronize_files(admit_reload=False)
-    ui.screenshot(evidence / "04-pending.png")
     assert _entry_value(ui, document) == old
     path.write_text(candidate + "\ninvalid: [\n")
     source.synchronize_files(admit_reload=True)
-    ui.screenshot(evidence / "05-invalid.png")
     assert _entry_value(ui, document) == old
     path.write_text(candidate)
     source.synchronize_files(admit_reload=True)
-    ui.screenshot(evidence / "06-reloaded-clean.png")
     assert _entry_value(ui, document) == new
     assert not ui.observe(object_name=f"inspect.{document}.sync.message").visible
 
     # A new edit must use the same installed version that supplied its display.
     _edit_entry_value(ui, document, accepted, commit=True)
-    ui.screenshot(evidence / "07-new-edit-saved.png")
     error_name = (
         "component_error" if document == "parameters" else "inspect.entry.error"
     )
@@ -223,10 +210,9 @@ def test_inactive_entry_reload_refreshes_clean_views(conflict_ui) -> None:
     "conflict_ui", ["entry-parameters", "entry-library"], indirect=True
 )
 def test_inactive_entry_reload_preserves_dirty_baseline(conflict_ui) -> None:
-    ui, path, evidence, source, _ = conflict_ui
-    evidence = evidence / "dirty-entry"
+    ui, path, source, _ = conflict_ui
     document = "parameters" if path.name == "parameters.yaml" else "library"
-    _select_entry_file(ui, document, evidence)
+    _select_entry_file(ui, document)
     old, new, draft = (
         ("1200.0", "4700.0", "9") if document == "parameters" else ("0.1", "0.7", "0.9")
     )
@@ -234,10 +220,8 @@ def test_inactive_entry_reload_preserves_dirty_baseline(conflict_ui) -> None:
         "component_error" if document == "parameters" else "inspect.entry.error"
     )
     _edit_entry_value(ui, document, draft, commit=False)
-    ui.screenshot(evidence / "08-draft.png")
     path.write_text(path.read_text().replace(old, new))
     source.synchronize_files(admit_reload=True)
-    ui.screenshot(evidence / "09-reloaded-dirty.png")
     if document == "parameters":
         assert ui.focused_input().text == draft
     else:
@@ -246,30 +230,25 @@ def test_inactive_entry_reload_preserves_dirty_baseline(conflict_ui) -> None:
         ui.press_key(Qt.Key.Key_Return, object_name="form.input.length")
     else:
         ui.press_key(Qt.Key.Key_Return)
-    ui.screenshot(evidence / "10-stale-rejected.png")
     assert "revision" in ui.observe(object_name=error_name).text.lower()
     ui.click(object_name=f"inspect.{document}.sync.keep")
-    ui.screenshot(evidence / "11-keep.png")
     _edit_entry_value(
         ui, document, "8" if document == "parameters" else "0.95", commit=True
     )
-    ui.screenshot(evidence / "12-keep-stale-rejected.png")
     assert "revision" in ui.observe(object_name=error_name).text.lower()
     ui.click(object_name=f"inspect.{document}.sync.reload")
-    ui.screenshot(evidence / "13-discard-reloaded.png")
     assert _entry_value(ui, document) == new
 
 
 @pytest.mark.parametrize("conflict_ui", ["library"], indirect=True)
 def test_library_source_publication_preserves_unsubmitted_text(conflict_ui) -> None:
-    ui, path, evidence, source, _ = conflict_ui
+    ui, path, source, _ = conflict_ui
     ui.select_tab("Modules")
     ui.select_tree_row(("waveforms", "Q1", "flat"), object_name="inspect.library")
     ui.enter_text(object_name="form.input.length", value="0.4", commit=False)
     candidate = path.read_text().replace("0.1", "0.7")
     path.write_text(candidate)
     source.synchronize_files(admit_reload=True)
-    ui.screenshot(evidence / "typing-source-change.png")
     assert ui.observe(object_name="form.input.length").text == "0.4"
     ui.press_key(Qt.Key.Key_Return, object_name="form.input.length")
     assert ui.observe(object_name="inspect.entry.error").text
@@ -278,25 +257,21 @@ def test_library_source_publication_preserves_unsubmitted_text(conflict_ui) -> N
 
 @pytest.mark.parametrize("conflict_ui", ["library"], indirect=True)
 def test_library_keep_cannot_rebase_stale_draft(conflict_ui) -> None:
-    ui, path, evidence, *_ = conflict_ui
+    ui, path, *_ = conflict_ui
     ui.select_tab("Modules")
     ui.select_tree_row(("waveforms", "Q1", "flat"), object_name="inspect.library")
     ui.enter_text(object_name="inspect.entry.name", value="Q1.draft", commit=False)
     assert ui.text_input(object_name="inspect.entry.name").text == "Q1.draft"
-    ui.screenshot(evidence / "01-draft.png")
     path.write_text(path.read_text().replace("0.1", "0.7"))
     ui.press_key(Qt.Key.Key_Return, object_name="inspect.entry.name")
     assert ui.observe(object_name="inspect.library.sync.message").visible
-    ui.screenshot(evidence / "02-rejected.png")
     ui.click(object_name="inspect.library.sync.keep")
     ui.press_key(Qt.Key.Key_Return, object_name="inspect.entry.name")
     assert ui.observe(object_name="inspect.library.sync.message").visible
     assert ui.text_input(object_name="inspect.entry.name").text == "Q1.draft"
-    ui.screenshot(evidence / "03-keep-rejected.png")
     ui.click(object_name="inspect.library.sync.reload")
     assert ui.text_input(object_name="inspect.entry.name").text == "Q1.flat"
     assert "0.7" in ui.text_input(object_name="form.input.length").text
-    ui.screenshot(evidence / "04-reloaded.png")
 
 
 @pytest.mark.parametrize("conflict_ui", ["aliases"], indirect=True)
@@ -307,8 +282,7 @@ def test_library_keep_cannot_rebase_stale_draft(conflict_ui) -> None:
 def test_source_notification_preserves_live_alias_editor(
     conflict_ui, changed_document: str, admit_reload: bool
 ) -> None:
-    ui, alias_path, evidence, source, _ = conflict_ui
-    evidence = evidence / f"live-editor-{changed_document}-{admit_reload}"
+    ui, alias_path, source, _ = conflict_ui
     ui.select_tab("Aliases")
     ui.select_table_row("qubit", object_name="inspect.aliases.table")
     ui.press_key(Qt.Key.Key_F2, object_name="inspect.aliases.table")
@@ -317,7 +291,6 @@ def test_source_notification_preserves_live_alias_editor(
     assert ui.focused_input().text == "draft"
     # The item still has the installed name: no Enter or focus loss yet.
     assert ui.table_rows(object_name="inspect.aliases.table")[0].columns[0] == "qubit"
-    ui.screenshot(evidence / "01-live-editor.png")
 
     path = next(
         file.path
@@ -332,7 +305,6 @@ def test_source_notification_preserves_live_alias_editor(
     )
     path.write_text(changed)
     source.synchronize_files(admit_reload=admit_reload)
-    ui.screenshot(evidence / "02-notified-while-editing.png")
     assert ui.focused_input().text == "draft"
 
     if changed_document == "aliases":
@@ -354,7 +326,6 @@ def test_source_notification_preserves_live_alias_editor(
             ui.table_rows(object_name="inspect.aliases.table")[0].columns[0] == "retry"
         )
         assert alias_path.read_text() == changed
-        ui.screenshot(evidence / "03-keep-cannot-rebase.png")
         ui.click(object_name="inspect.aliases.sync.reload")
         assert ui.table_rows(object_name="inspect.aliases.table")[0].columns[:2] == (
             "external",
@@ -369,44 +340,38 @@ def test_source_notification_preserves_live_alias_editor(
             "draft",
             "Q1",
         )
-    ui.screenshot(evidence / "04-resolved.png")
 
 
 @pytest.mark.parametrize("conflict_ui", ["aliases", "aliases-missing"], indirect=True)
 def test_alias_draft_revision_includes_missing_file(conflict_ui) -> None:
-    ui, path, evidence, *_ = conflict_ui
+    ui, path, *_ = conflict_ui
     ui.select_tab("Aliases")
     initial_count = len(ui.table_rows(object_name="inspect.aliases.table"))
     ui.click(object_name="inspect.aliases.add")
     ui.type_text("x")
-    ui.screenshot(evidence / "01-draft.png")
     path.write_text(
         "format: zcu.aliases\nformat_version: '1.0'\naliases:\n  external: Q2\n"
     )
     ui.press_key(Qt.Key.Key_Return)
     assert ui.observe(object_name="inspect.aliases.error").text
     assert len(ui.table_rows(object_name="inspect.aliases.table")) == initial_count + 1
-    ui.screenshot(evidence / "02-rejected.png")
     _assert_notice_fits(ui, "aliases")
     ui.click(object_name="inspect.aliases.sync.keep")
     ui.edit_table_value(
         "x", "retry", object_name="inspect.aliases.table", column="Alias"
     )
     assert ui.observe(object_name="inspect.aliases.sync.message").visible
-    ui.screenshot(evidence / "03-keep-rejected.png")
     ui.click(object_name="inspect.aliases.sync.reload")
     assert ui.table_rows(object_name="inspect.aliases.table")[0].columns[:2] == (
         "external",
         "Q2",
     )
-    ui.screenshot(evidence / "04-reloaded.png")
 
 
 @pytest.mark.parametrize("conflict_ui", ["parameters"], indirect=True)
 @pytest.mark.parametrize("submit", ["enter", "focus-loss"])
 def test_parameter_rejection_retains_visible_draft(conflict_ui, submit: str) -> None:
-    ui, path, evidence, *_ = conflict_ui
-    evidence = evidence / submit
+    ui, path, *_ = conflict_ui
     ui.enter_text(
         object_name="inspect.parameters.filter", value="Q1.rate", commit=False
     )
@@ -414,7 +379,6 @@ def test_parameter_rejection_retains_visible_draft(conflict_ui, submit: str) -> 
         ("Q1", "rate"), object_name="component_tree", value="9", commit=False
     )
     assert ui.focused_input().text == "9"
-    ui.screenshot(evidence / "01-draft.png")
     path.write_text(path.read_text().replace("4300.0", "4700.0"))
     if submit == "enter":
         ui.press_key(Qt.Key.Key_Return)
@@ -423,23 +387,19 @@ def test_parameter_rejection_retains_visible_draft(conflict_ui, submit: str) -> 
     assert ui.observe(object_name="component_error").text
     rows = ui.visible().tree_rows
     assert any(row.path == ("Q1", "rate") and row.columns[1] == "9" for row in rows)
-    ui.screenshot(evidence / "02-rejected.png")
     ui.click(object_name="inspect.parameters.sync.keep")
     ui.edit_tree_value(("Q1", "rate"), object_name="component_tree", value="8")
     assert ui.observe(object_name="inspect.parameters.sync.message").visible
-    ui.screenshot(evidence / "03-keep-rejected.png")
     ui.click(object_name="inspect.parameters.sync.reload")
     rows = ui.visible().tree_rows
     assert any(
         row.path == ("Q1", "rate") and row.columns[1] == "4700.0" for row in rows
     )
-    ui.screenshot(evidence / "04-reloaded.png")
 
 
 @pytest.mark.parametrize("conflict_ui", ["parameters"], indirect=True)
 def test_parameter_draft_cannot_follow_destination(conflict_ui) -> None:
-    ui, path, evidence, *_ = conflict_ui
-    evidence = evidence / "destination"
+    ui, path, *_ = conflict_ui
     ui.enter_text(
         object_name="inspect.parameters.filter", value="Q1.rate", commit=False
     )
@@ -450,7 +410,6 @@ def test_parameter_draft_cannot_follow_destination(conflict_ui) -> None:
     path.write_text(path.read_text().replace("4300.0", "4700.0"))
     ui.press_key(Qt.Key.Key_Return)
     assert ui.observe(object_name="component_error").text
-    ui.screenshot(evidence / "01-rejected.png")
     # Restore the source baseline so only target pinning can prevent redirection.
     path.write_bytes(original)
     ui.choose_option("point", value="Global")
@@ -460,10 +419,8 @@ def test_parameter_draft_cannot_follow_destination(conflict_ui) -> None:
         row.path == ("Q1", "rate") and row.columns[1] == "8"
         for row in ui.visible().tree_rows
     )
-    ui.screenshot(evidence / "02-target-rejected.png")
     ui.choose_option("Global", value="point")
     ui.click(object_name="inspect.parameters.sync.reload")
-    ui.screenshot(evidence / "reload-active.png")
     assert any(
         row.path == ("Q1", "rate") and row.columns[1] == "4300.0"
         for row in ui.visible().tree_rows
@@ -473,20 +430,17 @@ def test_parameter_draft_cannot_follow_destination(conflict_ui) -> None:
         row.path == ("Q1", "rate") and row.columns[1] == "1200.0"
         for row in ui.visible().tree_rows
     )
-    ui.screenshot(evidence / "03-global-unchanged.png")
 
 
 @pytest.mark.parametrize("conflict_ui", ["parameters"], indirect=True)
 def test_parameter_draft_cannot_follow_context(conflict_ui) -> None:
-    ui, _, evidence, source, _ = conflict_ui
-    evidence = evidence / "context"
+    ui, _, source, _ = conflict_ui
     ui.enter_text(
         object_name="inspect.parameters.filter", value="Q1.rate", commit=False
     )
     ui.edit_tree_value(
         ("Q1", "rate"), object_name="component_tree", value="9", commit=False
     )
-    ui.screenshot(evidence / "01-draft.png")
     # An external context switch is not a UI action in this scenario.
     source.use_point("second")
     assert ui.focused_input().text == "9"
@@ -496,19 +450,16 @@ def test_parameter_draft_cannot_follow_context(conflict_ui) -> None:
         row.path == ("Q1", "rate") and row.columns[1] == "9"
         for row in ui.visible().tree_rows
     )
-    ui.screenshot(evidence / "02-context-rejected.png")
     ui.click(object_name="inspect.parameters.sync.reload")
     assert any(
         row.path == ("Q1", "rate") and row.columns[1] == "5300.0"
         for row in ui.visible().tree_rows
     )
-    ui.screenshot(evidence / "03-second-unchanged.png")
 
 
 @pytest.mark.parametrize("conflict_ui", ["parameters"], indirect=True)
 def test_parameter_escape_and_multiple_retained_cells(conflict_ui) -> None:
-    ui, path, evidence, source, _ = conflict_ui
-    evidence = evidence / "multiple"
+    ui, path, source, _ = conflict_ui
     ui.enter_text(object_name="inspect.parameters.filter", value="Q1", commit=False)
     ui.edit_tree_value(
         ("Q1", "rate"), object_name="component_tree", value="9", commit=False
@@ -518,20 +469,17 @@ def test_parameter_escape_and_multiple_retained_cells(conflict_ui) -> None:
         row.path == ("Q1", "rate") and row.columns[1] == "4300.0"
         for row in ui.visible().tree_rows
     )
-    ui.screenshot(evidence / "01-escape.png")
     ui.edit_tree_value(
         ("Q1", "rate"), object_name="component_tree", value="9", commit=False
     )
     path.write_text(path.read_text().replace("4300.0", "4700.0"))
     source.synchronize_files(admit_reload=False)
     assert ui.focused_input().text == "9"
-    ui.screenshot(evidence / "02-pending-active.png")
     ui.press_key(Qt.Key.Key_Return)
     ui.edit_tree_value(("Q1", "energy_a"), object_name="component_tree", value="3")
     rows = {row.path: row.columns for row in ui.visible().tree_rows}
     assert rows[("Q1", "rate")][1] == "9"
     assert rows[("Q1", "energy_a")][1] == "3"
-    ui.screenshot(evidence / "03-two-retained.png")
     ui.edit_tree_value(
         ("Q1", "rate"), object_name="component_tree", value="8", commit=False
     )
@@ -539,25 +487,21 @@ def test_parameter_escape_and_multiple_retained_cells(conflict_ui) -> None:
     rows = {row.path: row.columns for row in ui.visible().tree_rows}
     assert rows[("Q1", "rate")][1] == "9"
     assert rows[("Q1", "energy_a")][1] == "3"
-    ui.screenshot(evidence / "04-escape-retained.png")
     ui.click(object_name="inspect.parameters.sync.reload")
     rows = {row.path: row.columns for row in ui.visible().tree_rows}
     assert rows[("Q1", "rate")][1] == "4700.0"
     assert rows[("Q1", "energy_a")][1] == "(unset)"
-    ui.screenshot(evidence / "05-reloaded.png")
 
 
 @pytest.mark.parametrize("conflict_ui", ["parameters"], indirect=True)
 def test_read_only_locks_active_parameter_draft(conflict_ui) -> None:
-    ui, _, evidence, _, dialog = conflict_ui
-    evidence = evidence / "read-only"
+    ui, _, _, dialog = conflict_ui
     ui.enter_text(
         object_name="inspect.parameters.filter", value="Q1.rate", commit=False
     )
     ui.edit_tree_value(
         ("Q1", "rate"), object_name="component_tree", value="9", commit=False
     )
-    ui.screenshot(evidence / "01-draft.png")
     # The host changes authority through its public dialog port.
     dialog.set_read_only(read_only=True)
     ui.type_text("8")
@@ -567,7 +511,6 @@ def test_read_only_locks_active_parameter_draft(conflict_ui) -> None:
         row.path == ("Q1", "rate") and row.columns[1] == "9"
         for row in ui.visible().tree_rows
     )
-    ui.screenshot(evidence / "02-locked-retained.png")
     dialog.set_read_only(read_only=False)
     ui.edit_tree_value(("Q1", "rate"), object_name="component_tree", value="8")
     assert not ui.observe(object_name="component_error").text
@@ -576,18 +519,16 @@ def test_read_only_locks_active_parameter_draft(conflict_ui) -> None:
         row.path == ("Q1", "rate") and row.columns[1] == "8.0"
         for row in ui.visible().tree_rows
     )
-    ui.screenshot(evidence / "03-unlocked-applied.png")
 
 
 @pytest.mark.parametrize(
     "conflict_ui", ["parameters", "library", "aliases"], indirect=True
 )
 def test_clean_pages_show_human_pending_and_invalid_source(conflict_ui) -> None:
-    ui, path, evidence, source, dialog = conflict_ui
+    ui, path, source, dialog = conflict_ui
     document = next(
         file.document for file in source.get_file_revisions() if file.path == path
     )
-    evidence = evidence / "clean-status"
     ui.select_tab(
         {"parameters": "Parameters", "library": "Modules", "aliases": "Aliases"}[
             document
@@ -599,27 +540,22 @@ def test_clean_pages_show_human_pending_and_invalid_source(conflict_ui) -> None:
     source.synchronize_files(admit_reload=False)
     message = ui.observe(object_name=f"inspect.{document}.sync.message")
     assert message.visible and "pending" in message.text
-    ui.screenshot(evidence / "01-human-pending.png")
     dialog.set_read_only(read_only=True)
     assert not ui.observe(object_name=f"inspect.{document}.sync.reload").enabled
     ui.click(object_name=f"inspect.{document}.sync.reload")
     assert "pending" in ui.observe(object_name=f"inspect.{document}.sync.message").text
-    ui.screenshot(evidence / "02-reload-locked.png")
     dialog.set_read_only(read_only=False)
     path.write_text("invalid: true\n")
     source.synchronize_files(admit_reload=True)
     message = ui.observe(object_name=f"inspect.{document}.sync.message")
-    ui.screenshot(evidence / "03-invalid-error.png")
     message = ui.observe(object_name=f"inspect.{document}.sync.message")
     assert message.visible and str(path) in message.text
     _assert_notice_fits(ui, document)
     ui.click(object_name=f"inspect.{document}.sync.reload")
     assert str(path) in ui.observe(object_name=f"inspect.{document}.sync.message").text
-    ui.screenshot(evidence / "04-invalid-reload-rejected.png")
     path.write_text(changed)
     ui.click(object_name=f"inspect.{document}.sync.reload")
     assert not ui.observe(object_name=f"inspect.{document}.sync.message").visible
-    ui.screenshot(evidence / "05-valid-reloaded.png")
 
 
 @pytest.mark.parametrize(
@@ -628,11 +564,10 @@ def test_clean_pages_show_human_pending_and_invalid_source(conflict_ui) -> None:
 def test_source_publications_keep_visible_drafts_until_valid_reload(
     conflict_ui,
 ) -> None:
-    ui, path, evidence, source, _ = conflict_ui
+    ui, path, source, _ = conflict_ui
     document = next(
         file.document for file in source.get_file_revisions() if file.path == path
     )
-    evidence = evidence / "published-draft"
     if document == "parameters":
         ui.enter_text(
             object_name="inspect.parameters.filter", value="Q1.rate", commit=False
@@ -648,7 +583,6 @@ def test_source_publications_keep_visible_drafts_until_valid_reload(
         ui.select_tab("Aliases")
         ui.click(object_name="inspect.aliases.add")
         ui.type_text("draft")
-    ui.screenshot(evidence / "01-draft.png")
     original = path.read_text()
     changed = _external_candidate(document, original)
     path.write_text(changed)
@@ -665,12 +599,10 @@ def test_source_publications_keep_visible_drafts_until_valid_reload(
         assert ui.focused_input().text == "draft"
         ui.press_key(Qt.Key.Key_Return)
         assert ui.observe(object_name="inspect.aliases.error").text
-    ui.screenshot(evidence / "02-reloaded-source-rejects-draft.png")
     path.write_text("invalid: true\n")
     source.synchronize_files(admit_reload=True)
     ui.click(object_name=f"inspect.{document}.sync.reload")
     assert str(path) in ui.observe(object_name=f"inspect.{document}.sync.message").text
-    ui.screenshot(evidence / "03-invalid-keeps-draft.png")
     path.write_text(changed)
     ui.click(object_name=f"inspect.{document}.sync.reload")
     assert not ui.observe(object_name=f"inspect.{document}.sync.message").visible
@@ -686,4 +618,3 @@ def test_source_publications_keep_visible_drafts_until_valid_reload(
             "external",
             "Q2",
         )
-    ui.screenshot(evidence / "04-valid-reload-discards-draft.png")

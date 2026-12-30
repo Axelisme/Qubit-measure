@@ -1,7 +1,6 @@
 """The editor marks the scalar gain row for both native pulse families."""
 
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from qtpy.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
@@ -57,21 +56,18 @@ def gain_editor(qapp: QApplication) -> Iterator[ComponentDriver]:
 
 @pytest.mark.parametrize("module", ["drive", "readout"])
 def test_scalar_gain_above_full_scale_marks_the_edited_row(
-    gain_editor: ComponentDriver, tmp_path: Path, module: str
+    gain_editor: ComponentDriver, module: str
 ) -> None:
     path = f"{module}.gain"
     gain_editor.click(object_name=f"form.fold.{module}")
-    gain_editor.screenshot(tmp_path / "01-valid.png")
     assert gain_editor.observe("Submit").enabled
 
     gain_editor.enter_text(object_name=f"form.input.{path}", value="1.6")
-    gain_editor.screenshot(tmp_path / "02-invalid.png")
     error = gain_editor.observe(object_name=f"form.error.{path}")
     assert error.fully_visible and error.caption_fits
     assert "less than or equal to 1" in error.text
     assert not gain_editor.observe("Submit").enabled
 
     gain_editor.enter_text(object_name=f"form.input.{path}", value="1")
-    gain_editor.screenshot(tmp_path / "03-corrected.png")
     assert not gain_editor.observe(object_name=f"form.error.{path}").visible
     assert gain_editor.observe("Submit").enabled

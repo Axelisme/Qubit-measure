@@ -62,7 +62,6 @@ def test_static_units_display_once_after_stderr_without_converting_values(
         assert driver.tabs(caption).current == caption
         evidence = Path(os.environ.get("WRITEBACK_UNIT_EVIDENCE", str(tmp_path)))
         snapshot = driver.visible()
-        driver.screenshot(evidence / f"{caption.lower()}.png")
         observed = {
             name: [
                 (widget.text, widget.tooltip)
@@ -113,7 +112,6 @@ def test_scalar_duration_editor_displays_microseconds_without_converting_input(
         driver.click("Edit")
         dialog = driver.dialog("Edit value — Q1.duration")
         evidence = Path(os.environ.get("WRITEBACK_UNIT_EVIDENCE", str(tmp_path)))
-        dialog.screenshot(evidence / "scalar-editor.png")
         texts = [w.text for w in dialog.visible().widgets if w.text]
         (evidence / "scalar-editor.json").write_text(
             json.dumps(texts, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -124,11 +122,9 @@ def test_scalar_duration_editor_displays_microseconds_without_converting_input(
         assert "± 0.015 µs (fit stderr)" in texts
 
         dialog.enter_text(value="0.375 us", object_name="writebackValue", commit=False)
-        dialog.screenshot(evidence / "scalar-editor-input.png")
         assert dialog.text_input(object_name="writebackValue").text == "0.375 us"
         assert dialog.observe("Save").enabled
         dialog.click("Save")
-        driver.screenshot(evidence / "scalar-editor-saved.png")
         assert not driver.dialogs()
         assert (
             driver.observe(object_name="writebackProposed").text == "0.375 ± 0.015 µs"

@@ -4,7 +4,6 @@ Persistence, cached revisions and fixed captures belong to the ContextService
 seam tests; these scenarios only inspect rendered controls and dialogs.
 """
 
-import os
 from collections.abc import Generator
 from pathlib import Path
 
@@ -87,11 +86,9 @@ def entry_ui(
             dialog.resize(1000, 760)
             dialog.show()
         qapp.processEvents()
-        evidence = Path(os.environ.get("INSPECT_ENTRY_EVIDENCE", str(tmp_path)))
         yield (
             ComponentDriver(dialogs[0]),
             ComponentDriver(dialogs[1]),
-            evidence / request.param,
             request.param,
         )
     finally:
@@ -124,7 +121,7 @@ def _waveform(ui: ComponentDriver) -> None:
 
 
 def test_entry_destinations_commit_and_notify_clean_inspectors(entry_ui) -> None:
-    ui, observer, evidence, scope = entry_ui
+    ui, observer, scope = entry_ui
     expected = "working" if scope == "point" else "Global"
     for tab, document in (
         ("Parameters", "parameters"),
@@ -135,20 +132,14 @@ def test_entry_destinations_commit_and_notify_clean_inspectors(entry_ui) -> None
         selector = f"inspect.{document}.destination"
         ui.press_key(Qt.Key.Key_Home, object_name=selector)
         assert ui.observe(object_name=selector).text == "Global"
-        ui.screenshot(evidence / f"destination-{document}-01-global.png")
         ui.press_key(Qt.Key.Key_Down, object_name=selector)
         assert ui.observe(object_name=selector).text == expected
-        ui.screenshot(evidence / f"destination-{document}-02-next.png")
         ui.press_key(Qt.Key.Key_End, object_name=selector)
         assert ui.observe(object_name=selector).text == expected
-        ui.screenshot(evidence / f"destination-{document}-03-last.png")
     _parameters(ui)
     _parameters(observer)
-    ui.screenshot(evidence / "01-parameters-entry.png")
     assert _parameter(ui) == "1200.0"
     ui.edit_tree_value(("Q1", "rate"), object_name="component_tree", value="1250")
-    ui.screenshot(evidence / "02-parameters-saved.png")
-    observer.screenshot(evidence / "03-parameters-observer.png")
     assert ui.observe(object_name="inspect.saved").text.startswith("Saved")
     assert observer.observe(object_name="inspect.saved").text.startswith("Saved")
     assert _parameter(observer) == "1250.0"
@@ -156,32 +147,25 @@ def test_entry_destinations_commit_and_notify_clean_inspectors(entry_ui) -> None
         object_name="inspect.parameters.destination",
         value="Global" if scope == "global" else "working",
     )
-    ui.screenshot(evidence / "04-parameters-active.png")
     assert _parameter(ui) == ("4300.0" if scope == "point" else "1250.0")
 
     _waveform(ui)
     _waveform(observer)
     ui.enter_text(object_name="form.input.length", value="0.35")
-    ui.screenshot(evidence / "05-library-saved.png")
-    observer.screenshot(evidence / "06-library-observer.png")
     assert ui.observe(object_name="inspect.saved").text.startswith("Saved")
     assert observer.observe(object_name="inspect.saved").text.startswith("Saved")
     assert observer.observe(object_name="form.input.length").text == "0.35"
     ui.click("New")
-    ui.screenshot(evidence / "07-new-entry-capture.png")
     assert ui.observe(object_name="form.input.waveform").text == "Q1.base"
     assert ui.observe("Create").enabled
     ui.click("Create")
     ui.enter_text(object_name="inspect.library.filter", value="created", commit=False)
-    ui.screenshot(evidence / "08-new-entry-saved.png")
     assert ui.observe(object_name="inspect.entry.name").text == "Q1.created"
 
     for driver in (ui, observer):
         driver.select_tab("Aliases")
         driver.choose_option(object_name="inspect.aliases.destination", value="Global")
     ui.edit_table_value("Q1", "Q2", object_name="inspect.aliases.table", column="Value")
-    ui.screenshot(evidence / "09-aliases-saved.png")
-    observer.screenshot(evidence / "10-aliases-observer.png")
     assert ui.observe(object_name="inspect.saved").text.startswith("Saved")
     assert observer.observe(object_name="inspect.saved").text.startswith("Saved")
     assert (
@@ -190,16 +174,14 @@ def test_entry_destinations_commit_and_notify_clean_inspectors(entry_ui) -> None
 
 
 def test_entry_notifications_preserve_dirty_alias_draft(entry_ui) -> None:
-    ui, observer, evidence, _ = entry_ui
+    ui, observer, _ = entry_ui
     for driver in (ui, observer):
         driver.select_tab("Aliases")
         driver.choose_option(object_name="inspect.aliases.destination", value="Global")
     observer.edit_table_value(
         "driver", "invalid name", object_name="inspect.aliases.table", column="Alias"
     )
-    observer.screenshot(evidence / "14-alias-dirty.png")
     ui.edit_table_value("Q1", "Q2", object_name="inspect.aliases.table", column="Value")
-    observer.screenshot(evidence / "15-alias-dirty-notified.png")
     assert observer.table_rows(object_name="inspect.aliases.table")[0].columns[:2] == (
         "invalid name",
         "Q1",
@@ -207,24 +189,20 @@ def test_entry_notifications_preserve_dirty_alias_draft(entry_ui) -> None:
     observer.edit_table_value(
         "invalid name", "driver", object_name="inspect.aliases.table", column="Alias"
     )
-    observer.screenshot(evidence / "16-alias-stale-rejected.png")
     assert (
         "revision" in observer.observe(object_name="inspect.aliases.error").text.lower()
     )
 
 
 def test_entry_notifications_preserve_dirty_library_draft(entry_ui) -> None:
-    ui, observer, evidence, _ = entry_ui
+    ui, observer, _ = entry_ui
     _waveform(ui)
     _waveform(observer)
     observer.enter_text(object_name="form.input.length", value="invalid", commit=False)
-    observer.screenshot(evidence / "11-library-dirty.png")
     ui.enter_text(object_name="form.input.length", value="0.45")
-    observer.screenshot(evidence / "12-library-dirty-notified.png")
     assert observer.observe(object_name="form.input.length").text == "invalid"
     observer.enter_text(object_name="form.input.length", value="0.55", commit=False)
     observer.press_key(Qt.Key.Key_Return, object_name="form.input.length")
-    observer.screenshot(evidence / "13-library-stale-rejected.png")
     assert (
         "revision" in observer.observe(object_name="inspect.entry.error").text.lower()
     )

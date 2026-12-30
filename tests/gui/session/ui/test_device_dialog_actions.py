@@ -1,7 +1,5 @@
 """Keyboard submission, close results and destructive device confirmations."""
 
-from pathlib import Path
-
 import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QDialog, QMessageBox
@@ -17,14 +15,13 @@ from tests.gui.session.ui._device_dialog_support import (
 )
 
 
-def test_close_rejects_without_accepting_changes(qapp, tmp_path: Path) -> None:
+def test_close_rejects_without_accepting_changes(qapp) -> None:
     ctrl = make_device_control()
     dialog = make_device_dialog(ctrl)
     try:
         dialog.show()
         qapp.processEvents()
         driver = ComponentDriver(dialog)
-        driver.screenshot(tmp_path / "device-before-close.png")
         driver.click("Close")
         assert dialog.result() == QDialog.DialogCode.Rejected
         assert not dialog.isVisible()
@@ -35,9 +32,7 @@ def test_close_rejects_without_accepting_changes(qapp, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("memory", [False, True])
-def test_removing_device_requires_explicit_confirmation(
-    qapp, tmp_path: Path, memory: bool
-) -> None:
+def test_removing_device_requires_explicit_confirmation(qapp, memory: bool) -> None:
     from zcu_tools.device.fake import FakeDeviceInfo
 
     ctrl = make_device_control()
@@ -64,7 +59,6 @@ def test_removing_device_requires_explicit_confirmation(
             box for box in dialog.findChildren(QMessageBox) if box.isVisible()
         )
         question = ComponentDriver(prompt)
-        question.screenshot(tmp_path / f"{action}-confirmation.png")
         question.press_key(Qt.Key.Key_Return)
         ctrl.forget_device.assert_not_called()
         ctrl.start_disconnect_device.assert_not_called()
@@ -135,7 +129,7 @@ def test_pending_confirmation_rechecks_target_and_dialog_lifetime(
 
 @pytest.mark.parametrize("field", ["Name:", "Address:"])
 def test_enter_in_registration_form_adds_instead_of_dropping_selected_device(
-    qapp, field: str, tmp_path: Path
+    qapp, field: str
 ) -> None:
     from zcu_tools.device.fake import FakeDeviceInfo
 
@@ -153,7 +147,6 @@ def test_enter_in_registration_form_adds_instead_of_dropping_selected_device(
         driver.enter_text("Name:", value="new-bias", commit=False)
         driver.enter_text("Address:", value="none", commit=False)
         driver.enter_text(field, value="new-bias" if field == "Name:" else "none")
-        driver.screenshot(tmp_path / f"device-enter-{field[:-1]}.png")
         ctrl.start_connect_device.assert_called_once()
         assert ctrl.start_connect_device.call_args.args[0].name == "new-bias"
         assert not any(box.isVisible() for box in dialog.findChildren(QMessageBox))

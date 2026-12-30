@@ -139,17 +139,14 @@ def test_tabs_dispose_retries_without_repeating_successful_cleanup(cleanup_windo
     assert cleanup.attempts == 2
 
 
-def test_close_retries_view_cleanup_after_owner_has_closed(cleanup_window, tmp_path):
+def test_close_retries_view_cleanup_after_owner_has_closed(cleanup_window):
     control, window = cleanup_window
     cleanup = control.cleanups[-1]
     cleanup.failures_left = 1
     driver = ComponentDriver(window)
-    _shot(driver, tmp_path, "01-before-close")
     driver.click_tooltip("Close synthetic (1)")
-    _shot(driver, tmp_path, "02-cleanup-failed-pane-retained")
     assert driver.tabs("synthetic (1)").captions == ("synthetic (1)",)
     driver.click_tooltip("Close synthetic (1)")
-    _shot(driver, tmp_path, "03-cleanup-retried-pane-removed")
     assert not any(w.object_name == "workflow.status" for w in driver.visible().widgets)
     assert cleanup.successes == 1
     assert cleanup.attempts == 2
@@ -193,17 +190,12 @@ def _ready(driver: ComponentDriver) -> None:
     ), "MainWindow must expose the Experiment/Workflow switch in More"
 
 
-def _shot(driver: ComponentDriver, root: Path, step: str) -> None:
-    driver.screenshot(root / f"{step}.png")
-
-
 def _text(driver: ComponentDriver, name: str) -> str:
     return next(w.text for w in driver.visible().widgets if w.object_name == name)
 
 
-def _open(driver: ComponentDriver, evidence: Path) -> None:
+def _open(driver: ComponentDriver) -> None:
     driver.select_menu("New Tab ▾", ("synthetic",))
-    driver.screenshot(evidence)
 
 
 def _status(driver: ComponentDriver, text: str) -> bool:
@@ -222,14 +214,11 @@ def _controls(driver: ComponentDriver) -> set[str]:
     }
 
 
-def test_more_switch_labels_the_other_tab_family(workflow_window, tmp_path):
+def test_more_switch_labels_the_other_tab_family(workflow_window):
     _, window = workflow_window
     driver = ComponentDriver(window)
-    for step, caption in (
-        ("01-experiment-toolbar", "Workflow tabs"),
-        ("02-workflow-toolbar", "Experiment tabs"),
-    ):
-        actions = driver.menu_actions("More ▾", evidence=tmp_path / f"{step}.png")
+    for caption in ("Workflow tabs", "Experiment tabs"):
+        actions = driver.menu_actions("More ▾")
         assert tuple(a.text for a in actions) == (
             "Reload experiments",
             caption,
@@ -246,46 +235,39 @@ def test_more_switch_labels_the_other_tab_family(workflow_window, tmp_path):
         driver.select_menu("More ▾", (caption,))
 
 
-def test_toggle_same_name_tabs_forms_and_idle_close(workflow_window, tmp_path):
+def test_toggle_same_name_tabs_forms_and_idle_close(workflow_window):
     _, window = workflow_window
     driver = ComponentDriver(window)
     _ready(driver)
-    _shot(driver, tmp_path, "01-experiments")
     toggle_tab_family(driver)
-    _shot(driver, tmp_path, "02-empty-workflows")
-    _open(driver, tmp_path / "03-first-tab.png")
+    _open(driver)
     assert driver.tabs("synthetic (1)").current == "synthetic (1)"
     assert driver.tabs("Plan").captions == ("Plan", "Tunables")
     driver.enter_text(value="7", object_name="form.input.cycles")
-    _shot(driver, tmp_path, "04-plan-edited")
-    _open(driver, tmp_path / "05-second-tab.png")
+    _open(driver)
     assert driver.tabs("synthetic (2)").captions == ("synthetic (1)", "synthetic (2)")
     assert _text(driver, "form.input.cycles") == "1"
     driver.select_tab("synthetic (1)")
-    _shot(driver, tmp_path, "06-independent-plan")
     assert _text(driver, "form.input.cycles") == "7"
     driver.select_tab("Tunables")
-    _shot(driver, tmp_path, "07-tunables")
     assert _text(driver, "form.input.gain") == "0.25"
     driver.click_tooltip("Close synthetic (1)")
-    _shot(driver, tmp_path, "09-one-closed")
-    assert driver.tabs("synthetic (2)").captions == ("synthetic (2)",)
+    qt_until(
+        lambda: driver.tabs("synthetic (2)").captions == ("synthetic (2)",),
+        label="tab closed",
+    )
     driver.click_tooltip("Close synthetic (2)")
-    _shot(driver, tmp_path, "10-last-closed")
-    _open(driver, tmp_path / "11-reopened.png")
+    _open(driver)
     assert driver.observe("Start").enabled
     toggle_tab_family(driver)
-    _shot(driver, tmp_path, "12-experiments-again")
     assert driver.observe(object_name="empty_tabs_hint").visible
 
 
-def test_workflow_pane_follows_the_live_path_from_operation_to_root(
-    workflow_window, tmp_path
-):
+def test_workflow_pane_follows_the_live_path_from_operation_to_root(workflow_window):
     _, window = workflow_window
     driver = ComponentDriver(window)
     toggle_tab_family(driver)
-    _open(driver, tmp_path / "scope-01-open.png")
+    _open(driver)
     driver.click("Start")
     qt_until(lambda: _status(driver, "running"), label="workflow accepted")
     # The operation scope is published after the lifecycle turns running.
@@ -296,16 +278,14 @@ def test_workflow_pane_follows_the_live_path_from_operation_to_root(
         ),
         label="operation scope published",
     )
-    _shot(driver, tmp_path, "scope-02-running")
     assert driver.observe(object_name="workflow.live_paths").visible
     driver.click("Stop")
     qt_until(lambda: _status(driver, "cancelled"), label="scope root cancelled")
-    _shot(driver, tmp_path, "scope-03-cancelled")
     paths = driver.observe(object_name="workflow.live_paths")
     assert paths.visible and paths.text == "workflow:synthetic"
 
 
-def test_failed_run_shows_author_error_until_the_next_run(workflow_window, tmp_path):
+def test_failed_run_shows_author_error_until_the_next_run(workflow_window):
     ctrl, window = workflow_window
     endings = iter(("fail", "finish", "wait"))
 
@@ -343,7 +323,6 @@ def test_failed_run_shows_author_error_until_the_next_run(workflow_window, tmp_p
             lambda: _status(driver, lifecycle) and "Start" in _controls(driver),
             label=f"{lifecycle} delivery",
         )
-        _shot(driver, tmp_path, f"ending-{lifecycle}")
         return driver.observe(object_name="workflow.message").text
 
     assert run_to("failed") == "ValueError: Q1 line not found between 4.1 and 4.3 GHz"
@@ -351,7 +330,7 @@ def test_failed_run_shows_author_error_until_the_next_run(workflow_window, tmp_p
     assert run_to("cancelled", stop=True) == ""
 
 
-def test_workflow_pane_lists_each_forked_live_path(workflow_window, tmp_path):
+def test_workflow_pane_lists_each_forked_live_path(workflow_window):
     ctrl, window = workflow_window
 
     @workflow("forked", "Synthetic simultaneous live leaves")
@@ -376,70 +355,56 @@ def test_workflow_pane_lists_each_forked_live_path(workflow_window, tmp_path):
     driver = ComponentDriver(window)
     toggle_tab_family(driver)
     driver.select_menu("New Tab ▾", ("forked",))
-    _shot(driver, tmp_path, "fork-opened")
     driver.click("Start")
     # Ask retains both authored children until the scenario sends Stop.
     qt_until(lambda: _status(driver, "waiting"), label="forked Ask accepted")
-    _shot(driver, tmp_path, "fork-two-leaves")
     leaves = driver.observe(object_name="workflow.live_paths")
     assert leaves.visible and leaves.text == (
         "workflow:forked/left#1\nworkflow:forked/right#1"
     )
     driver.click("Stop")
     qt_until(lambda: _status(driver, "cancelled"), label="forked workflow cancelled")
-    _shot(driver, tmp_path, "fork-cancelled")
 
 
-def test_running_close_lock_and_badge_navigation(workflow_window, tmp_path):
+def test_running_close_lock_and_badge_navigation(workflow_window):
     _, window = workflow_window
     driver = ComponentDriver(window)
     _ready(driver)
     driver.select_menu("New Tab ▾", ("experiment",))
-    _shot(driver, tmp_path, "01-experiment")
     toggle_tab_family(driver)
-    _shot(driver, tmp_path, "01a-workflows")
-    _open(driver, tmp_path / "01b-first-tab.png")
-    _open(driver, tmp_path / "01c-second-tab.png")
+    _open(driver)
+    _open(driver)
     driver.select_tab("synthetic (1)")
-    _shot(driver, tmp_path, "01d-selected-first")
     driver.click("Start")
     qt_until(lambda: _status(driver, "running"), label="workflow accepted")
-    _shot(driver, tmp_path, "02-running")
     driver.click_tooltip("Close synthetic (1)")
-    _shot(driver, tmp_path, "03-running-close-refused")
     assert driver.tabs("synthetic (1)").captions == ("synthetic (1)", "synthetic (2)")
     driver.select_tab("synthetic (2)")
     driver.enter_text(value="7", object_name="form.input.cycles")
-    _shot(driver, tmp_path, "04-other-tab")
     usable = [driver.observe(b).enabled for b in ("Refresh", "Defaults", "Start")]
     assert usable == [True, True, False]
     assert driver.observe("Start").tooltip == "Another tab is running"
     toggle_tab_family(driver)
     driver.enter_text(value="0.2", object_name="form.input.gain")
-    _shot(driver, tmp_path, "05-experiment-usable-except-run")
     run = driver.observe("Run")
     assert (run.enabled, run.tooltip) == (False, "Another tab is running")
     assert all(driver.observe(b).enabled for b in ("Refresh", "Defaults"))
     assert driver.observe(object_name="form.input.gain").text == "0.2"
     driver.click(object_name="workflow.badge")
-    _shot(driver, tmp_path, "06-badge-navigation")
     assert driver.tabs("synthetic (1)").current == "synthetic (1)"
     driver.select_tab("Tunables")
-    _shot(driver, tmp_path, "08a-tunables")
     driver.enter_text(value="0.5", object_name="form.input.gain")
-    _shot(driver, tmp_path, "08b-edited-tunables")
     driver.click("Apply")
-    _shot(driver, tmp_path, "09-tunables-applied")
     assert driver.observe(object_name="workflow.message").text == "Applied revision 1"
     driver.click("Stop")
     qt_until(lambda: _status(driver, "cancelled"), label="stop delivered")
-    _shot(driver, tmp_path, "11-stopped")
     driver.click_tooltip("Close synthetic (1)")
-    _shot(driver, tmp_path, "12-closed-after-stop")
-    assert driver.tabs("synthetic (2)").captions == ("synthetic (2)",)
+    qt_until(
+        lambda: driver.tabs("synthetic (2)").captions == ("synthetic (2)",),
+        label="tab closed",
+    )
     assert driver.observe("Start").enabled
     toggle_tab_family(driver)
-    _shot(driver, tmp_path, "13-experiment-after-stop")
     assert driver.observe("Run").enabled
 
 
@@ -490,7 +455,6 @@ def asking_window(workflow_window):
 
 
 def _ask_shot(driver: ComponentDriver, root: Path, step: str) -> None:
-    driver.screenshot(root / f"{step}.png")
     (root / f"{step}.txt").write_text(repr(driver.visible()), encoding="utf-8")
 
 
@@ -964,19 +928,14 @@ def test_remote_workflow_stop_reclaims_before_cancelling_same_operation(
         unwatch()
 
 
-def test_external_facet_open_is_projected_without_gui_selection(
-    workflow_window, tmp_path
-):
+def test_external_facet_open_is_projected_without_gui_selection(workflow_window):
     ctrl, window = workflow_window
     driver = ComponentDriver(window)
     _ready(driver)
     # This is an external-caller seam test, not a replacement for the driven scenarios above.
     ctrl.workflow_control().open("synthetic")
-    _shot(driver, tmp_path, "01-external-open")
     assert driver.tabs("synthetic (1)").current == "synthetic (1)"
     ctrl.workflow_control().open("synthetic")
-    _shot(driver, tmp_path, "02-external-second-open")
     assert driver.tabs("synthetic (2)").current == "synthetic (2)"
     driver.click_tooltip("Close synthetic (2)")
-    _shot(driver, tmp_path, "03-external-tab-closed-locally")
     assert driver.tabs("synthetic (1)").captions == ("synthetic (1)",)

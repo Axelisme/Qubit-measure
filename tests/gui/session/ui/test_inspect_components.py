@@ -1,6 +1,5 @@
 """The shared Inspect composes the real parameter owner and component frontend."""
 
-import os
 from collections.abc import Generator
 from pathlib import Path
 
@@ -78,9 +77,7 @@ def inspector(
         restore_registry(before)
 
 
-def test_parameters_filter_restores_user_expansion_after_refresh(
-    inspector, tmp_path: Path
-) -> None:
+def test_parameters_filter_restores_user_expansion_after_refresh(inspector) -> None:
     dialog, control = inspector
     control.add_component(
         "Q1", "fake/drive/a", {"rate": 4300.0}, point=control.current_point_label()
@@ -92,7 +89,6 @@ def test_parameters_filter_restores_user_expansion_after_refresh(
     dialog.resize(1000, 760)
     dialog.show()
     ui = ComponentDriver(dialog)
-    evidence = Path(os.environ.get("INSPECT_FILTER_EVIDENCE", str(tmp_path)))
 
     def rows():
         return {
@@ -101,7 +97,6 @@ def test_parameters_filter_restores_user_expansion_after_refresh(
             if row.tree_name == "component_tree"
         }
 
-    ui.screenshot(evidence / "parameters-default.png")
     assert set(rows()) == {("general",), ("Q1",), ("Q2",)}
     assert not rows()[("Q1",)].expanded
     ui.expand_tree(("Q1",), object_name="component_tree")
@@ -113,7 +108,6 @@ def test_parameters_filter_restores_user_expansion_after_refresh(
     ui.enter_text(
         object_name="inspect.parameters.filter", value="q2.RATE", commit=False
     )
-    ui.screenshot(evidence / "parameters-filtered.png")
     assert set(rows()) == {("Q2",), ("Q2", "rate")}
     assert rows()[("Q2",)].expanded
     ui.click("Refresh")
@@ -133,9 +127,7 @@ def test_parameters_filter_restores_user_expansion_after_refresh(
     assert ("Q1", "rate") in rows() and ("Q2", "rate") in rows()
 
 
-def test_open_group_keys_are_added_changed_and_removed_in_the_tree(
-    inspector, tmp_path: Path
-) -> None:
+def test_open_group_keys_are_added_changed_and_removed_in_the_tree(inspector) -> None:
     dialog, control = inspector
     control.add_component(
         "L1", "test/lined", {"lines": {}}, point=control.current_point_label()
@@ -144,7 +136,6 @@ def test_open_group_keys_are_added_changed_and_removed_in_the_tree(
     dialog.resize(1000, 760)
     dialog.show()
     ui = ComponentDriver(dialog)
-    evidence = Path(os.environ.get("INSPECT_OPEN_GROUP_EVIDENCE", str(tmp_path)))
 
     def shown() -> dict[tuple[str, ...], str]:
         return {
@@ -153,13 +144,11 @@ def test_open_group_keys_are_added_changed_and_removed_in_the_tree(
             if row.tree_name == "component_tree" and row.path[0] == "L1"
         }
 
-    def submit(path: tuple[str, ...], value: str, image: str) -> None:
+    def submit(path: tuple[str, ...], value: str) -> None:
         ui.edit_tree_value(path, object_name="component_tree", value=value)
-        ui.screenshot(evidence / image)
 
     ui.expand_tree(("L1",), object_name="component_tree")
     ui.expand_tree(("L1", "lines"), object_name="component_tree")
-    ui.screenshot(evidence / "01-empty.png")
     assert shown() == {
         (): "test/lined",
         ("lines",): "{}",
@@ -167,23 +156,23 @@ def test_open_group_keys_are_added_changed_and_removed_in_the_tree(
         ("spare",): "(unset)",
     }
 
-    submit(("L1", "lines"), "{ch: 14, ch_4_5: 2}", "02-added.png")
+    submit(("L1", "lines"), "{ch: 14, ch_4_5: 2}")
     assert shown()[("lines", "ch")] == "14"
     assert shown()[("lines", "ch_4_5")] == "2"
 
-    submit(("L1", "lines", "ch_4_5"), "3", "03-changed.png")
+    submit(("L1", "lines", "ch_4_5"), "3")
     assert shown()[("lines",)] == "{ch: 14, ch_4_5: 3}"
 
-    submit(("L1", "lines"), "{ch: 14, ch_4_5: two}", "04-rejected.png")
+    submit(("L1", "lines"), "{ch: 14, ch_4_5: two}")
     assert capture_focus(control).value("L1.lines") == {"ch": 14, "ch_4_5": 3}
 
-    submit(("L1", "lines"), "{ch: 14}", "05-removed.png")
+    submit(("L1", "lines"), "{ch: 14}")
     assert ("lines", "ch_4_5") not in shown()
     assert capture_focus(control).value("L1.lines") == {"ch": 14}
 
 
 def test_unset_open_group_takes_keys_while_a_closed_group_is_not_editable(
-    inspector, tmp_path: Path
+    inspector,
 ) -> None:
     dialog, control = inspector
     point = control.current_point_label()
@@ -193,7 +182,6 @@ def test_unset_open_group_takes_keys_while_a_closed_group_is_not_editable(
     dialog.resize(1000, 760)
     dialog.show()
     ui = ComponentDriver(dialog)
-    evidence = Path(os.environ.get("INSPECT_OPEN_GROUP_EVIDENCE", str(tmp_path)))
     for name in ("L1", "P1"):
         ui.expand_tree((name,), object_name="component_tree")
 
@@ -203,7 +191,6 @@ def test_unset_open_group_takes_keys_while_a_closed_group_is_not_editable(
     ui.edit_tree_value(
         ("P1", "routing"), object_name="component_tree", value="{main: {ch: 2}}"
     )
-    ui.screenshot(evidence / "06-unset-and-closed.png")
 
     shown = {row.path: row.columns[1] for row in ui.visible().tree_rows}
     assert shown[("L1", "spare")] == "{ch_4_5: 2}"
@@ -286,16 +273,10 @@ def test_general_ext_values_follow_destination_and_edit_policy(
     general_ext_ui: ComponentDriver,
     read_only: bool,
     destination: str,
-    tmp_path: Path,
 ) -> None:
     ui = general_ext_ui
-    evidence = Path(os.environ.get("INSPECT_GENERAL_EXT_EVIDENCE", str(tmp_path)))
-    evidence /= (
-        f"{destination.replace(' ', '-')}-{'readonly' if read_only else 'editable'}"
-    )
     ui.choose_option("working", value=destination)
     _expand_general(ui)
-    ui.screenshot(evidence / "01-values.png")
     expected_note = "point note" if destination == "working" else "global note"
     assert _general_values(ui).get(("note",)) == expected_note
     assert _general_values(ui).get(("legacy.key",)) == "literal key"
@@ -304,7 +285,6 @@ def test_general_ext_values_follow_destination_and_edit_policy(
     )
 
     ui.expand_tree(("general", "ext", "calibration"), object_name="component_tree")
-    ui.screenshot(evidence / "02-nested.png")
     before = "1.25" if destination == "working" else "3.5"
     assert _general_values(ui).get(("calibration", "offset")) == before
     ui.edit_tree_value(
@@ -312,20 +292,17 @@ def test_general_ext_values_follow_destination_and_edit_policy(
         object_name="component_tree",
         value="7.75",
     )
-    ui.screenshot(evidence / "03-edited.png")
     expected = before if read_only else "7.75"
     assert _general_values(ui).get(("calibration", "offset")) == expected
 
     other = "Global" if destination == "working" else "working"
     ui.choose_option(destination, value=other)
     _expand_general(ui)
-    ui.screenshot(evidence / "04-other-destination.png")
     assert _general_values(ui).get(("calibration", "offset")) == (
         "3.5" if destination == "working" else "1.25"
     )
     ui.choose_option(other, value=destination)
     ui.click("Refresh")
-    ui.screenshot(evidence / "05-refreshed.png")
     assert _general_values(ui).get(("calibration", "offset")) == expected
 
 

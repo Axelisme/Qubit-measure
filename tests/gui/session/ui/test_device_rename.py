@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from zcu_tools.device import DeviceManager, FakeDevice
@@ -83,53 +81,39 @@ def _visible_text(ui: ComponentDriver) -> str:
 @pytest.mark.parametrize("rename_ui", [True], indirect=True)
 def test_readonly_device_dialog_disables_rename(
     rename_ui: ComponentDriver,
-    tmp_path: Path,
 ) -> None:
     ui = rename_ui
-    evidence = Path(os.environ.get("DEVICE_RENAME_EVIDENCE", str(tmp_path)))
     ui.select_list_row("old (FakeDevice) [not connected]")
     assert any(widget.text == "Rename" for widget in ui.visible().widgets)
     assert not ui.observe("Rename").enabled
     assert not ui.observe(object_name="device_rename_name").enabled
-    ui.screenshot(evidence / "12-readonly.png")
     ui.click("Close")
 
 
 def test_disconnected_device_can_be_renamed_and_reconnected(
     rename_ui: ComponentDriver,
-    tmp_path: Path,
 ) -> None:
     ui = rename_ui
-    evidence = Path(os.environ.get("DEVICE_RENAME_EVIDENCE", str(tmp_path)))
-    ui.screenshot(evidence / "01-open.png")
     ui.select_list_row("live (FakeDevice)")
     assert any(widget.text == "Rename" for widget in ui.visible().widgets)
     assert not ui.observe("Rename").enabled
     assert "Disconnect" in ui.observe("Rename").tooltip
-    ui.screenshot(evidence / "02-connected-disabled.png")
     ui.select_list_row("old (FakeDevice) [not connected]")
     assert ui.observe("Rename").enabled
-    ui.screenshot(evidence / "03-memory-enabled.png")
     ui.click("Rename")
     assert "must not be empty" in _visible_text(ui)
-    ui.screenshot(evidence / "04-blank-rejected.png")
     ui.enter_text(object_name="device_rename_name", value="occupied", commit=False)
-    ui.screenshot(evidence / "05-conflicting-draft.png")
     ui.click("Rename")
     assert "already in use" in _visible_text(ui)
     assert any(row.text == "old (FakeDevice) [not connected]" for row in ui.list_rows())
-    ui.screenshot(evidence / "06-conflict-rejected.png")
     ui.enter_text(object_name="device_rename_name", value="renamed", commit=False)
-    ui.screenshot(evidence / "07-new-name-draft.png")
     ui.click("Rename")
     assert any(
         row.text == "renamed (FakeDevice) [not connected]" and row.selected
         for row in ui.list_rows()
     )
     assert "Aliases are unchanged" in _visible_text(ui)
-    ui.screenshot(evidence / "08-renamed.png")
     ui.click("Reconnect")
-    ui.screenshot(evidence / "09-reconnecting.png")
     qt_until(
         lambda: (
             any(row.text == "renamed (FakeDevice)" for row in ui.list_rows())
@@ -139,7 +123,6 @@ def test_disconnected_device_can_be_renamed_and_reconnected(
     )
     assert any(row.text == "renamed (FakeDevice)" for row in ui.list_rows())
     assert not ui.observe("Rename").enabled
-    ui.screenshot(evidence / "10-reconnected.png")
     ui.click("Drop")
     confirm_device_action("Drop")
     qt_until(
@@ -149,5 +132,4 @@ def test_disconnected_device_can_be_renamed_and_reconnected(
         label="renamed synthetic device disconnect",
     )
     assert ui.observe("Rename").enabled
-    ui.screenshot(evidence / "11-disconnected-again.png")
     ui.click("Close")

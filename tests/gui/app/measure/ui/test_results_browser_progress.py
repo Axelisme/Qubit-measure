@@ -49,28 +49,19 @@ class _CloseReleaseController(Controller):
 
 
 class _BrowserScenario:
-    def __init__(
-        self, window: MainWindow, controller: _CloseReleaseController, image_dir: Path
-    ) -> None:
+    def __init__(self, window: MainWindow, controller: _CloseReleaseController) -> None:
         self._controller = controller
         self.main = ComponentDriver(window)
         self._window = window
-        self._image_dir = image_dir
 
     def browser(self) -> ComponentDriver:
         # Fixture mount: specialize the driver's root to the owned top-level window.
         browser = self._window.findChild(QWidget, "results.browser")
         return ComponentDriver(browser)
 
-    def capture(self, name: str) -> None:
-        self.main.screenshot(self._image_dir / f"{name}.png")
-
     def release_on_drain(self, gate: _ReadGate) -> None:
         def release() -> None:
-            try:
-                self.capture("02-main-close-draining")
-            finally:
-                gate.release.set()
+            gate.release.set()
 
         self._controller.on_drain = release
 
@@ -161,7 +152,7 @@ def progress_browser(
     window.show()
     qapp.processEvents()
     try:
-        yield _BrowserScenario(window, ctrl, tmp_path), first_gate, second_gate
+        yield _BrowserScenario(window, ctrl), first_gate, second_gate
     finally:
         first_gate.release.set()
         second_gate.release.set()
@@ -183,7 +174,6 @@ def _load_first_run(
     else:
         assert feedback.startswith("Cannot open analysis tab:")
         assert "No load-capable adapter" in feedback
-    scenario.capture("07-open-during-scan")
     return feedback
 
 
@@ -202,11 +192,9 @@ def test_browse_open_and_reopen_while_indexing(
     assert browser.observe(object_name="results.visible_count").text == "0 / 0 runs"
     assert browser.status().text == "Indexing results…"
     qt_until(first.arrived.is_set, label="first native read is held")
-    scenario.capture("01-indexing-empty")
 
     browser.close_window()
     assert not browser.observe(object_name="results.browser").visible
-    scenario.capture("02-hidden-before-first-entry")
     first.release.set()
     qt_until(second.arrived.is_set, label="work reached the second entry while hidden")
     main.click("Results browser…")
@@ -215,7 +203,6 @@ def test_browse_open_and_reopen_while_indexing(
         label="first batch visible while second is held",
     )
     assert browser.observe(object_name="results.visible_count").text == "1 / 1 runs"
-    scenario.capture("03-first-entry-after-hidden")
 
     browser.enter_text(value="needle", object_name="results.search")
     browser.select_combo("test/saving", object_name="results.experiment")
@@ -223,19 +210,16 @@ def test_browse_open_and_reopen_while_indexing(
         action="Add to comparison", object_name="results.figure.0"
     )
     assert browser.tabs("Comparison (1)").current == "Comparison (1)"
-    scenario.capture("04-filtered-and-pinned")
     browser.select_tab("Gallery")
 
     browser.close_window()
     assert not browser.observe(object_name="results.browser").visible
-    scenario.capture("05-browser-hidden")
     main.click("Results browser…")
     assert browser.observe(object_name="results.browser").visible
     assert browser.status().text == "Indexing results: 1 / 2 entries · 1 runs"
     assert browser.observe(object_name="results.search").text == "needle"
     assert browser.observe(object_name="results.experiment").text == "test/saving"
     assert "Comparison (1)" in browser.tabs("Gallery").captions
-    scenario.capture("06-browser-reopened")
 
     feedback = _load_first_run(scenario, browser, load_adapter_registered)
 
@@ -248,13 +232,11 @@ def test_browse_open_and_reopen_while_indexing(
     assert browser.observe(object_name="results.experiment").text == "test/saving"
     assert "Comparison (1)" in browser.tabs("Gallery").captions
     assert browser.observe(object_name="results.feedback").text == feedback
-    scenario.capture("08-second-entry-filtered")
     browser.click("All results")
     assert not browser.observe(object_name="results.feedback").text
     browser.press_key(Qt.Key.Key_Up, object_name="results.experiment")
     assert browser.observe(object_name="results.experiment").text == "aaa"
     assert browser.observe(object_name="results.visible_count").text == "1 / 3 runs"
-    scenario.capture("09-new-filter-option")
 
 
 def test_appending_an_entry_keeps_a_collapsed_navigation_branch(
@@ -280,7 +262,6 @@ def test_appending_an_entry_keeps_a_collapsed_navigation_branch(
     assert [
         row.path for row in browser.visible().tree_rows if row.tree_name == navigation
     ] == [original]
-    scenario.capture("01-before-append-collapsed")
 
     second.release.set()
     qt_until(
@@ -292,7 +273,6 @@ def test_appending_an_entry_keeps_a_collapsed_navigation_branch(
     ]
     assert [path for path in paths if path[:1] == original] == [original]
     assert any(path[0] == "zeta  (2)" and len(path) > 1 for path in paths)
-    scenario.capture("02-after-append-collapsed")
 
 
 def test_main_window_closes_without_confirmation_while_indexing(
@@ -304,7 +284,6 @@ def test_main_window_closes_without_confirmation_while_indexing(
     browser = scenario.browser()
     qt_until(first.arrived.is_set, label="native read held before application close")
     assert browser.status().text == "Indexing results…"
-    scenario.capture("01-main-close-active-index")
 
     scenario.release_on_drain(first)
     main.close_window()

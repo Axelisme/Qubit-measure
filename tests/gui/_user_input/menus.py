@@ -62,6 +62,8 @@ def visit_menu(open_menu: Callable[[], None], visit: Callable[[], None]) -> None
 
     def choose() -> None:
         try:
+            # Closing a menu whose show events are still queued leaves no active window.
+            QApplication.processEvents()
             visit()
         except (LookupError, RuntimeError, ValueError, TypeError, OSError) as error:
             # Return Qt callback failures to the scenario after exec unwinds.

@@ -84,7 +84,6 @@ def inheritance_host(qapp: QApplication):
 
 
 def snapshot(driver: ComponentDriver, path: Path, name: str) -> None:
-    driver.screenshot(path / f"{name}.png")
     (path / f"{name}.json").write_text(
         json.dumps(asdict(driver.visible()), indent=2), encoding="utf-8"
     )

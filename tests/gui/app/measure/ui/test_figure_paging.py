@@ -1,6 +1,5 @@
 """Named pane paging through visible controls and the public Figure reader."""
 
-from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -72,14 +71,13 @@ def present(
 @pytest.mark.parametrize("pane", ["run", "analysis", "post_analysis"])
 @pytest.mark.parametrize("count", [5, 6])
 def test_paging_selection_identity_and_clear(
-    area, pane: Literal["run", "analysis", "post_analysis"], count: int, tmp_path: Path
+    area, pane: Literal["run", "analysis", "post_analysis"], count: int
 ):
     flow = ComponentDriver(area)
     pager = f"figures.pager.{pane}"
     present(area, pane, figures(3))
     assert flow.legends().texts == ("Tone 1", "Tone 2", "Tone 3")
     assert not any(w.object_name == pager for w in flow.visible().widgets)
-    flow.screenshot(tmp_path / "three.png")
 
     collection = figures(count)
     present(area, pane, collection)
@@ -87,33 +85,28 @@ def test_paging_selection_identity_and_clear(
     assert flow.observe("1 / 2").visible
     assert not flow.observe("Previous page").enabled
     assert area.get_current_figure_for_pane(pane) is collection["Tone 1"]
-    flow.screenshot(tmp_path / f"{count}-page-1.png")
     flow.click("Next page")
     assert flow.legends().texts == tuple(f"Tone {i}" for i in range(5, count + 1))
     assert flow.observe("2 / 2").visible
     assert not flow.observe("Next page").enabled
     assert area.get_current_figure_for_pane(pane) is collection["Tone 5"]
-    flow.screenshot(tmp_path / f"{count}-page-2.png")
     # Canvas object names are public interaction targets, not private state.
     flow.click(object_name=f"figures.tile.{pane}.{count - 1}")
     assert area.get_current_figure_for_pane(pane) is collection[f"Tone {count}"]
     present(area, pane, collection)
     assert flow.observe("2 / 2").visible
     assert area.get_current_figure_for_pane(pane) is collection[f"Tone {count}"]
-    flow.screenshot(tmp_path / "retained.png")
     flow.click("Previous page")
     assert area.get_current_figure_for_pane(pane) is collection["Tone 1"]
     assert flow.observe("1 / 2").visible
-    flow.screenshot(tmp_path / "returned.png")
     area.clear_all_figures()
     assert not flow.observe(object_name=pager).visible
     assert area.get_current_figure_for_pane(pane) is None
-    flow.screenshot(tmp_path / "cleared.png")
 
 
 @pytest.mark.parametrize("pane", ["run", "analysis", "post_analysis"])
 def test_tiled_heatmap_ylabels_fit_after_resize_and_paging(
-    area, pane: Literal["run", "analysis", "post_analysis"], tmp_path: Path
+    area, pane: Literal["run", "analysis", "post_analysis"]
 ):
     collection = FigureCollection()
     for index in range(1, 6):
@@ -134,7 +127,6 @@ def test_tiled_heatmap_ylabels_fit_after_resize_and_paging(
     original_positions = tuple(
         ax.get_position().bounds for ax in collection["Tone 1"].axes
     )
-    flow.screenshot(tmp_path / "single.png")
     assert all(
         b.canvas_left <= b.ylabel_left <= b.axes_left for b in flow.plot_label_bounds()
     )
@@ -144,25 +136,22 @@ def test_tiled_heatmap_ylabels_fit_after_resize_and_paging(
     )
 
     present(area, pane, collection)
-    flow.screenshot(tmp_path / "tiled.png")
     bounds = flow.plot_label_bounds()
     assert len(bounds) == 4
     assert all(b.canvas_left <= b.ylabel_left <= b.axes_left for b in bounds), bounds
     assert all(b.ylabel_right <= b.canvas_right for b in bounds), bounds
     flow.click("Next page")
-    flow.screenshot(tmp_path / "last-page.png")
     bounds = flow.plot_label_bounds()
     assert len(bounds) == 1
     assert bounds[0].canvas_name == f"figures.tile.{pane}.4"
     assert bounds[0].canvas_left <= bounds[0].ylabel_left <= bounds[0].axes_left
     flow.click("Previous page")
-    flow.screenshot(tmp_path / "returned-labels.png")
     assert all(
         b.canvas_left <= b.ylabel_left <= b.axes_left for b in flow.plot_label_bounds()
     )
 
 
-def test_data_named_previews_page_and_reset(area, tmp_path: Path):
+def test_data_named_previews_page_and_reset(area):
     flow = ComponentDriver(area)
     present(area, "run", figures(3))
     area.select_pane("data")
@@ -171,7 +160,6 @@ def test_data_named_previews_page_and_reset(area, tmp_path: Path):
         w.object_name == "figures.pager.data.run" for w in flow.visible().widgets
     )
     assert {"Tone 1", "Tone 2", "Tone 3"} <= {w.text for w in flow.visible().widgets}
-    flow.screenshot(tmp_path / "data-three.png")
     collection = figures(5)
     present(area, "run", collection)
     area.select_pane("data")
@@ -180,15 +168,12 @@ def test_data_named_previews_page_and_reset(area, tmp_path: Path):
         w.text for w in flow.visible().widgets
     }
     assert flow.observe("1 / 2").visible
-    flow.screenshot(tmp_path / "data-page-1.png")
     flow.click("Next page")
     assert flow.observe("2 / 2").visible
     assert flow.observe("Tone 5").visible
-    flow.screenshot(tmp_path / "data-page-2.png")
     area.select_pane("run")
     area.select_pane("data")
     QApplication.processEvents()
     assert flow.observe("2 / 2").visible
     area.clear_all_figures()
     assert not flow.observe(object_name="figures.pager.data.run").visible
-    flow.screenshot(tmp_path / "data-cleared.png")

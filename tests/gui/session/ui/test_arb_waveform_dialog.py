@@ -601,22 +601,19 @@ def test_save_button_persists_without_remote_png(
         dialog.close()
 
 
-def test_preview_and_close_remain_visible_when_window_shrinks(tmp_path: Path) -> None:
+def test_preview_and_close_remain_visible_when_window_shrinks() -> None:
     dialog = ArbWaveformDialog(_FakeController())
     dialog.show()
     driver = ComponentDriver(dialog)
     try:
-        driver.screenshot(tmp_path / "01-open.png")
         driver.click("Refresh")
-        driver.screenshot(tmp_path / "02-refresh.png")
         qt_until(
             lambda: bool(driver.plots().axes[0].visible_curves),
             label="waveform preview",
         )
 
-        for step, (width, height) in enumerate(((1100, 700), (980, 560)), 3):
+        for width, height in ((1100, 700), (980, 560)):
             driver.resize_window(width, height)
-            driver.screenshot(tmp_path / f"{step:02}-{width}x{height}.png")
             size = driver.window_size()
             assert size.width() <= width
             assert size.height() <= height
@@ -658,33 +655,26 @@ def density_editor(qapp):
         dialog.deleteLater()
 
 
-def test_formula_editor_loads_asset_density(density_editor, tmp_path: Path) -> None:
+def test_formula_editor_loads_asset_density(density_editor) -> None:
     ui, _ = density_editor
     qt_until(lambda: bool(ui.legends().texts), label="default waveform preview")
-    ui.screenshot(tmp_path / "01-default-draft.png")
     assert ui.text_input(object_name="render_samples_per_us").text == "1000"
 
     ui.select_table_row("dense", object_name="waveform_assets")
-    ui.screenshot(tmp_path / "02-dense-asset.png")
     assert ui.text_input(object_name="render_samples_per_us").text == "2500"
 
     ui.select_table_row("legacy", object_name="waveform_assets")
-    ui.screenshot(tmp_path / "03-legacy-asset.png")
     assert ui.text_input(object_name="render_samples_per_us").text == "1000"
 
 
-def test_formula_edit_preserves_density_when_saved(
-    density_editor, tmp_path: Path
-) -> None:
+def test_formula_edit_preserves_density_when_saved(density_editor) -> None:
     ui, assets = density_editor
     ui.select_table_row("dense", object_name="waveform_assets")
     ui.edit_table_value(
         "0.5", "-0.25", object_name="formula_segments", column="formula"
     )
     qt_until(lambda: "I:-0.25" in ui.legends().texts, label="edited formula preview")
-    ui.screenshot(tmp_path / "04-formula-preview.png")
     ui.click("Save")
-    ui.screenshot(tmp_path / "05-formula-saved.png")
 
     stored = assets.load_data("dense")
     assert stored.recipe is not None
@@ -694,7 +684,7 @@ def test_formula_edit_preserves_density_when_saved(
 
 
 def test_density_edit_updates_preview_and_saved_samples(
-    preview_clock: PreviewClock, density_editor, tmp_path: Path
+    preview_clock: PreviewClock, density_editor
 ) -> None:
     ui, assets = density_editor
     ui.select_table_row("legacy", object_name="waveform_assets")
@@ -707,10 +697,8 @@ def test_density_edit_updates_preview_and_saved_samples(
 
     ui.enter_text("Samples/µs", "2000", commit=False)
     preview_clock.drain()
-    ui.screenshot(tmp_path / "06-density-preview.png")
     assert ui.plots().axes[0].ylim[0] < -0.9
     ui.click("Save")
-    ui.screenshot(tmp_path / "07-density-saved.png")
     stored = assets.load_data("legacy")
     assert stored.recipe is not None
     assert stored.recipe.render_samples_per_us == 2000
@@ -720,7 +708,6 @@ def test_density_edit_updates_preview_and_saved_samples(
     preview_clock.drain()
     assert ui.plots().axes[0].ylim[0] > -0.1
     ui.click("Save")
-    ui.screenshot(tmp_path / "08-default-density-saved.png")
     stored = assets.load_data("legacy")
     assert stored.recipe is not None
     assert "render_samples_per_us" not in stored.recipe.to_dict()
@@ -736,12 +723,11 @@ def test_density_edit_updates_preview_and_saved_samples(
     ],
 )
 def test_invalid_density_warns_and_blocks_save(
-    density_editor, tmp_path: Path, value: str, message: str
+    density_editor, value: str, message: str
 ) -> None:
     ui, assets = density_editor
     ui.select_table_row("dense", object_name="waveform_assets")
     ui.enter_text("Samples/µs", value, commit=False)
-    ui.screenshot(tmp_path / f"09-invalid-density-{value}.png")
     warnings = [
         widget
         for widget in ui.visible().widgets
