@@ -84,6 +84,7 @@ def test_native_save_load_uses_captured_environment_after_source_removal(
             result=replace(record, metadata=metadata.model_dump(mode="json")),
             parameters=captured,
             storage=captured.storage,
+            layout=tab.run.layout,
         ),
     )
     session.save()

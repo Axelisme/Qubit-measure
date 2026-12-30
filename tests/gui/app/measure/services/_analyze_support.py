@@ -8,7 +8,6 @@ from unittest.mock import DEFAULT, MagicMock
 
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import ContextReadiness
-from zcu_tools.gui.app.measure.artifacts import LayoutPlanner
 from zcu_tools.gui.app.measure.services.analyze import AnalyzeService
 from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState, Session, SessionEnv, State
@@ -94,7 +93,6 @@ def make_service(
     fail_submit: bool = False,
     handles: OperationHandles | None = None,
     writeback: MagicMock | None = None,
-    plan_layout: LayoutPlanner | None = None,
 ) -> tuple[AnalyzeService, FakeBg]:
     """Wire a fresh service and recording executor to the supplied state and bus.
 
@@ -110,9 +108,7 @@ def make_service(
     writeback.create_draft.return_value = None
     writeback.create_draft.side_effect = consume_proposals
     runner = OperationRunner(MagicMock(), handles, progress, bg, bus)
-    svc = AnalyzeService(
-        state, runner, bus, writeback, handles, plan_layout=plan_layout
-    )
+    svc = AnalyzeService(state, runner, bus, writeback, handles)
     return svc, bg
 
 

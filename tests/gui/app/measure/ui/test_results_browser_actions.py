@@ -33,7 +33,7 @@ def test_tree_run_menu_pins_clicked_run_deduplicates_and_excludes_groups(
     ui.expand_tree(navigation_path(ui, group), object_name="results.navigation")
     ui.click("All results")
     ui.click(object_name="results.figure.0")
-    run = navigation_path(ui, (*group, "bbbbbb  ·  01:00:00"))
+    run = navigation_path(ui, (*group, "bbbbbb  ·  00:30:00"))
     ui.invoke_context_action(
         action="Add to comparison",
         object_name="results.navigation",
@@ -99,7 +99,7 @@ def test_tree_load_targets_clicked_run_and_uses_the_button_load_boundary(
         ui.invoke_context_action(
             action="Load into analysis tab",
             object_name="results.navigation",
-            tree_path=navigation_path(ui, (*group, "bbbbbb  ·  01:00:00")),
+            tree_path=navigation_path(ui, (*group, "bbbbbb  ·  00:30:00")),
             evidence=tmp_path / "tree-load-menu.png",
         )
         second = tmp_path / "Database/alpha/runs/20261022T010000Z-bbbbbb/data.h5"
@@ -123,7 +123,7 @@ def test_tree_load_targets_clicked_run_and_uses_the_button_load_boundary(
         ui.invoke_context_action(
             action="Load into analysis tab",
             object_name="results.navigation",
-            tree_path=navigation_path(ui, (*group, "bbbbbb  ·  01:00:00")),
+            tree_path=navigation_path(ui, (*group, "bbbbbb  ·  00:30:00")),
         )
         assert len(calls) == 2
     finally:

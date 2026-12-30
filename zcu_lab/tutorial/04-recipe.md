@@ -138,7 +138,6 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 取消而無結果時不詢問或接受 writeback，也不跑相依 Post，先前成功的估計可由作者保留。
 
 離開 `save_on_exit()` 區塊時會同步保存進入時固定的 Run，包含 raw 與已完成的分析產物。
-需要立即保存及取得收據時，可在 Run 返回後另外呼叫 `tab.save()`。
 回答本身不寫回，只有明確 accept_writeback 才寫已捕捉的項目。
 它回傳收據，`receipt.raise_for_error()` 在失敗時保留 owner 診斷並終止作者流程。
 不要以 decision.accepted 宣稱已寫入。Owner 一次核對兩個 stages 的選定 IDs，unknown／duplicate 在第一筆寫入前拒絕。

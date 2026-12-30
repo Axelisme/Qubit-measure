@@ -20,6 +20,7 @@ from zcu_tools.resources.entry import (
 from zcu_tools.resources.entry.schema import ParameterDocument
 
 from tests.gui._context_reads import capture_focus
+from tests.gui.app.measure._cfg_fakes import parameter_capture
 from tests.gui.app.measure._native_save_support import (
     NativeSaveSession,
     native_save_session,
@@ -57,6 +58,7 @@ def result_sources() -> Iterator[tuple[DocumentSetCapture, DocumentSetCapture]]:
                 ModuleLibraryDocument(format="zcu.module-library", format_version="3.0")
             ),
             target=DocumentSetRef(entry_name="entry", point="working"),
+            storage=parameter_capture().storage,
         )
         yield (
             source.bind_aliases({"source_qubit": "Q1"}),
@@ -109,6 +111,7 @@ def role_load_session(
                 ),
                 storage=captured.storage,
                 parameters=captured,
+                layout=tab.run.layout,
             ),
         )
         session.save()

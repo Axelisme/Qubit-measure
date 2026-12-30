@@ -85,9 +85,15 @@ Load 一律核對長度。宣告和檔案都有固定標籤時，內容或順序
 
 ### 保存一組產物
 
-[`save_artifacts`](artifacts/saving.py) 用 record、明示產物及 layout 編排保存。DataItem 共用已準備的資料，FigureItem 交原生 Figure，AnalysisItem 交 [`AnalysisDocument`](artifacts/analysis_document.py)；`to_doc()` 也可生成通用容器的 `docs/analysis` JSON object。從 [`artifacts` 的公開入口](artifacts/__init__.py) 取 `AnalysisDocument` 不載入 saver。每項編碼一次，對等路徑共用 bytes。準備、編碼與輸出失敗按項回 SaveReport；ledger 失敗傳出且不撤回已有檔案。Analysis-only Save 驗完整 metadata，不另比對 native declaration tag。`artifacts-core-no-ui` contract 禁止共用保存邏輯依賴 GUI 或 Qt；Windows 檔案暫鎖的重試見 [Atomic replacement](../utils/README.md#atomic-replacement)。
+[`save_artifacts`](artifacts/artifact.py) 依序重寫一組 `Artifact`，逐檔回報成敗。`Artifact(name, files)` 是一起保存的一組檔；`ArtifactFile(path, write)` 是其中一個檔。`write` 收到暫存路徑，寫完才換掉正式檔，所以寫失敗時舊檔還在，其他檔也照寫。路徑經過 symlink 時，該檔算失敗。這一層只認得名字、路徑和寫檔函式。Windows 檔案暫鎖的重試見 [Atomic replacement](../utils/README.md#atomic-replacement)。
 
-[Entry〈SaveLayout〉](../resources/entry/README.md#savelayout)列各產物路徑和 Labber 避撞；[`SaveContext` 與預設 stem](../resources/entry/README.md#default_save_stem)列 hook 可用的固定資料。保存宣告提供 `save_stem`，GUI 可用自己的 adapter callback，Notebook 可用 core spec。原子替換和覆寫不改採集時間或完成度，見 [ADR-0063〈Run 輸出位置與 writer 權責〉](../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
+**規則。** 能存哪些種類的檔由框架固定，實驗作者只交內容，不碰路徑和寫檔。[`files.py`](artifacts/files.py) 的函式各寫一種檔：`data_files` 寫 `data.h5` 和 Labber，`png_file` 寫圖，`json_file` 寫 [`AnalysisDocument`](artifacts/analysis_document.py)。GUI 在 [`pane_commit`](../gui/app/measure/services/pane_commit.py)、Notebook 在 [`saving.py`](../notebook/saving.py) 決定一個階段用哪幾種。要新增種類，在 `files.py` 加一個函式，並一起補上顯示。
+
+**依據。** 使用者 2026-12-30 裁定，讓保存、讀回和顯示的寫法只有一份，存檔層本身不必認得種類。脈絡見[量測成果的討論](../../../docs/discussions/2026-10-14-artifact-persistence.md#後記2026-12-30)。
+
+[`record_save`](artifacts/saving.py) 由 caller 在寫完檔後呼叫，追加一筆 `saved` 事件；追加失敗時例外往外傳，已寫的檔留著。`artifacts-core-no-ui` contract 禁止共用保存邏輯依賴 GUI 或 Qt。
+
+[Entry〈SaveLayout〉](../resources/entry/README.md#savelayout)列各檔的路徑；[`SaveContext` 與預設 stem](../resources/entry/README.md#default_save_stem)列 hook 可用的固定資料。保存宣告提供 `save_stem`，GUI 可用自己的 adapter callback，Notebook 可用 core spec。位置何時決定、為何覆寫，見 [ADR-0063〈Run 輸出位置與 writer 權責〉](../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
 
 ## Cfg 與父層支援
 

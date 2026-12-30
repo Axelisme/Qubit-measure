@@ -23,7 +23,6 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     SessionEnv,
 )
-from zcu_tools.gui.app.measure.artifacts import ArtifactTracker
 from zcu_tools.gui.app.measure.catalog import ExperimentAccess
 from zcu_tools.gui.app.measure.events.run import RunFinishedPayload
 from zcu_tools.gui.app.measure.registry import Registry
@@ -44,14 +43,11 @@ from zcu_tools.gui.session.context_types import (
 )
 from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.gui.session.operation_runner import OperationRunner
-from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.services.progress import ProgressService
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 from zcu_tools.resources.entry import (
     AcquiredPayload,
-    RecordsLedger,
     ResultEntry,
-    SaveContext,
 )
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
@@ -60,11 +56,7 @@ from tests.gui._progress_fakes import DirectProgressTransport
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._native_save_support import (
     GUI_ORIGIN,
-    AnalysisSavingAdapter,
     NativeSaveSession,
-    PaneParams,
-    PaneSummary,
-    PostSummary,
     SavingAdapter,
 )
 from tests.gui.app.measure._record_support import require_record, require_target
@@ -96,7 +88,6 @@ def _acquire_to_terminal(
         gate=gate,
         devices=lambda: {},
         refresh_devices=lambda: None,
-        plan_layout=session.save_service.plan_layout,
     )
 
     def provenance(*, context: RunContext) -> SoftwareProvenance:
@@ -209,11 +200,11 @@ def test_native_run_without_save_records_acquired_at_its_historical_entry(
     assert session.completions == []
     session.save()
     session.save()
-    assert [event.kind for event in other.ledger.events()] == ["acquired"]
-    assert [
-        event.kind
-        for event in RecordsLedger(tmp_path / "result" / "other" / "records").events()
-    ] == ["saved", "saved"]
+    assert [event.kind for event in other.ledger.events()] == [
+        "acquired",
+        "saved",
+        "saved",
+    ]
 
 
 @pytest.fixture
@@ -229,21 +220,6 @@ def role_application(
     bus = BaseEventBus()
     registry = Registry()
     registry.register("role_saving", RoleSavingAdapter)
-
-    def unavailable_stem(context: SaveContext) -> str:
-        raise ValueError("output planning persistently failed")
-
-    registry.register(
-        "unplanned",
-        Adapter(
-            spec=replace(AnalysisSavingAdapter.spec, save_stem=unavailable_stem),
-            make_form=AnalysisSavingAdapter.make_form,
-            run=AnalysisSavingAdapter.run,
-            guide=None,
-            analysis=AnalysisSavingAdapter.analysis,
-            post_analysis=AnalysisSavingAdapter.post_analysis,
-        ),
-    )
 
     def provenance(*, context: RunContext) -> SoftwareProvenance:
         return native_session.metadata.provenance
@@ -345,11 +321,9 @@ def test_run_save_retains_admission_source_after_global_entry_and_alias_changes(
     assert acquired.payload.run_id == metadata.run_id
     planned = state.get_artifact_snapshots(tab_id)
     assert all(
-        output.path.is_relative_to(storage.database_path)
-        for section in planned
-        for artifact in section.artifacts
-        for member in artifact.members
-        for output in member.outputs
+        file.path.is_relative_to(storage.database_path)
+        for item in planned
+        for file in item.files
     )
     services.session.context.set_parameter(require_target(parameters), "Q2.rate", 30.0)
     services.session.context.apply_aliases(
@@ -358,14 +332,10 @@ def test_run_save_retains_admission_source_after_global_entry_and_alias_changes(
     )
     services.session.entry_control.new_entry(EntryRequest("later"))
     assert parameters.value("$driver.rate") == 20.0
-    report = services.save_control.save_data(tab_id, origin=origin)
+    report = services.save_control.save_artifacts(tab_id, origin=origin)
     assert all(output.status == "saved" for output in report.outputs)
     stored = load(
-        next(
-            output.output.path
-            for output in report.outputs
-            if output.output.format == "data_h5"
-        )
+        next(output.path for output in report.outputs if output.path.name == "data.h5")
     )
     parameter_snapshot = stored.docs["metadata"]["parameter_snapshot"]
     assert isinstance(parameter_snapshot, dict)
@@ -421,77 +391,18 @@ def test_native_run_core_stop_returns_record_but_exception_does_not(
     assert not (session.entry.database_path / "runs").exists()
 
 
-def _await_outcome(services: AppServices, token: int) -> OperationOutcome:
-    qt_until(
-        lambda: services.handles.outcome(token) is not None,
-        label="terminal outcome",
-    )
-    outcome = services.handles.outcome(token)
-    assert outcome is not None
-    return outcome
-
-
-def test_persistent_output_planning_failure_does_not_block_analysis(
-    role_application: tuple[State, AppServices, BaseEventBus],
-    native_session: NativeSaveSession,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    state, services, _ = role_application
-    tab_id = services.tab.new_tab("unplanned")
-    control = services.run_analyze_control
-    run = control.start_run(tab_id, origin=GUI_ORIGIN)
-    outcome = _await_outcome(services, run)
-    assert outcome == OperationOutcome(
-        "failed",
-        "Measurement data was retained in this tab. Save it to keep it on disk. "
-        "Cause: output planning persistently failed",
-    )
-    record = require_record(state.get_tab(tab_id).run)
-
-    primary = control.analyze(tab_id, PaneParams(), run_operation_id=run)
-    assert _await_outcome(services, primary).status == "finished"
-    assert services.tab.get_tab_analyze_result(tab_id) == PaneSummary()
-    post = control.start_post_analyze(tab_id, PaneParams(), operation_id=primary)
-    assert _await_outcome(services, post).status == "finished"
-    assert services.tab.get_tab_post_analyze_result(tab_id) == PostSummary()
-    members = [
-        member
-        for section in state.get_artifact_snapshots(tab_id)
-        for artifact in section.artifacts
-        for member in artifact.members
-    ]
-    assert members and all(not member.outputs for member in members)
-    assert (
-        sum(
-            entry.exc_info is not None
-            and "output planning persistently failed" in str(entry.exc_info[1])
-            for entry in caplog.records
-        )
-        == 3
-    )
-
-    with pytest.raises(ValueError, match="^output planning persistently failed$"):
-        services.save.save_data(tab_id, origin=GUI_ORIGIN)
-    native_session.save()
-    with pytest.raises(ValueError, match="^output planning persistently failed$"):
-        services.load.load_result(tab_id, str(native_session.native_data_path))
-    assert require_record(state.get_tab(tab_id).run) is record
-
-
-def test_non_planning_publication_failure_is_not_retried(
+def test_publication_failure_is_reported_without_a_result(
     native_session: NativeSaveSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = native_session
     original_publish = session.state.set_run_pane
     attempts: list[str] = []
 
-    def refuse_result(
-        tab_id: str, pane: RunPaneState, artifacts: ArtifactTracker
-    ) -> RetiredPaneResources:
+    def refuse_result(tab_id: str, pane: RunPaneState) -> RetiredPaneResources:
         if pane.result is not None:
             attempts.append(tab_id)
             raise OSError("publication failed")
-        return original_publish(tab_id, pane, artifacts)
+        return original_publish(tab_id, pane)
 
     # No public Run input can force the State publication port to fail.
     monkeypatch.setattr(session.state, "set_run_pane", refuse_result)
@@ -525,9 +436,7 @@ def _assert_saved_acquisition(session: NativeSaveSession, run_id: str) -> RunMet
     saved = session.save()
     assert all(output.status == "saved" for output in saved.outputs)
     assert saved.run_id == run_id
-    (data_path,) = (
-        item.output.path for item in saved.outputs if item.output.path.name == "data.h5"
-    )
+    (data_path,) = (item.path for item in saved.outputs if item.path.name == "data.h5")
     stored = load(data_path)
     metadata = metadata_from_container(stored)
     assert metadata.run_id == run_id
@@ -592,41 +501,6 @@ def test_native_run_final_draw_failure_preserves_acquisition(
     _assert_saved_acquisition(session, run_id)
 
 
-def test_native_run_planning_failure_leaves_outputs_unplanned_until_save(
-    native_session: NativeSaveSession,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    session = native_session
-    plans: list[SaveContext] = []
-
-    def save_stem(context: SaveContext) -> str:
-        plans.append(context)
-        if len(plans) == 1:
-            raise ValueError("output planning failed")
-        return SavingAdapter.save_stem(context)
-
-    session.state.get_tab("tab").adapter = Adapter(
-        spec=replace(SavingAdapter.spec, save_stem=save_stem),
-        make_form=SavingAdapter.make_form,
-        run=SavingAdapter.run,
-        guide=None,
-    )
-    token, terminal = _acquire_to_terminal(session, monkeypatch)
-    run_id, message = _retained_failed_acquisition(session, token, terminal)
-    assert "output planning failed" in message
-    assert "ValueError: output planning failed" in caplog.text
-    sections = session.state.get_artifact_snapshots("tab")
-    assert sections[0].artifacts[0].members[0].outputs == ()
-    (acquired,) = session.entry.ledger.events()
-    assert acquired.kind == "acquired" and isinstance(acquired.payload, AcquiredPayload)
-    assert acquired.payload.run_id == run_id
-    assert not (session.entry.database_path / "runs").exists()
-    assert [plan.run_id for plan in plans] == [run_id]
-    _assert_saved_acquisition(session, run_id)
-    assert [plan.run_id for plan in plans] == [run_id, run_id]
-
-
 def test_native_run_ledger_failure_is_visible_and_retains_result_for_save(
     native_session: NativeSaveSession,
     monkeypatch: pytest.MonkeyPatch,
@@ -664,35 +538,3 @@ def test_native_run_ledger_failure_is_visible_and_retains_result_for_save(
     assert stored.started_at == metadata.started_at
     assert stored.finished_at == metadata.finished_at
     assert [event.kind for event in session.entry.ledger.events()] == ["saved"]
-
-
-def test_native_run_without_storage_reports_missing_acquired_destination(
-    native_session: NativeSaveSession,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    session = native_session
-    captured = session.state.session_env.parameters
-    assert captured is not None
-    session.state.set_context(
-        replace(
-            session.state.session_env,
-            parameters=DocumentSetCapture(
-                point=captured.document(),
-                library=captured.library,
-                target=captured.target,
-            ),
-        )
-    )
-    token, terminal = _acquire_to_terminal(session, monkeypatch)
-    assert terminal.outcome == "finished"
-    outcome = session.handles.outcome(token)
-    assert outcome is not None and outcome.status == "finished"
-    assert session.state.get_tab("tab").run.result is not None
-    assert require_record(session.state.get_tab("tab").run).metadata == {}
-    assert session.entry.ledger.events() == ()
-    assert any(
-        record.name == "zcu_tools.gui.app.measure.services.run"
-        and record.levelno >= logging.WARNING
-        for record in caplog.records
-    )

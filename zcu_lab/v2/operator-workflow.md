@@ -43,6 +43,8 @@ Deselect any proposals you do not want and click **Apply Selected**. Proposals a
 
 ## Save results
 
-On the **Data** page, check the Run, analysis outputs, and preview paths. Click **Save** for an item, or **Save All** to save every item that is not already **Saved**. Check each item's status and actual path afterward. If a save fails, check that item's error. An item is saved only when its status shows **Saved**.
+On the **Data** page, check the Run, analysis outputs, and preview paths. Click **Save All** to write everything listed. Saving again rewrites the same files. Check each item's status and path afterward. If a save fails, check that item's error. An item is saved only when its status shows **Saved**.
 
-**Apply Selected** writes the selected calibration proposals. It does not save Runs or analysis outputs. **Save** saves the data and outputs. It does not apply calibration proposals.
+The comment belongs to one Run and is stored in its `data.h5`. After editing it, click **Save All** again. If you open an existing file, its data and comment stay unchanged; **Save All** writes new analysis next to that file.
+
+**Apply Selected** writes the selected calibration proposals. It does not save Runs or analysis outputs. **Save All** saves the data and outputs. It does not apply calibration proposals.

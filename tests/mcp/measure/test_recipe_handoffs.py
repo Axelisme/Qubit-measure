@@ -156,7 +156,7 @@ def _review_client(
             assert params["operation_id"] == 100
             return {"png_b64": base64.b64encode(images[str(params["name"])]).decode()}
         if method == "tab.save_artifacts":
-            assert params["artifacts"] == "all"
+            assert "artifacts" not in params
             assert params["run_operation_id"] == 1
         return gui.respond(method, params)
 
@@ -394,7 +394,8 @@ def test_save_failure_has_its_own_phase_after_a_handled_preview_error(
                 tab.preview()
             except GuiRpcError:
                 await tab.run()
-                tab.save()
+                with tab.save_on_exit():
+                    pass
         else:
             with tab.save_on_exit(), suppress(GuiRpcError):
                 tab.preview()

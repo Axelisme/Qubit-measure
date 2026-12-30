@@ -5,13 +5,14 @@ import os
 from collections import deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 import pytest
 from pydantic import BaseModel, JsonValue
 from qtpy.QtCore import Qt
-from zcu_tools.experiment.artifacts import ArtifactRef, encode_analysis_document
+from zcu_tools.experiment.artifacts import encode_analysis_document
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProvenance
 from zcu_tools.experiment.records import RunRecord
@@ -40,7 +41,7 @@ from zcu_tools.gui.session.context_types import (
     PointCreateRequest,
 )
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.resources.entry import ArtifactKey
+from zcu_tools.resources.entry import SaveLayout
 
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui._context_reads import capture_focus
@@ -222,8 +223,14 @@ def host(tmp_path: Path, qapp) -> Iterator[Host]:
                 SavingCore().run(cfg, context=None),
                 metadata=metadata.model_dump(mode="json"),
             ),
-            storage=captured.storage,
+            storage=storage,
             parameters=captured,
+            layout=SaveLayout.for_run(
+                storage.database_path,
+                stem="native",
+                run_id=metadata.run_id,
+                measured_at=datetime(2026, 10, 8, tzinfo=UTC),
+            ),
         ),
     )
     remote = RemoteControlAdapter(controller, ControlOptions(port=0), OwnerScheduler())
@@ -261,13 +268,10 @@ def test_native_analysis_is_identical_in_rpc_and_historical_document(
     tab = host.state.get_tab(host.tab)
     pane_name = "post_analysis" if post else "analysis"
     pane = tab.post_analysis if post else tab.analysis
-    item = tab.adapter.analysis_item(
-        ArtifactKey(pane_name, "results", "analysis", pane_name),
-        pane.result,
-        pane.result_params,
-        pane=pane_name,
+    content = tab.adapter.analysis_document(
+        pane.result, pane.result_params, pane=pane_name
     )
-    document = json.loads(encode_analysis_document(item.content))
+    document = json.loads(encode_analysis_document(content))
     assert document == {
         "format": "zcu.analysis-result",
         "format_version": "1.0",
@@ -277,16 +281,16 @@ def test_native_analysis_is_identical_in_rpc_and_historical_document(
     }
     report = host.controller.save_control.save_artifacts(
         host.tab,
-        artifacts=(ArtifactRef(pane_name, "results"),),
+        artifacts=(pane_name,),
         origin=CommandOrigin("gui"),
     )
-    saved = next(row for row in report.outputs if row.output.format == "json")
+    saved = next(row for row in report.outputs if row.path.suffix == ".json")
     assert saved.status == "saved", saved.error
-    reopened = json.loads(saved.output.path.read_text(encoding="utf-8"))
+    reopened = json.loads(saved.path.read_text(encoding="utf-8"))
     assert reopened == document
     index = scan_results(tmp_path)
-    indexed = next(run for run in index.runs if saved.output.path in run.analysis_paths)
-    assert index.read_analysis(indexed.key, saved.output.path.name) == document
+    indexed = next(run for run in index.runs if saved.path in run.analysis_paths)
+    assert index.read_analysis(indexed.key, saved.path.name) == document
     comparison = build_comparison(index, (indexed.key,))
     cells = dict(zip(comparison.columns, comparison.rows[0].cells, strict=True))
     assert {
@@ -308,8 +312,8 @@ def test_native_saved_analysis_is_visible_in_browser_and_comparison(
     report = host.controller.save_control.save_artifacts(
         host.tab,
         artifacts=(
-            ArtifactRef("run", "measurement_data"),
-            ArtifactRef("analysis", "results"),
+            "data",
+            "analysis",
         ),
         origin=CommandOrigin("gui"),
     )

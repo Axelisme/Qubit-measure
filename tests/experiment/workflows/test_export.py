@@ -318,27 +318,25 @@ def inputs(
 
 
 @pytest.mark.parametrize("lifecycle", ["done", "cancelled", "failed"])
-def test_saved_export_roundtrip_and_new_labber(
+def test_saved_export_roundtrip_rewrites_one_labber_file(
     tmp_path: Path,
     lifecycle: Literal["done", "cancelled", "failed"],
 ):
     manifest, prepared, snapshot = inputs(tmp_path, lifecycle)
-    attempts = [
-        write_outputs(manifest, prepared, snapshot, database=tmp_path / "database")
-        for _ in range(2)
-    ]
-    for sequence, (labber,) in enumerate(attempts, start=1):
-        assert labber.status == "saved" and labber.error is None
-        assert labber.path is not None
-        suffix = "" if sequence == 1 else "_1"
-        assert (
-            labber.path.name == f"synthetic_Q1_{manifest.identity.run_id}{suffix}.hdf5"
-        )
-        restored = load_grouped_labber_data(str(labber.path))
-        np.testing.assert_array_equal(
-            restored.variables[DataVariable("readout")].z, [1 + 2j, 3 - 4j]
-        )
-    assert attempts[0][0].path != attempts[1][0].path
+    database = tmp_path / "database"
+    first, second = (
+        write_outputs(manifest, prepared, snapshot, database=database) for _ in range(2)
+    )
+    assert first == second
+    (labber,) = second
+    assert labber.status == "saved" and labber.error is None
+    assert labber.path is not None
+    assert labber.path.name == f"synthetic_Q1_{manifest.identity.run_id}.hdf5"
+    assert list(database.rglob("*.hdf5")) == [labber.path]
+    restored = load_grouped_labber_data(str(labber.path))
+    np.testing.assert_array_equal(
+        restored.variables[DataVariable("readout")].z, [1 + 2j, 3 - 4j]
+    )
 
 
 def test_workflow_exports_only_the_selected_labber_channels(tmp_path: Path) -> None:
@@ -370,15 +368,28 @@ def test_labber_writer_failure_retains_path(tmp_path: Path):
     assert labber.path is not None and labber.error
 
 
-def test_labber_allocation_failure_keeps_unallocated_path(tmp_path: Path):
+def test_labber_refuses_a_linked_folder(tmp_path: Path):
     manifest, prepared, snapshot = inputs(tmp_path)
     database, outside = tmp_path / "database", tmp_path / "outside"
     database.mkdir()
     outside.mkdir()
     symlink_or_skip(database / "Labber", outside, target_is_directory=True)
     (labber,) = write_outputs(manifest, prepared, snapshot, database=database)
-    assert labber.status == "failed" and labber.path is None and labber.error
+    assert labber.status == "failed" and labber.error
     assert list(outside.iterdir()) == []
+
+
+def test_unusable_stem_fails_without_a_path(tmp_path: Path):
+    manifest, prepared, snapshot = inputs(tmp_path)
+    (labber,) = write_outputs(
+        manifest,
+        prepared,
+        snapshot,
+        database=tmp_path / "database",
+        save_stem=lambda _context: "not/a/name",
+    )
+    assert labber.status == "failed" and labber.path is None and labber.error
+    assert not (tmp_path / "database").exists()
 
 
 def test_export_uses_caller_stem_and_embeds_snapshot(tmp_path: Path) -> None:
@@ -399,10 +410,9 @@ def test_export_uses_caller_stem_and_embeds_snapshot(tmp_path: Path) -> None:
     )
     assert output.status == "saved"
     assert output.path is not None
-    assert output.path.name == "workflow_Q1+Q2_exact.hdf5"
+    assert output.path.name == f"workflow_Q1+Q2_exact_{manifest.identity.run_id}.hdf5"
     with h5py.File(output.path, "r") as file:
         comment = json.loads(str(file.attrs["comment"]))
     assert comment["snapshot"] == {"point": "sweet", "roles": {"qubit": "Q1"}}
     assert contexts[0].name == "synthetic"
-    assert contexts[0].run_id == manifest.identity.run_id
     assert contexts[0].cfg == prepared.cfg.values

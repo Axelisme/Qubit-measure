@@ -147,33 +147,21 @@ class SyntheticGui:
             }
         if method == "tab.get_analyze_result":
             return {"summary": {"estimate": 3.5}, "invalid": []}
-        if method in {"tab.save_data", "tab.save_artifacts"}:
-            sections = (
-                ("measurement_data",)
-                if method == "tab.save_data"
-                else ("measurement_data", "analysis")
-            )
+        if method == "tab.save_artifacts":
             return {
                 "run_id": f"native-{self.runs}",
                 "artifacts": {
-                    section: {
-                        "results": {
-                            "status": "Saved",
-                            "members": {
-                                "data": [
-                                    {
-                                        "format": "data_h5"
-                                        if section == "measurement_data"
-                                        else "json",
-                                        "path": "/synthetic/output",
-                                        "status": "saved",
-                                        "error": None,
-                                    }
-                                ]
-                            },
-                        }
+                    name: {
+                        "status": "Saved",
+                        "files": [
+                            {
+                                "path": f"/synthetic/{name}",
+                                "status": "saved",
+                                "error": None,
+                            }
+                        ],
                     }
-                    for section in sections
+                    for name in ("data", "analysis")
                 },
             }
         raise AssertionError(f"Unexpected GUI request: {method}")

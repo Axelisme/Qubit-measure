@@ -21,6 +21,7 @@ from qtpy.QtWidgets import (
 
 from zcu_tools.gui.app.measure.services.results_comparison import build_comparison
 from zcu_tools.gui.app.measure.services.results_index import ResultRun, ResultsIndex
+from zcu_tools.gui.local_time import local_time
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 from .results_gallery import ResultImage
@@ -138,7 +139,7 @@ class ResultsComparison(QWidget):
             header = QWidget()
             line = QHBoxLayout(header)
             label = _RunHeader(
-                f"{run.run_path.name[-6:]} · {run.at or 'Unknown time'}\n"
+                f"{run.run_path.name[-6:]} · {local_time(run.at, 'Unknown time')}\n"
                 f"{run.point or 'Global / unknown'} / {run.experiment or 'Unknown experiment'}"
             )
             label.setObjectName(f"results.compare.header.{column - 1}")

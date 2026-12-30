@@ -15,7 +15,11 @@ from zcu_tools.gui.app.measure.catalog import ExperimentAccess
 from zcu_tools.gui.app.measure.registry import RegisteredAdapter
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.types import DocumentSetCapture, SessionEnv
-from zcu_tools.resources.entry import StorageBinding
+from zcu_tools.resources.entry import (
+    SaveContext,
+    StorageBinding,
+    validate_path_segment,
+)
 
 from .tab_form import AcceptedFormConfig
 
@@ -63,17 +67,23 @@ class GuardError(FailedPreconditionError):
     """
 
 
-def require_active_context(context: SessionEnv, operation: str) -> None:
-    """Raise GuardError(no_active_context) unless an entry or point is open.
+def start_source(
+    context: SessionEnv, fixed: DocumentSetCapture | None, operation: str
+) -> DocumentSetCapture:
+    """Return the parameters a start records and saves under.
 
-    operation completes the message "Cannot <operation> without an active ...".
+    fixed is what the tab captured. A tab opened before any entry has none, so it
+    takes the entry or point open now. Without an open entry raise
+    GuardError(no_active_context); operation completes the message
+    "Cannot <operation> without an active ...".
     """
-    if not context.is_active():
+    if context.parameters is None or not context.is_active():
         raise GuardError(
             f"Cannot {operation} without an active file-backed context "
             f"(current readiness: {context.readiness.value}).",
             reason_code="no_active_context",
         )
+    return context.parameters if fixed is None else fixed
 
 
 def capture_run_source(
@@ -92,6 +102,33 @@ def capture_run_source(
     )
 
 
+def _file_stem(
+    adapter: RegisteredAdapter,
+    adapter_name: str,
+    snapshot: RunSnapshot,
+    accepted: AcceptedFormConfig,
+) -> str:
+    """Name a Run's files before measuring, so a bad name costs no data.
+
+    Any naming error raises GuardError(unsavable_name).
+    """
+    try:
+        stem = adapter.save_stem(
+            SaveContext(
+                name=adapter_name,
+                point=snapshot.point,
+                roles=snapshot.roles,
+                cfg=accepted.cfg.model_dump(mode="json"),
+            )
+        )
+        validate_path_segment(stem, field="stem")
+    except Exception as error:
+        raise GuardError(
+            f"Cannot name this Run's files: {error}", reason_code="unsavable_name"
+        ) from error
+    return stem
+
+
 @dataclass(frozen=True)
 class RunInputs:
     """Run admission data captured by GuardService.capture_run_inputs.
@@ -101,16 +138,13 @@ class RunInputs:
     observed SoC handles and fixed cfg context. accepted_cfg is
     the exact accepted publication with detached resolved values and provenance.
     RunService never re-reads these inputs from State or re-lowers a schema.
-    snapshot fixes the current saved entry/point and every resolved alias at
-    admission, or None if the tab's captured source has no storage. storage
-    is the captured saved-point persistence capability used for snapshot, or
-    None. experiment_tag is the adapter's persistence declaration tag, or None,
-    independent of storage. None of these inputs are recaptured after admission.
+    snapshot fixes the source's entry, point and every resolved alias. storage is
+    where that source saves. stem is this Run's file name, without its run ID.
+    None of these inputs are recaptured after admission.
     See RunService.start_run for the result publication and ledger rules.
     These inputs need no release and are not a readiness proof or lease.
     The operation owns its hardware lease.
-    parameters is the fixed source used at admission, or None for context-free
-    work; Run publishes it with the result for later analysis.
+    parameters is that source; Run publishes it with the result for later analysis.
     """
 
     tab_id: str
@@ -118,10 +152,10 @@ class RunInputs:
     request: RunRequest
     adapter: RegisteredAdapter
     accepted_cfg: AcceptedFormConfig
-    snapshot: RunSnapshot | None = None
-    experiment_tag: str | None = None
-    storage: StorageBinding | None = None
-    parameters: DocumentSetCapture | None = None
+    snapshot: RunSnapshot
+    storage: StorageBinding
+    parameters: DocumentSetCapture
+    stem: str
 
 
 class GuardService:
@@ -159,7 +193,7 @@ class GuardService:
 
         Call on the owner thread. Success has reason=None and message="".
         Rejection messages are the shared tooltip and GuardError text; reason
-        codes are the wire tags. No Run/Load storage prerequisite is added;
+        codes are the wire tags. Run needs an open entry to save under;
         Writeback validates its captured destination in its owner. Cfg reads
         may raise their resource-lifetime or author lower-hook exceptions.
         Hardware exclusion remains with the operation gate. Unknown actions
@@ -227,7 +261,7 @@ class GuardService:
 
     def _run_blocker(self, tab_id: str) -> AdmissionDecision | None:
         try:
-            require_active_context(self._state.session_env, "run")
+            start_source(self._state.session_env, None, "run")
         except GuardError as exc:
             return AdmissionDecision(False, exc.reason_code, str(exc))
         tab = self._state.get_tab(tab_id)
@@ -270,29 +304,24 @@ class GuardService:
         failures from accept retain their CfgPreconditionError.
         Cached device settings do not participate in admission.
         Accept current displayed values using the tab's current source capture.
-        No source is captured or expression re-resolved against
-        current global parameters. The capture supplies alias names for the Run
-        snapshot; its storage supplies entry, point and description. No Run,
+        No expression is re-resolved against current global parameters. That
+        capture, or start_source's for a tab without one, supplies the alias
+        names, entry and point this Run records and is named by. A file name the
+        adapter cannot give raises GuardError(unsavable_name). No Run,
         lease, file or ledger write starts; source and alias errors propagate.
         """
         self.require_admission(tab_id, TabAction.RUN)
         tab = self._state.get_tab(tab_id)
 
         ctx = self._state.session_env
-        parameters = tab.cfg.env.parameters
+        parameters = start_source(ctx, tab.cfg.env.parameters, "run")
+        storage, snapshot = capture_run_source(parameters)
         accepted = tab.cfg.accept()
         req = RunRequest(
             soc=ctx.soc,
             soccfg=ctx.soccfg,
-            cfg_context=None
-            if parameters is None
-            else parameters.library.validation_context(),
+            cfg_context=parameters.library.validation_context(),
         )
-        snapshot = None
-        storage = None
-        experiment_tag = tab.adapter.experiment_tag
-        if parameters is not None and parameters.storage is not None:
-            storage, snapshot = capture_run_source(parameters)
         logger.debug("capture_run_inputs: tab_id=%r", tab_id)
         return RunInputs(
             tab_id=tab_id,
@@ -301,9 +330,9 @@ class GuardService:
             adapter=tab.adapter,
             accepted_cfg=accepted,
             snapshot=snapshot,
-            experiment_tag=experiment_tag,
             storage=storage,
             parameters=parameters,
+            stem=_file_stem(tab.adapter, tab.adapter_name, snapshot, accepted),
         )
 
     def check_load(self, tab_id: str) -> None:

@@ -7,18 +7,18 @@ from typing import TYPE_CHECKING
 
 from zcu_tools.datafile import load
 from zcu_tools.experiment.metadata import RunMetadataContent
-from zcu_tools.experiment.native_persistence import metadata_content_from_container
-from zcu_tools.gui.app.measure.services.pane_commit import (
-    OutputPlanningError,
-    commit_run,
+from zcu_tools.experiment.native_persistence import (
+    comment_from_container,
+    metadata_content_from_container,
 )
+from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.parameter_capture import restore_parameters
 from zcu_tools.gui.session.parameters import DocumentSetCapture
+from zcu_tools.resources.entry import SaveLayout
 
 if TYPE_CHECKING:
-    from zcu_tools.gui.app.measure.artifacts import LayoutPlanner
     from zcu_tools.gui.app.measure.state import State
 
 
@@ -72,12 +72,9 @@ class LoadService:
     initializes analyze params afterward so run-finish and load share that policy.
     """
 
-    def __init__(
-        self, state: State, *, plan_layout: LayoutPlanner | None = None
-    ) -> None:
-        """Inject the pane owner; plan_layout=None leaves loaded outputs unplanned."""
+    def __init__(self, state: State) -> None:
+        """Inject the pane owner."""
         self._state = state
-        self._plan_layout = plan_layout
 
     def load_result(self, tab_id: str, data_path: str) -> LoadTabResultOutcome:
         """Load data_path into an existing tab after GuardService.check_load.
@@ -90,7 +87,6 @@ class LoadService:
         Retain native history without acquisition or Form input replacement.
         Busy or cfg notification reentrancy rejects before loading. Incompatible
         files and restore failures raise LoadDataError before replacing the pane.
-        Output planner failures propagate unchanged and leave the old pane intact.
         """
         if self._state.is_tab_busy(tab_id):
             raise FailedPreconditionError(f"Tab {tab_id!r} is busy")
@@ -106,6 +102,7 @@ class LoadService:
                     f"Expected experiment tag {tab.adapter.experiment_tag!r}, "
                     f"got {metadata.experiment!r}"
                 )
+            comment = comment_from_container(stored)
             restored = tab.adapter.restore(stored)
             metadata = restored.record.metadata
             if not metadata:
@@ -132,20 +129,17 @@ class LoadService:
                 reason_code="invalid_data_file",
             ) from exc
 
-        try:
-            commit_run(
-                self._state,
-                tab_id,
-                RunPaneState(
-                    result=restored.record,
-                    source_path=data_path,
-                    parameters=parameters,
-                    storage=None,
-                ),
-                plan_layout=self._plan_layout,
-            )
-        except OutputPlanningError as error:
-            raise error.cause from None
+        commit_run(
+            self._state,
+            tab_id,
+            RunPaneState(
+                result=restored.record,
+                source_path=data_path,
+                parameters=parameters,
+                layout=SaveLayout(Path(data_path).resolve().parent, labber=None),
+                comment=comment,
+            ),
+        )
         return LoadTabResultOutcome(
             tab_id=tab_id,
             data_path=data_path,

@@ -134,11 +134,11 @@ Primary 另可回有序 `presentation.summary_lines`，無文字省略欄位。�
 
 要查當次 Analyze，先比較開始回覆的 native `operation_id` 與 `tab.snapshot` 的目標 `tabs[i]` 上的 `analysis_state.source_operation_id` 或 `post_analysis_state.source_operation_id`，再帶 ID 讀結果。`params` 是發布結果所用的選項，不是目前草稿。Post start 回 `result_read_timeout_seconds`（固定 60 秒）與可直接用的 `recovery` RPC envelope。Post 結果 handler 自己的上限也是 60 秒。逾時後再查 snapshot 和結果，不重跑；即使在兩次查詢間換 pane，讀舊 ID 仍回 `result_superseded`。MCP handle 不是 native ID。
 
-`tab.snapshot`、`tab.analyze` 的 start reply 及 source-bound analysis 的 `operation_state` 回 `raw_data: {run_id, saved}`（在 snapshot 位於 `tabs[i]` 內）。ID 在保存之前已存在；`saved` 只看 tracker 中所有 measurement_data 是否已存，不查磁碟，只存分析不算。唯讀 snapshot 的頂層 run_id 在至少一項持久輸出成功後才確認。
+`tab.snapshot`、`tab.analyze` 的 start reply 及 source-bound analysis 的 `operation_state` 回 `raw_data: {run_id, saved}`（在 snapshot 位於 `tabs[i]` 內）。ID 在保存之前已存在；`saved` 看 `data` 這個 artifact 是否已存，不查磁碟，只存分析不算；載入的檔固定為 `true`。唯讀 snapshot 的頂層 run_id 在至少一項持久輸出成功後才確認。
 
-Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整保存報告投影成 [`SaveSnapshotWire`](save_types.py)；即使全部輸出失敗仍帶原 Run ID。應查各輸出的 status／error，不從 ID 推斷成功。沒有 Save handle，不用再 await；選填的 Run／Analyze ID 是來源綁定。保存放行見 [Measure artifacts](../artifacts/README.md#save-的放行)，檔案版面見 [Entry〈SaveLayout〉](../../../../resources/entry/README.md#savelayout)。
+Run 不自動存資料。`tab.save_artifacts` 同步將保存報告投影成 [`SaveSnapshotWire`](save_types.py)；`artifacts` 是名字的陣列，不寫就全部重寫。即使全部輸出失敗仍帶原 Run ID。應查各輸出的 status／error，不從 ID 推斷成功。沒有 Save handle，不用再 await；選填的 Run／Analyze ID 是來源綁定。保存放行見 [Measure artifacts](../artifacts/README.md#save-的放行)，檔案版面見 [Entry〈SaveLayout〉](../../../../resources/entry/README.md#savelayout)。
 
-分析 artifact 用 `{section:"analysis", name:"results"}` 或 `{section:"post_analysis", name:"results"}`。`members["figure:<name>"]` 的首項是 native Database PNG，之後才是 point／global copy，失敗嘗試也保留位置。用 `presentation.figure_names` 取 name。要讀已提交分析的原生圖，用 `tab.get_figure` 加 `name`、`operation_id` 和 `subtab_id`；回 `png_b64` 與 decoded `bytes`，不改選圖或正式 Save。不存在的圖或被替換的結果回 `precondition_failed`，後者的 reason 是 `result_superseded`。具名請求不收 `out_path`，未具名的 view read 可用。
+回覆和 snapshot 的 `artifacts` 都用名字對應 artifact，每個 artifact 的 `files` 依固定順序列出，寫失敗的也保留位置；名字見 [Measure artifacts〈輸出規劃〉](../artifacts/README.md#輸出規劃)。Save 帶 Analyze／Post 的 `operation_id` 時，只存那次產生的。圖名用 `presentation.figure_names` 取。要讀已提交分析的原生圖，用 `tab.get_figure` 加 `name`、`operation_id` 和 `subtab_id`；回 `png_b64` 與 decoded `bytes`，不改選圖或正式 Save。不存在的圖或被替換的結果回 `precondition_failed`，後者的 reason 是 `result_superseded`。具名請求不收 `out_path`，未具名的 view read 可用。
 
 ## Captured writeback
 
@@ -188,7 +188,7 @@ Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整�
 
 ## Shutdown receipt
 
-`app.shutdown` 在同一 owner dispatch 先查任何 live handle，`tab.close` 只查目標 tab 的 handle。有則 `busy`；通過才查尚未保存的 `run/measurement_data`。`discard_unsaved` 只豁免後一項。`app.shutdown` 另須已有 view。
+`app.shutdown` 在同一 owner dispatch 先查任何 live handle，`tab.close` 只查目標 tab 的 handle。有則 `busy`；通過才查尚未保存的 `data`。`discard_unsaved` 只豁免後一項。`app.shutdown` 另須已有 view。
 
 接受後在回覆的 terminal send 觸發關窗：writer 卡住先不關；成功交給 OS 或送出、斷線、enqueue 失敗的終局都允許關窗。收據的 `shutting_down` 和 PID 不證明已退出，沒有收到也不證明未接受；deferred Qt close 解的是重入，不是 socket 交付。Transport 的 terminal send 和失敗回呼見 [Shared remote adapter](../../../remote/README.md)，觸發後的工作收尾見 [ADR-0066〈Shutdown 與 device 資源〉](../../../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
 

@@ -9,8 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from matplotlib.figure import Figure
-from qtpy.QtWidgets import QComboBox, QLineEdit, QPushButton
-from zcu_tools.experiment.artifacts import ArtifactRef
+from qtpy.QtWidgets import QComboBox, QLineEdit
 from zcu_tools.gui.app.measure.adapter import (
     AdapterCapabilities,
     AdapterGuide,
@@ -29,7 +28,11 @@ from tests.gui.app.measure._form_fakes import (
     configure_form_lookup,
     make_form,
 )
-from tests.gui.app.measure.artifacts._snapshots import ready_figures, with_artifacts
+from tests.gui.app.measure.artifacts._snapshots import (
+    ready_figures,
+    shown_artifacts,
+    with_artifacts,
+)
 from tests.gui.app.measure.ui._figure_presentation_support import (
     gallery,
     right_page,
@@ -252,16 +255,7 @@ def test_no_analysis_capability_constructs_only_run_data_and_guide(
     assert visible_none == ["Run", "Data", "Guide"]
     center_none = tab_none.findChild(ArtifactSaveCenter)
     assert center_none is not None
-    assert (
-        len(
-            [
-                button
-                for button in center_none.findChildren(QPushButton)
-                if button.text() == "Save"
-            ]
-        )
-        == 1
-    )
+    assert shown_artifacts(center_none) == ["Measurement data"]
     assert not any(
         widget.accessibleName() == "Analysis figure"
         for widget in tab_none.findChildren(QComboBox)
@@ -298,16 +292,7 @@ def test_fit_capability_constructs_analysis_between_run_and_data(
     assert hasattr(tab_analysis, "analyze_form")
     center_analysis = tab_analysis.findChild(ArtifactSaveCenter)
     assert center_analysis is not None
-    assert (
-        len(
-            [
-                button
-                for button in center_analysis.findChildren(QPushButton)
-                if button.text() == "Save"
-            ]
-        )
-        == 2
-    )
+    assert shown_artifacts(center_analysis) == ["Measurement data", "Analysis results"]
     assert not hasattr(tab_analysis, "post_analyze_form")
     with pytest.raises(RuntimeError, match="does not support post-analysis"):
         tab_analysis.get_post_container()
@@ -541,7 +526,7 @@ def test_analysis_terminal_restores_retained_figures_via_coordinator(
             qapp.processEvents()
 
 
-def test_save_and_image_paths_follow_artifact_keys_and_pane_routing(
+def test_save_and_image_paths_follow_artifacts_and_pane_routing(
     qapp, exp_tab_widget, make_ctrl
 ):
     ctrl = make_ctrl()
@@ -557,22 +542,12 @@ def test_save_and_image_paths_follow_artifact_keys_and_pane_routing(
     edits = center.findChildren(QLineEdit)
     assert all(edit.isReadOnly() for edit in edits)
     assert [edit.toolTip() for edit in edits] == [
-        str(output.path)
-        for section in snap.artifacts
-        for artifact in section.artifacts
-        for member in artifact.members
-        for output in member.outputs
+        str(file.path) for artifact in snap.artifacts for file in artifact.files
     ]
-    buttons = [
-        button for button in center.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(buttons) == 3
-    for button in buttons:
-        button.click()
-    assert [call.args for call in actions.save_artifact.call_args_list] == [
-        ("tab-1", ArtifactRef("run", "measurement_data")),
-        ("tab-1", ArtifactRef("analysis", "results")),
-        ("tab-1", ArtifactRef("post_analysis", "results")),
+    assert shown_artifacts(center) == [
+        "Measurement data",
+        "Analysis results",
+        "Post-analysis results",
     ]
     center.save_all_button.click()
     assert [call.args for call in actions.save_all.call_args_list] == [("tab-1",)]

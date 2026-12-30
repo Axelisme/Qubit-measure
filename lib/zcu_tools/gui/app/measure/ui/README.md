@@ -27,7 +27,7 @@ Run、Analyze、Post 與 Writeback 透過 `Controller.admit` 投影 [Tab admissi
 
 [`AnalyzeFormWidget`](analyze_form.py) 由 `FieldMeta` 取名稱、單位與說明，和 Run 表單一樣把單位放在輸入欄右側、說明放 tooltip；欄位無效時 tooltip 先寫錯誤。它保留無效的 optional scalar 文字，只有空白代表 None。解析失敗指出欄位。Model 建構失敗在欄位下方逐行列出原因，一行一個，前面是畫面上的欄位名稱，和該欄 tooltip 相同；跨欄位的限制只寫原因。兩者都只送 `validity_changed(False)`，不發布 params。有效編輯發布具型別 params 及 `validity_changed(True)`。`clear()` 後 `has_params()` 為 false，只沿用 readiness 和 authority。`sync(None)` 安裝空參數契約，此時 `has_params()` 為 true、`read_params()` 回 `None`。同步後的表單檢查 validity，再與 readiness 和 authority 合併；無效編輯不卸下表單契約。Hydration 不發這兩種訊號；`read_params()` 不可解析時拋 `ValueError`，不能用上一份有效 params 代替。
 
-[`RunLoadDialog`](run_load_dialog.py) 用 `SaveControlPort.list_saved_runs` 列作用中 entry 的 `runs/*/data.h5`。開始／結束與 completion 取歷史 metadata，不取 ledger。Metadata 不可讀仍可選檔，該列顯示錯誤，tooltip 留完整路徑。選取不保證通過 Load；相容性和資料錯誤由 [Load owner](../services/README.md#runload-與-pane-提交)判斷。
+[`RunLoadDialog`](run_load_dialog.py) 用 `SaveControlPort.list_saved_runs` 列作用中 entry 的 `runs/*/data.h5`。開始／結束與 completion 取歷史 metadata，不取 ledger；時間顯示為當地時間，篩選也比對顯示的文字。Metadata 不可讀仍可選檔，該列顯示錯誤，tooltip 留完整路徑。選取不保證通過 Load；相容性和資料錯誤由 [Load owner](../services/README.md#runload-與-pane-提交)判斷。
 
 ## 圖面與 Data
 

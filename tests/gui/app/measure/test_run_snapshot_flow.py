@@ -6,7 +6,6 @@ from pathlib import Path
 from shutil import copyfile, rmtree
 from unittest.mock import MagicMock
 
-import numpy as np
 import pytest
 from qtpy.QtWidgets import QApplication
 from zcu_tools.cfg_model import PulseSpec
@@ -39,7 +38,6 @@ from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._native_save_support import PaneParams, SavingAdapter
 from tests.gui.app.measure._record_support import (
     require_metadata,
-    require_record,
     require_target,
 )
 from tests.program._profiles import load_soccfg
@@ -197,24 +195,13 @@ def test_global_controller_run_analyze_and_save_preserve_entry_capture(
     assert tab.analysis.result == EnvironmentSummary(7.0, 0.25)
     preview = {
         output.path
-        for section in state.get_artifact_snapshots(tab_id)
-        for artifact in section.artifacts
-        for member in artifact.members
-        for output in member.outputs
+        for artifact in state.get_artifact_snapshots(tab_id)
+        for output in artifact.files
     }
     assert preview and not any(path.exists() for path in preview)
     report = controller.save_control.save_artifacts(tab_id, origin=CommandOrigin("gui"))
     assert all(item.status == "saved" for item in report.outputs)
-    assert {item.output.path for item in report.outputs} == preview
-    copies = [
-        item.output.path
-        for item in report.outputs
-        if item.output.format == "png"
-        and item.output.path.is_relative_to(entry.result_path)
-    ]
-    assert copies and all(
-        path.parent == entry.result_path / "figures" for path in copies
-    )
+    assert {item.path for item in report.outputs} == preview
     assert [event.kind for event in entry.ledger.events()] == ["acquired", "saved"]
     index = controller.query_results()
     assert len(index.runs) == 1
@@ -223,7 +210,7 @@ def test_global_controller_run_analyze_and_save_preserve_entry_capture(
 
 
 @pytest.mark.parametrize("legacy", [False, True])
-def test_controller_run_save_load_analyze_and_post_need_no_original_point(
+def test_opened_file_is_analyzed_and_saved_without_its_original_point(
     snapshot_controller: tuple[Controller, State],
     tmp_path: Path,
     legacy: bool,
@@ -240,12 +227,12 @@ def test_controller_run_save_load_analyze_and_post_need_no_original_point(
         "Q1.rate",
         99.0,
     )
-    report = controller.save_control.save_data(tab_id, origin=CommandOrigin("gui"))
-    native = next(item for item in report.outputs if item.output.format == "data_h5")
+    report = controller.save_control.save_artifacts(tab_id, origin=CommandOrigin("gui"))
+    native = next(item for item in report.outputs if item.path.name == "data.h5")
     assert native.status == "saved", native.error
     portable = tmp_path / "arbitrary" / "portable.h5"
     portable.parent.mkdir()
-    copyfile(native.output.path, portable)
+    copyfile(native.path, portable)
     if legacy:
         stored = load(portable)
         document = dict(stored.docs["metadata"])
@@ -255,6 +242,7 @@ def test_controller_run_save_load_analyze_and_post_need_no_original_point(
             replace(stored, docs={**stored.docs, "metadata": document}),
             replace=True,
         )
+    loaded_bytes = portable.read_bytes()
     controller.session_services.context.clear_context()
     rmtree(tmp_path / "result" / "recorded")
     outcome = controller.run_analyze_control.load_tab_result(tab_id, str(portable))
@@ -282,14 +270,41 @@ def test_controller_run_save_load_analyze_and_post_need_no_original_point(
         tab_id, origin=CommandOrigin("gui")
     )
     assert all(item.status == "saved" for item in complete.outputs)
-    rewritten = next(
-        item.output.path for item in complete.outputs if item.output.format == "data_h5"
+    folder = portable.parent
+    assert {item.path.relative_to(folder) for item in complete.outputs} == {
+        Path("figures/analysis_results_recorded.png"),
+        Path("analysis/analysis.json"),
+        Path("figures/post_analysis_results_recorded-post.png"),
+        Path("analysis/post_analysis.json"),
+    }
+    assert portable.read_bytes() == loaded_bytes
+
+
+def test_tab_opened_before_any_entry_saves_to_the_point_open_at_run(
+    tmp_path: Path, qapp: QApplication
+) -> None:
+    registry = Registry()
+    registry.register("snapshot", SavingAdapter)
+    state = State(SessionEnv(parameters=None, soc=MagicMock(), soccfg=load_soccfg()))
+    controller = Controller(
+        state, registry, None, BaseEventBus(), project_root=str(tmp_path)
     )
-    assert rewritten == native.output.path
-    np.testing.assert_array_equal(
-        load(rewritten).vars["signal"].values,
-        require_record(tab.run).result.signal,
-    )
-    assert list(rewritten.parent.glob("analysis/*.json"))
-    assert list(rewritten.parent.glob("figures/*.png"))
-    assert list((tmp_path / "result/recorded/points/p/figures").glob("*.png"))
+    try:
+        tab_id = controller.tab_control.new_tab("snapshot")
+        controller.entry_control.new_entry(EntryRequest("late"))
+        controller.entry_control.new_point(
+            PointCreateRequest("p", "", CommandOrigin("gui"))
+        )
+        token = controller.run_analyze_control.start_run(tab_id)
+        finish(controller, state, tab_id, token)
+        report = controller.save_control.save_artifacts(
+            tab_id, origin=CommandOrigin("gui")
+        )
+        assert all(item.status == "saved" for item in report.outputs)
+        database = tmp_path / "Database/late"
+        assert all(item.path.is_relative_to(database) for item in report.outputs)
+        (run,) = controller.query_results().runs
+        assert (run.run_id, run.point) == (report.run_id, "p")
+    finally:
+        controller.close()
+        qapp.processEvents()

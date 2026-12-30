@@ -202,7 +202,7 @@ Generic cancel(op=17) 維持整個 script Stop 語意。
 
 Ack 另帶 accepted、reason 與 candidates，不另報位置；要看位置就查 status。Workflow 的 ack 附整份 native status，所以仍有其中的 live_paths。
 Accepted=True 表示 owner 已接受命令，不證明 operation 或 cleanup 已 drain，終局仍讀 wait/status。
-GUI 單次 Run 的 `wait(op)` 回 [ADR-0066 定義的 Run 終局](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)，不因 Stop scope 改變。若收尾畫圖、輸出規劃或寫 acquired ledger 失敗但資料已發布，`wait(op)` 回 `failed`，附與 GUI 相同的首因和 Save 提示。用 `tab.snapshot.result_state.available` 查資料，不用 `failed` 或 `stop_requested` 推斷；core 拋錯或真正的發布失敗不產生新結果。停止旗標與存檔的 `completion` 見 [Run 證據](../../gui/app/measure/services/README.md#run-證據)。
+GUI 單次 Run 的 `wait(op)` 回 [ADR-0066 定義的 Run 終局](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)，不因 Stop scope 改變。若收尾畫圖或寫 acquired ledger 失敗但資料已發布，`wait(op)` 回 `failed`，附與 GUI 相同的首因和 Save 提示。用 `tab.snapshot.result_state.available` 查資料，不用 `failed` 或 `stop_requested` 推斷；core 拋錯或真正的發布失敗不產生新結果。停止旗標與存檔的 `completion` 見 [Run 證據](../../gui/app/measure/services/README.md#run-證據)。
 Workflow 與 recipe 根停止仍交付 cancelled，不套用 GUI 單次 Run 的 terminal 規則。
 Workflow 根取消且 expected=None 時，Stop owner lock 先寫 StopRequested／manifest 並 latch，再由 host.cancel 原子設 root，持久化不進 control callback。
 這個分支的 accepted ack 表示 owner 已接受並記錄 Stop；host 若仍活則同時設 token。

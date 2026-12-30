@@ -1,15 +1,11 @@
 """SaveLayout destinations and validation through the public entry facade."""
 
 import re
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Literal
 
 import pytest
 from zcu_tools.resources.entry import (
-    ArtifactKey,
-    Output,
     ResultEntry,
     SaveLayout,
     WorkflowRoots,
@@ -19,21 +15,12 @@ from zcu_tools.resources.entry import (
 
 from tests._filesystem import symlink_or_skip
 
-SAVED_AT = datetime(2026, 10, 6, 0, 30, tzinfo=timezone(timedelta(hours=8)))
+MEASURED_AT = datetime(2026, 10, 6, 0, 30, tzinfo=timezone(timedelta(hours=8)))
 
 
-def layout(
-    tmp_path: Path,
-    *,
-    stem: str = "Synthetic_Experiment_opaque_run%id",
-    point: str | None = None,
-) -> SaveLayout:
-    return SaveLayout(
-        result_path=tmp_path / "results" / "entry",
-        database_path=tmp_path / "Database" / "entry",
-        stem=stem,
-        point=point,
-        saved_at=SAVED_AT,
+def layout(database: Path, *, stem: str = "mux.t1_Q1+Q2 名稱", run_id: str = "run%id"):
+    return SaveLayout.for_run(
+        database, stem=stem, run_id=run_id, measured_at=MEASURED_AT
     )
 
 
@@ -46,300 +33,25 @@ def tree_bytes(root: Path) -> dict[Path, bytes]:
     }
 
 
-@pytest.mark.parametrize(
-    ("key", "point", "expected"),
-    [
-        (
-            ArtifactKey("run", "primary", "data"),
-            None,
-            (
-                (
-                    "data_h5",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/data.h5",
-                ),
-                (
-                    "labber",
-                    "Database/entry/Labber/2026/10/Data_1006/Synthetic_Experiment_opaque_run%id.hdf5",
-                ),
-            ),
-        ),
-        (
-            ArtifactKey("analysis", "other", "data"),
-            "point",
-            (
-                (
-                    "data_h5",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/data.h5",
-                ),
-                (
-                    "labber",
-                    "Database/entry/Labber/2026/10/Data_1006/Synthetic_Experiment_opaque_run%id.hdf5",
-                ),
-            ),
-        ),
-        (
-            ArtifactKey("run", "artifact", "figure", "spectrum"),
-            "point",
-            (
-                (
-                    "png",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/figures/run_artifact_spectrum.png",
-                ),
-                (
-                    "png",
-                    "results/entry/points/point/figures/Synthetic_Experiment_opaque_run%id_run_artifact_spectrum.png",
-                ),
-            ),
-        ),
-        (
-            ArtifactKey("caller", "artifact", "figure", "spectrum"),
-            None,
-            (
-                (
-                    "png",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/figures/caller_artifact_spectrum.png",
-                ),
-                (
-                    "png",
-                    "results/entry/figures/Synthetic_Experiment_opaque_run%id_caller_artifact_spectrum.png",
-                ),
-            ),
-        ),
-        (
-            ArtifactKey("analysis", "fit", "analysis", "analysis"),
-            None,
-            (
-                (
-                    "json",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/analysis/analysis.json",
-                ),
-            ),
-        ),
-        (
-            ArtifactKey("caller", "fit", "analysis", "post_analysis"),
-            "point",
-            (
-                (
-                    "json",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/analysis/post_analysis.json",
-                ),
-            ),
-        ),
-        (
-            ArtifactKey("a_b", "c", "figure", "x"),
-            None,
-            (
-                (
-                    "png",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/figures/a_b_c_x.png",
-                ),
-                (
-                    "png",
-                    "results/entry/figures/Synthetic_Experiment_opaque_run%id_a_b_c_x.png",
-                ),
-            ),
-        ),
-        (
-            ArtifactKey("a", "b_c", "figure", "x"),
-            None,
-            (
-                (
-                    "png",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/figures/a_b_c_x.png",
-                ),
-                (
-                    "png",
-                    "results/entry/figures/Synthetic_Experiment_opaque_run%id_a_b_c_x.png",
-                ),
-            ),
-        ),
-        (
-            ArtifactKey("post_analysis", "results_%", "figure", "fit_0"),
-            None,
-            (
-                (
-                    "png",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/figures/post_analysis_results_%_fit_0.png",
-                ),
-                (
-                    "png",
-                    "results/entry/figures/Synthetic_Experiment_opaque_run%id_post_analysis_results_%_fit_0.png",
-                ),
-            ),
-        ),
-        (
-            ArtifactKey("%5F_%", "n_", "analysis", "m_%"),
-            None,
-            (
-                (
-                    "json",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/analysis/m_%.json",
-                ),
-            ),
-        ),
-        (
-            ArtifactKey("未知", "任意", "figure", "圖"),
-            "工作點",
-            (
-                (
-                    "png",
-                    "Database/entry/runs/Synthetic_Experiment_opaque_run%id/figures/未知_任意_圖.png",
-                ),
-                (
-                    "png",
-                    "results/entry/points/工作點/figures/Synthetic_Experiment_opaque_run%id_未知_任意_圖.png",
-                ),
-            ),
-        ),
-    ],
-)
-def test_output_table_is_exact_ordered_and_does_not_publish(
-    tmp_path: Path,
-    key: ArtifactKey,
-    point: str | None,
-    expected: tuple[tuple[str, str], ...],
-) -> None:
-    destinations = layout(tmp_path, point=point).outputs(key)
-    assert tuple((item.format, item.path) for item in destinations) == tuple(
-        (format_name, tmp_path / relative_path)
-        for format_name, relative_path in expected
-    )
-    assert list(tmp_path.iterdir()) == []
-
-
-@pytest.mark.parametrize("member", ["figure", "analysis"])
-def test_members_of_one_artifact_have_distinct_destinations(
-    tmp_path: Path, member: str
-) -> None:
-    key = ArtifactKey(
-        "post_analysis", "fit", "figure" if member == "figure" else "analysis", "first"
-    )
-    first = layout(tmp_path).outputs(key)
-    second = layout(tmp_path).outputs(replace(key, member_name="second"))
-    extension = "png" if member == "figure" else "json"
-    folder = "figures" if member == "figure" else "analysis"
-    prefix = "post_analysis_fit_" if member == "figure" else ""
-    assert (
-        first[0].path
-        == tmp_path
-        / f"Database/entry/runs/Synthetic_Experiment_opaque_run%id/{folder}/{prefix}first.{extension}"
-    )
-    assert (
-        second[0].path
-        == tmp_path
-        / f"Database/entry/runs/Synthetic_Experiment_opaque_run%id/{folder}/{prefix}second.{extension}"
-    )
-    assert set(first).isdisjoint(second)
-
-
-@pytest.mark.parametrize(
-    ("first_key", "other_key"),
-    [
-        (
-            ArtifactKey("a_b", "c", "figure", "x"),
-            ArtifactKey("a", "b_c", "figure", "x"),
-        ),
-        (
-            ArtifactKey("a", "b", "figure", "c_x"),
-            ArtifactKey("a", "b_c", "figure", "x"),
-        ),
-    ],
-)
-@pytest.mark.parametrize("reverse", [False, True])
-def test_figure_path_collision_reports_both_keys_without_publishing(
-    tmp_path: Path, first_key: ArtifactKey, other_key: ArtifactKey, reverse: bool
-) -> None:
-    if reverse:
-        first_key, other_key = other_key, first_key
-    saving = layout(tmp_path)
-    first = saving.outputs(first_key)
-    assert saving.outputs(first_key) == first
-
-    with pytest.raises(ValueError, match="collision") as error:
-        saving.outputs(other_key)
-
-    assert repr(first_key) in str(error.value)
-    assert repr(other_key) in str(error.value)
-    assert str(first[0].path) in str(error.value)
-    assert saving.outputs(first_key) == first
-    assert layout(tmp_path).outputs(other_key) == first
-    assert list(tmp_path.iterdir()) == []
-
-
-@pytest.mark.parametrize("pane", ["analysis", "post_analysis"])
-def test_analysis_member_identity_shares_destination_across_artifacts(
-    tmp_path: Path, pane: str
-) -> None:
-    saving = layout(tmp_path)
-    first = saving.outputs(ArtifactKey("analysis", "results", "analysis", pane))
-    other = saving.outputs(ArtifactKey("post_analysis", "another", "analysis", pane))
-
-    assert first == other
-    assert first[0].path.name == f"{pane}.json"
-    assert list(tmp_path.iterdir()) == []
-
-
-@pytest.mark.parametrize("stem", ["custom_Q1+Q2", "with spaces", "名稱"])
-def test_labber_avoids_existing_files_but_does_not_reserve(
-    tmp_path: Path, stem: str
-) -> None:
-    save_layout = layout(tmp_path, stem=stem)
-    key = ArtifactKey("run", "data", "data")
-    folder = tmp_path / "Database/entry/Labber/2026/10/Data_1006"
-    assert save_layout.outputs(key)[1] == Output("labber", folder / f"{stem}.hdf5")
-    folder.mkdir(parents=True)
-    (folder / f"{stem}.hdf5").write_bytes(b"first")
-    (folder / f"{stem}_1.hdf5").write_bytes(b"second")
-    before = tree_bytes(tmp_path)
-    expected = (
-        Output("data_h5", tmp_path / "Database/entry/runs" / stem / "data.h5"),
-        Output("labber", folder / f"{stem}_2.hdf5"),
-    )
-    assert save_layout.outputs(key) == expected
-    assert save_layout.outputs(key) == expected
-    assert tree_bytes(tmp_path) == before
-
-
-@pytest.mark.parametrize("member", ["figure", "analysis"])
-def test_fixed_paths_are_returned_even_if_already_published(
-    tmp_path: Path, member: str
-) -> None:
-    key = ArtifactKey(
-        "run", "fit", "figure" if member == "figure" else "analysis", "first"
-    )
-    save_layout = layout(tmp_path)
-    expected = save_layout.outputs(key)
-    for destination in expected:
-        destination.path.parent.mkdir(parents=True, exist_ok=True)
-        destination.path.write_bytes(b"existing")
-    before = tree_bytes(tmp_path)
-    assert save_layout.outputs(key) == expected
-    assert tree_bytes(tmp_path) == before
-
-
-def test_relative_roots_become_absolute_without_requiring_entry_directories(
+def test_run_files_have_fixed_places_under_the_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    save_layout = SaveLayout(
-        result_path=Path("results/entry"),
-        database_path=Path("Database/entry"),
-        stem="Synthetic_Experiment_no-meaning",
-        point=None,
-        saved_at=SAVED_AT,
-    )
-    assert save_layout.outputs(ArtifactKey("run", "data", "data")) == (
-        Output(
-            "data_h5",
-            tmp_path / "Database/entry/runs/Synthetic_Experiment_no-meaning/data.h5",
-        ),
-        Output(
-            "labber",
-            tmp_path
-            / "Database/entry/Labber/2026/10/Data_1006/Synthetic_Experiment_no-meaning.hdf5",
-        ),
-    )
+    saving = layout(Path("Database/entry"))
+    name = "mux.t1_Q1+Q2 名稱_run%id"
+    run = tmp_path / "Database/entry/runs" / name
+    assert saving.data == run / "data.h5"
+    assert saving.figure("analysis", "fit") == run / "figures/analysis_results_fit.png"
+    assert saving.analysis("post_analysis") == run / "analysis/post_analysis.json"
+    day = f"{MEASURED_AT.astimezone():%Y/%m/Data_%m%d}"
+    assert saving.labber == tmp_path / f"Database/entry/Labber/{day}/{name}.hdf5"
     assert list(tmp_path.iterdir()) == []
+
+
+def test_two_runs_with_one_stem_share_no_file(tmp_path: Path) -> None:
+    first, second = layout(tmp_path, run_id="run-1"), layout(tmp_path, run_id="run-2")
+    assert first.data != second.data
+    assert first.labber != second.labber
 
 
 UNSAFE = [
@@ -356,106 +68,26 @@ UNSAFE = [
 ]
 
 
-@pytest.mark.parametrize("field", ["stem", "point"])
 @pytest.mark.parametrize("value", UNSAFE)
-def test_layout_rejects_unsafe_segments_at_construction(
-    tmp_path: Path, field: str, value: str
-) -> None:
-    before = tree_bytes(tmp_path)
-    with pytest.raises(ValueError, match=field):
-        layout(
-            tmp_path,
-            stem=value if field == "stem" else "run",
-            point=value if field == "point" else None,
+def test_unsafe_names_are_rejected(tmp_path: Path, value: str) -> None:
+    saving = layout(tmp_path)
+    with pytest.raises(ValueError, match="stem"):
+        layout(tmp_path, stem=value)
+    with pytest.raises(ValueError, match="run_id"):
+        layout(tmp_path, run_id=value)
+    with pytest.raises(ValueError, match="artifact"):
+        saving.figure(value, "fit")
+    with pytest.raises(ValueError, match="figure name"):
+        saving.figure("analysis", value)
+    with pytest.raises(ValueError, match="analysis name"):
+        saving.analysis(value)
+
+
+def test_naive_measurement_time_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="measured_at"):
+        SaveLayout.for_run(
+            tmp_path, stem="t1", run_id="run", measured_at=datetime(2026, 10, 6, 2, 0)
         )
-    assert tree_bytes(tmp_path) == before
-
-
-@pytest.mark.parametrize("field", ["section", "name", "member_name"])
-@pytest.mark.parametrize("value", UNSAFE)
-def test_artifact_key_rejects_unsafe_segments(
-    tmp_path: Path, field: str, value: str
-) -> None:
-    before = tree_bytes(tmp_path)
-    with pytest.raises(ValueError, match=field):
-        ArtifactKey(
-            value if field == "section" else "run",
-            value if field == "name" else "fit",
-            "figure",
-            value if field == "member_name" else "first",
-        )
-    assert tree_bytes(tmp_path) == before
-
-
-@pytest.mark.parametrize("member", ["figure", "analysis"])
-def test_member_name_is_required_for_non_data_members(member: str) -> None:
-    with pytest.raises(ValueError, match="member_name"):
-        ArtifactKey("run", "fit", "figure" if member == "figure" else "analysis")
-
-
-def test_data_member_must_not_have_a_member_name() -> None:
-    with pytest.raises(ValueError, match="member_name"):
-        ArtifactKey("run", "data", "data", "not-allowed")
-
-
-@pytest.mark.parametrize("member", ["unknown"])
-def test_unknown_member_fails_at_the_public_boundary(
-    member: Literal["data", "figure", "analysis"],
-) -> None:
-    with pytest.raises(ValueError, match="member"):
-        ArtifactKey("run", "fit", member=member)
-
-
-@pytest.mark.parametrize(
-    ("root", "relative_link", "key", "point"),
-    [
-        (
-            "Database",
-            "runs/Synthetic_Experiment_opaque_run%id",
-            ArtifactKey("run", "data", "data"),
-            None,
-        ),
-        (
-            "Database",
-            "runs/Synthetic_Experiment_opaque_run%id/figures",
-            ArtifactKey("run", "fit", "figure", "first"),
-            None,
-        ),
-        (
-            "Database",
-            "runs/Synthetic_Experiment_opaque_run%id/analysis",
-            ArtifactKey("run", "fit", "analysis", "first"),
-            None,
-        ),
-        (
-            "Database",
-            "Labber/2026/10/Data_1006",
-            ArtifactKey("run", "data", "data"),
-            None,
-        ),
-        (
-            "results",
-            "points/point",
-            ArtifactKey("run", "fit", "figure", "first"),
-            "point",
-        ),
-        ("results", "figures", ArtifactKey("run", "fit", "figure", "first"), None),
-    ],
-)
-def test_outputs_reject_resolved_parent_escape_without_publishing(
-    tmp_path: Path, root: str, relative_link: str, key: ArtifactKey, point: str | None
-) -> None:
-    save_layout = layout(tmp_path, point=point)
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "evidence").write_bytes(b"untouched")
-    link = tmp_path / root / "entry" / relative_link
-    link.parent.mkdir(parents=True)
-    symlink_or_skip(link, outside, target_is_directory=True)
-    before = tree_bytes(tmp_path)
-    with pytest.raises(ValueError, match="escapes"):
-        save_layout.outputs(key)
-    assert tree_bytes(tmp_path) == before
 
 
 @pytest.mark.parametrize("offset", [0, 8, -5])
@@ -491,20 +123,8 @@ def test_naive_run_id_time_is_rejected() -> None:
         new_run_id(at=datetime(2026, 10, 6, 2, 0))
 
 
-def test_naive_save_time_is_rejected_without_publishing(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="saved_at"):
-        SaveLayout(
-            result_path=tmp_path / "results",
-            database_path=tmp_path / "Database",
-            stem="Synthetic_Experiment_run",
-            point=None,
-            saved_at=datetime(2026, 10, 6, 2, 0),
-        )
-    assert list(tmp_path.iterdir()) == []
-
-
 @pytest.mark.parametrize("reopen", [False, True])
-def test_result_entry_exposes_readonly_exact_paths_for_layout(
+def test_result_entry_exposes_readonly_exact_paths(
     entry: ResultEntry, entry_roots: tuple[Path, Path], reopen: bool
 ) -> None:
     results, database = entry_roots
@@ -513,16 +133,6 @@ def test_result_entry_exposes_readonly_exact_paths_for_layout(
     before = tree_bytes(results.parent)
     assert entry.result_path == results / "entry"
     assert entry.database_path == database / "entry"
-    save_layout = SaveLayout(
-        result_path=entry.result_path,
-        database_path=entry.database_path,
-        stem="Synthetic_Experiment_run",
-        point=None,
-        saved_at=SAVED_AT,
-    )
-    assert save_layout.outputs(ArtifactKey("run", "data", "data"))[0] == Output(
-        "data_h5", database / "entry/runs/Synthetic_Experiment_run/data.h5"
-    )
     for attribute in ("result_path", "database_path"):
         with pytest.raises(AttributeError):
             setattr(entry, attribute, results / "elsewhere")

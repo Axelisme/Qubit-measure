@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from dataclasses import replace
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -12,12 +11,11 @@ from matplotlib.figure import Figure
 from qtpy.QtCore import QEvent, QPoint, Qt, QUrl
 from qtpy.QtGui import QColor, QDesktopServices, QKeyEvent, QPalette
 from qtpy.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QTextEdit
-from zcu_tools.experiment.artifacts import ArtifactRef, OutputResult, SaveReport
 from zcu_tools.gui.app.measure.adapter import AdapterCapabilities, AnalysisMode
 from zcu_tools.gui.app.measure.artifacts import (
-    ArtifactDeclaration,
     ArtifactSaveCenter,
-    ArtifactTracker,
+    ArtifactSnapshot,
+    OutputSnapshot,
     SaveStatus,
 )
 from zcu_tools.gui.app.measure.services.ports import (
@@ -28,27 +26,21 @@ from zcu_tools.gui.app.measure.services.ports import (
     TabSnapshot,
 )
 from zcu_tools.gui.app.measure.state import TabInteractionState
-from zcu_tools.resources.entry import ArtifactKey, Output, SaveLayout
+from zcu_tools.resources.entry import SaveLayout
 
 from tests.gui.app.measure.artifacts._snapshots import ready_figures, with_artifacts
 
 _CAPABILITIES = AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=True)
-_REFS = (
-    ArtifactRef("run", "measurement_data"),
-    ArtifactRef("analysis", "results"),
-    ArtifactRef("post_analysis", "results"),
-)
 
 
-@pytest.mark.parametrize("has_figures, output_count", [(False, 4), (True, 8)])
+@pytest.mark.parametrize("has_figures, output_count", [(False, 4), (True, 6)])
 def test_pane_specimens_render_data_json_and_named_figure_outputs(
     qapp: QApplication, tmp_path: Path, has_figures: bool, output_count: int
 ) -> None:
     """Project view fixtures through the shipped Qt seam, including JSON-only panes."""
-    _, current = snapshot(tmp_path)
     current = with_artifacts(
         replace(
-            current,
+            snapshot(tmp_path),
             run=RunPaneSnapshot(result=object(), source_path=None),
             analysis=AnalysisPaneSnapshot(
                 params=None,
@@ -66,9 +58,7 @@ def test_pane_specimens_render_data_json_and_named_figure_outputs(
             ),
         )
     )
-    selected: list[ArtifactRef] = []
     center = ArtifactSaveCenter(_CAPABILITIES)
-    center.bind_artifact_save(selected.append)
     try:
         center.update_interaction(current)
         paths = [edit for edit in center.findChildren(QLineEdit) if edit.isReadOnly()]
@@ -77,50 +67,27 @@ def test_pane_specimens_render_data_json_and_named_figure_outputs(
         labels = [label.text() for label in center.findChildren(QLabel)]
         assert all(Path(edit.toolTip()).name in labels for edit in paths)
         if has_figures:
-            assert sum(label.endswith(".png") for label in labels) == 4
+            assert sum(label.endswith(".png") for label in labels) == 2
         assert sum("NOT SAVED" in label for label in labels) == 3
         assert center.has_unsaved_data()
         assert center.save_all_button.isEnabled()
-        buttons = [
-            button
-            for button in center.findChildren(QPushButton)
-            if button.text() == "Save"
-        ]
-        assert len(buttons) == 3
-        for button in buttons:
-            button.click()
-        assert selected == list(_REFS)
     finally:
         center.close()
         center.deleteLater()
         qapp.processEvents()
 
 
-def snapshot(tmp_path: Path) -> tuple[ArtifactTracker, TabSnapshot]:
-    """Create declarations using the production planner, without payload or I/O."""
-    tracker = ArtifactTracker()
-    layout = SaveLayout(
-        result_path=tmp_path / "Result",
-        database_path=tmp_path / "Database",
-        stem="synthetic_20261008T000000Z-a1b2c3",
-        point="p",
-        saved_at=datetime(2026, 10, 8, tzinfo=timezone.utc),
-    )
-    for ref in _REFS:
-        keys = (
-            (ArtifactKey(ref.section, ref.name, "data"),)
-            if ref.section == "run"
-            else (
-                (ArtifactKey(ref.section, ref.name, "figure", "fit"),)
-                if ref.section == "analysis"
-                else ()
-            )
-            + (ArtifactKey(ref.section, ref.name, "analysis", ref.section),)
-        )
-        tracker.replace_section(
-            ref.section, (ArtifactDeclaration(ref, keys),), layout=layout
-        )
-    return tracker, TabSnapshot(
+def snapshot(root: Path) -> TabSnapshot:
+    """Show an idle tab whose data, fit and post analysis are planned under root."""
+    layout = SaveLayout(root / "runs/synthetic", root / "Labber/synthetic.hdf5")
+    assert layout.labber is not None
+
+    def planned(name: str, *paths: Path) -> ArtifactSnapshot:
+        files = tuple(OutputSnapshot(path, "reserved", None) for path in paths)
+        return ArtifactSnapshot(name, files, SaveStatus.NOT_SAVED)
+
+    fit = layout.figure("analysis", "fit")
+    return TabSnapshot(
         adapter_name="saving",
         cfg_input={},
         tab_id="tab",
@@ -134,7 +101,36 @@ def snapshot(tmp_path: Path) -> tuple[ArtifactTracker, TabSnapshot]:
             has_run_result=True,
         ),
         save=SavePaneSnapshot(),
-        artifacts=tracker.snapshot(),
+        artifacts=(
+            planned("data", layout.data, layout.labber),
+            planned("analysis", fit, layout.analysis("analysis")),
+            planned("post_analysis", layout.analysis("post_analysis")),
+        ),
+    )
+
+
+def with_files(
+    current: TabSnapshot, change: Callable[[int, OutputSnapshot], OutputSnapshot]
+) -> TabSnapshot:
+    """Replace every file, given its index within its artifact."""
+    return replace(
+        current,
+        artifacts=tuple(
+            replace(
+                item,
+                files=tuple(
+                    change(index, file) for index, file in enumerate(item.files)
+                ),
+            )
+            for item in current.artifacts
+        ),
+    )
+
+
+def with_status(current: TabSnapshot, status: SaveStatus) -> TabSnapshot:
+    return replace(
+        current,
+        artifacts=tuple(replace(item, status=status) for item in current.artifacts),
     )
 
 
@@ -146,14 +142,9 @@ def test_long_output_evidence_keeps_panel_width(
 
     from tests.gui._user_input import ComponentDriver
 
-    tracker, current = snapshot(tmp_path)
+    current = snapshot(tmp_path)
     current = replace(current, artifacts=current.artifacts[:1])
-    outputs = [
-        (member.key, output)
-        for artifact in current.artifacts[0].artifacts
-        for member in artifact.members
-        for output in member.outputs
-    ]
+    outputs = current.artifacts[0].files
     center = ArtifactSaveCenter(_CAPABILITIES)
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
@@ -166,30 +157,13 @@ def test_long_output_evidence_keeps_panel_width(
         for length in (1, 200):
             filename = "measurement-" + "x" * length + ".h5"
             error = "Permission denied: /" + "y" * length + "/data.h5"
-            tracker.apply_report(
-                SaveReport(
-                    "20261008T000000Z-a1b2c3",
-                    tuple(
-                        OutputResult(
-                            key,
-                            Output(
-                                output.format,
-                                tmp_path
-                                / (
-                                    filename
-                                    if long_field == "filename"
-                                    else output.path.name
-                                ),
-                            ),
-                            "failed",
-                            error if long_field == "error" else "Permission denied",
-                        )
-                        for key, output in outputs
-                    ),
-                )
+            failed = OutputSnapshot(
+                tmp_path / (filename if long_field == "filename" else "data.h5"),
+                "failed",
+                error if long_field == "error" else "Permission denied",
             )
             center.update_from_snapshot(
-                replace(current, artifacts=tracker.snapshot()[:1])
+                with_files(current, lambda _index, _file, failed=failed: failed)
             )
             scroll.show()
             qapp.processEvents()
@@ -227,21 +201,15 @@ def test_long_output_evidence_keeps_panel_width(
 def test_all_output_paths_are_read_only_and_refresh_retains_selection(
     qapp: QApplication, tmp_path: Path
 ) -> None:
-    _, current = snapshot(tmp_path)
+    current = snapshot(tmp_path)
     center = ArtifactSaveCenter(_CAPABILITIES)
     try:
         center.update_from_snapshot(current)
         center.show()
         qapp.processEvents()
-        paths = [
-            str(output.path)
-            for section in current.artifacts
-            for artifact in section.artifacts
-            for member in artifact.members
-            for output in member.outputs
-        ]
+        paths = [str(file.path) for item in current.artifacts for file in item.files]
         editors = center.findChildren(QLineEdit)
-        assert len(editors) == len(paths) == 6
+        assert len(editors) == len(paths) == 5
         assert [editor.toolTip() for editor in editors] == paths
         for editor, path in zip(editors, paths, strict=True):
             editor.setFocus()
@@ -267,41 +235,27 @@ def test_all_output_paths_are_read_only_and_refresh_retains_selection(
         qapp.processEvents()
 
 
-def test_outputs_follow_actual_report_paths_and_errors(
+def test_failed_file_shows_its_error_without_rebuilding_rows(
     qapp: QApplication, tmp_path: Path
 ) -> None:
-    tracker, current = snapshot(tmp_path)
+    current = snapshot(tmp_path)
     center = ArtifactSaveCenter(_CAPABILITIES)
     try:
         center.update_from_snapshot(current)
         editors = center.findChildren(QLineEdit)
-        results = tuple(
-            OutputResult(
-                member.key,
-                Output(
-                    output.format,
-                    tmp_path
-                    / "actual"
-                    / f"{index}-{member.key.member}-{output.path.name}",
+        center.update_from_snapshot(
+            with_files(
+                current,
+                lambda index, file: OutputSnapshot(
+                    file.path,
+                    "failed" if index == 1 else "saved",
+                    "copy denied" if index == 1 else None,
                 ),
-                "failed" if index == 1 else "saved",
-                "copy denied" if index == 1 else None,
             )
-            for section in current.artifacts
-            for artifact in section.artifacts
-            for member in artifact.members
-            for index, output in enumerate(member.outputs)
         )
-        tracker.apply_report(SaveReport("20261008T000000Z-a1b2c3", results))
-        center.update_from_snapshot(replace(current, artifacts=tracker.snapshot()))
         assert center.findChildren(QLineEdit) == editors
-        assert [editor.toolTip() for editor in editors] == [
-            str(result.output.path) for result in results
-        ]
-        assert any(
-            "copy denied" in edit.toPlainText()
-            for edit in center.findChildren(QTextEdit)
-        )
+        failures = [edit.toPlainText() for edit in center.findChildren(QTextEdit)]
+        assert sum("copy denied" in text for text in failures) == 2
         assert center.has_unsaved_data()
     finally:
         center.close()
@@ -309,10 +263,10 @@ def test_outputs_follow_actual_report_paths_and_errors(
         qapp.processEvents()
 
 
-def test_folder_actions_follow_latest_outputs_without_creating_directories(
+def test_folder_actions_follow_each_file_without_creating_directories(
     qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tracker, current = snapshot(tmp_path / "預留 空間")
+    current = snapshot(tmp_path / "預留 空間")
     opened: list[QUrl] = []
 
     def open_url(url: QUrl) -> bool:
@@ -329,13 +283,7 @@ def test_folder_actions_follow_latest_outputs_without_creating_directories(
         )
         assert opened == []
         center.update_from_snapshot(current)
-        paths = tuple(
-            output.path
-            for section in current.artifacts
-            for artifact in section.artifacts
-            for member in artifact.members
-            for output in member.outputs
-        )
+        paths = [file.path for item in current.artifacts for file in item.files]
         folders = [
             button
             for button in center.findChildren(QPushButton)
@@ -349,31 +297,6 @@ def test_folder_actions_follow_latest_outputs_without_creating_directories(
             str(path.parent) for path in paths
         ]
         assert all(not path.parent.exists() for path in paths)
-        outputs = tuple(
-            OutputResult(
-                member.key,
-                Output(
-                    output.format,
-                    tmp_path / "實際 存檔" / str(index) / output.path.name,
-                ),
-                "saved",
-                None,
-            )
-            for section in current.artifacts
-            for artifact in section.artifacts
-            for member in artifact.members
-            for index, output in enumerate(member.outputs)
-        )
-        tracker.apply_report(SaveReport("20261008T000000Z-a1b2c3", outputs))
-        center.update_from_snapshot(replace(current, artifacts=tracker.snapshot()))
-        opened.clear()
-        for button in folders:
-            button.click()
-        assert all(url.isLocalFile() for url in opened)
-        assert [url.toLocalFile() for url in opened] == [
-            str(item.output.path.parent) for item in outputs
-        ]
-        assert all(not item.output.path.parent.exists() for item in outputs)
     finally:
         center.close()
         center.deleteLater()
@@ -382,26 +305,17 @@ def test_folder_actions_follow_latest_outputs_without_creating_directories(
 
 @pytest.fixture
 def output_center(qapp: QApplication, tmp_path: Path) -> Generator[ArtifactSaveCenter]:
-    tracker, current = snapshot(tmp_path)
-    tracker.apply_report(
-        SaveReport(
-            "20261008T000000Z-a1b2c3",
-            tuple(
-                OutputResult(
-                    member.key,
-                    Output(output.format, output.path),
-                    "failed" if index else "saved",
-                    "copy denied: " + "failure detail " * 12 if index else None,
-                )
-                for section in current.artifacts
-                for artifact in section.artifacts
-                for member in artifact.members
-                for index, output in enumerate(member.outputs)
+    center = ArtifactSaveCenter(_CAPABILITIES)
+    center.update_from_snapshot(
+        with_files(
+            snapshot(tmp_path),
+            lambda index, file: OutputSnapshot(
+                file.path,
+                "failed" if index else "saved",
+                "copy denied: " + "failure detail " * 12 if index else None,
             ),
         )
     )
-    center = ArtifactSaveCenter(_CAPABILITIES)
-    center.update_from_snapshot(replace(current, artifacts=tracker.snapshot()))
     center.resize(600, 1000)
     center.show()
     qapp.processEvents()
@@ -510,90 +424,28 @@ def test_output_failure_colour_follows_window_palette(
     )
 
 
-@pytest.mark.parametrize(
-    "changed_status",
-    [SaveStatus.NOT_SAVED, SaveStatus.PARTIALLY_SAVED, SaveStatus.UNSAVED_CHANGES],
-)
-def test_save_commands_disable_when_all_saved_and_reenable_for_any_unsaved_artifact(
-    qapp: QApplication, tmp_path: Path, changed_status: SaveStatus
+def test_save_all_stays_enabled_while_there_is_something_to_write(
+    qapp: QApplication, tmp_path: Path
 ) -> None:
-    tracker, current = snapshot(tmp_path)
-    tracker.apply_report(
-        SaveReport(
-            "20261008T000000Z-a1b2c3",
-            tuple(
-                OutputResult(
-                    member.key, Output(output.format, output.path), "saved", None
-                )
-                for section in current.artifacts
-                for artifact in section.artifacts
-                for member in artifact.members
-                for output in member.outputs
-            ),
-        )
-    )
-    current = replace(current, artifacts=tracker.snapshot())
-    selected: list[ArtifactRef] = []
-    all_requests: list[bool] = []
+    saved = with_status(snapshot(tmp_path), SaveStatus.SAVED)
+    requests: list[bool] = []
     center = ArtifactSaveCenter(_CAPABILITIES)
-    center.bind_artifact_save(selected.append)
-    center.bind_save_all(lambda: all_requests.append(True))
+    center.bind_save_all(lambda: requests.append(True))
     try:
-        center.update_interaction(current)
+        center.update_interaction(saved)
         assert not center.has_unsaved_data()
-        assert not center.save_all_button.isEnabled()
-        buttons = [
-            button
-            for button in center.findChildren(QPushButton)
-            if button.text() == "Save"
-        ]
-        assert len(buttons) == 3
-        assert all(not button.isEnabled() for button in buttons)
-        for button in buttons:
-            button.click()
         center.save_all_button.click()
-        assert selected == []
-        assert all_requests == []
-
-        analysis_section = current.artifacts[1]
-        changed = replace(
-            current,
-            artifacts=(
-                current.artifacts[0],
-                replace(
-                    analysis_section,
-                    artifacts=(
-                        replace(analysis_section.artifacts[0], status=changed_status),
-                    ),
-                ),
-                current.artifacts[2],
-            ),
-        )
-        center.update_interaction(changed)
-        assert center.save_all_button.isEnabled()
-        assert all(button.isEnabled() for button in buttons)
-        for button in buttons:
-            button.click()
-        center.save_all_button.click()
-        assert selected == list(_REFS)
-        assert all_requests == [True]
-        assert changed.interaction is not None
+        assert requests == [True]
+        assert saved.interaction is not None
         for interaction in (
-            replace(changed.interaction, is_running=True),
-            replace(changed.interaction, is_analyzing=True),
-            replace(changed.interaction, has_active_context=False),
+            replace(saved.interaction, is_running=True),
+            replace(saved.interaction, is_analyzing=True),
         ):
-            center.update_interaction(replace(changed, interaction=interaction))
+            center.update_interaction(replace(saved, interaction=interaction))
             assert not center.save_all_button.isEnabled()
-            assert all(not button.isEnabled() for button in buttons)
-        center.update_interaction(changed, writable=False)
+        center.update_interaction(saved, writable=False)
         assert not center.save_all_button.isEnabled()
-        assert all(not button.isEnabled() for button in buttons)
-        center.update_interaction(current)
-        assert not center.save_all_button.isEnabled()
-        assert all(not button.isEnabled() for button in buttons)
-        center.update_interaction(replace(current, artifacts=()))
-        qapp.processEvents()
+        center.update_interaction(replace(saved, artifacts=()))
         assert not center.save_all_button.isEnabled()
         assert not center.has_unsaved_data()
     finally:
@@ -609,20 +461,9 @@ def test_artifact_status_recolours_on_palette_change(qapp, tmp_path, status_name
     from zcu_tools.gui.app.measure.artifacts import SaveStatus
     from zcu_tools.gui.widgets import accent_colour, secondary_colour, warning_colour
 
-    _, current = snapshot(tmp_path)
+    current = snapshot(tmp_path)
     status = SaveStatus[status_name]
-    current = replace(
-        current,
-        artifacts=tuple(
-            replace(
-                section,
-                artifacts=tuple(
-                    replace(artifact, status=status) for artifact in section.artifacts
-                ),
-            )
-            for section in current.artifacts
-        ),
-    )
+    current = with_status(current, status)
     colour = {
         SaveStatus.NOT_SAVED: secondary_colour,
         SaveStatus.PARTIALLY_SAVED: warning_colour,
@@ -650,38 +491,6 @@ def test_artifact_status_recolours_on_palette_change(qapp, tmp_path, status_name
             label.palette().color(label.foregroundRole()) == colour(center)
             for label in statuses
         )
-    finally:
-        center.close()
-        center.deleteLater()
-        qapp.processEvents()
-
-
-def test_no_persistence_hint_recolours_on_palette_change(qapp):
-    from zcu_tools.gui.widgets import secondary_colour
-
-    center = ArtifactSaveCenter(_CAPABILITIES)
-    try:
-        palette = center.palette()
-        palette.setColor(QPalette.ColorRole.Window, QColor("white"))
-        palette.setColor(QPalette.ColorRole.Text, QColor("black"))
-        center.setPalette(palette)
-        center.update_from_snapshot(
-            TabSnapshot(
-                adapter_name="no-save",
-                cfg_input={},
-                save=SavePaneSnapshot(saves_to_entry=False),
-            )
-        )
-        label = next(
-            label
-            for label in center.findChildren(QLabel)
-            if "does not save" in label.text()
-        )
-        palette.setColor(QPalette.ColorRole.Window, QColor("#353535"))
-        palette.setColor(QPalette.ColorRole.Text, QColor("#eeeeee"))
-        center.setPalette(palette)
-        qapp.processEvents()
-        assert label.palette().color(label.foregroundRole()) == secondary_colour(center)
     finally:
         center.close()
         center.deleteLater()

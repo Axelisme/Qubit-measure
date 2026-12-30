@@ -27,7 +27,7 @@ Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的�
 | `tab.apply_overrides`、`tab.check_ready` | 先 set 實驗值，再套 overrides，最後驗整份 cfg。覆寫逐筆執行，失敗不回滾；check 不 Run 或刷新來源，缺參時列出路徑與原因。 |
 | `await tab.run()`、`await tab.analyze(..., result=...)` | 先取得 Run，再分析。匯入分析 owner 的具名 summary 供驗證；不要另造鏡像型別。`updates` 略過 KEEP，null 原樣交分析 owner。 |
 | `await tab.ask_writeback()`、`tab.accept_writeback` | 有候選才問；只接受選定項目。用 `receipt.raise_for_error()` 保留失敗，`writeback_applied` 依收據的成功項目，不依答覆的 accepted。 |
-| `with tab.save_on_exit():`、`tab.save()` | 前者在取得 Run 後包住 Analyze 與問答，離開就保存該 Run 及已登記產物；後者立即保存並回收據。 |
+| `with tab.save_on_exit():` | 在取得 Run 後包住 Analyze 與問答，離開就保存該 Run 及已登記產物。 |
 
 Center／span 成對明填或成對省略。少一項回缺參，不從舊 endpoints 推算；null 不作算術。逐 tone 範圍照完整清單填，見 [Mux guide](mux-guide.md#choose-inputs)。Overrides 的 logical path、具名元素索引與單筆操作見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/execution.md#共用輸入與自訂步驟)，不是 Set 的 dotted path。Await 的檢查命令見 [Lab-script await guardrail](../../tools/README.md#lab-script-await-guardrail)。
 

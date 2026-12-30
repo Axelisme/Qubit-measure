@@ -235,7 +235,8 @@ def test_refused_or_timed_out_writeback_stops_the_recipe_and_finally_saves(
             receipts.append(tab.accept_writeback(answer.selections))
             return Report(count=inputs.count)
         finally:
-            tab.save()
+            with tab.save_on_exit():
+                pass
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
@@ -373,7 +374,8 @@ def test_accept_writes_current_post_draft_after_question(
             receipts.append(tab.accept_writeback(answer.selections))
             return Report(count=inputs.count)
         finally:
-            tab.save()
+            with tab.save_on_exit():
+                pass
 
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
     try:
@@ -606,7 +608,8 @@ def test_captured_owner_writes_in_order_and_retains_confirmed_prefix(
             receipt.raise_for_error()
             return Report(count=inputs.count)
         finally:
-            tab.save()
+            with tab.save_on_exit():
+                pass
 
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
     try:

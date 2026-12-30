@@ -423,17 +423,16 @@ class NotebookExperiment(Generic[CoreT]):
         resolve them against the captured parameters for roles and output naming.
         Alias format, syntax, override and resolution errors raise before output
         or ledger writes. Unsaved document edits stay out of the run snapshot.
-        Global runs record point=None and copy figures into entry/figures.
+        Global runs record point=None.
         source must be the same object returned by the most recent successful run;
         loaded, stale, manual and other-adapter records fail before output I/O.
         Save uses the acquired cfg even if the caller has edited the public record.
-        Named figures create PNGs/copies, analysis supplies
+        Named figures become PNGs beside data.h5, analysis supplies
         JSON-safe pane results, and comment remains raw user text. A returned SavedRun can
         explicitly rewrite the same run after later adapter operations.
         The declaration’s save_stem receives captured SaveContext on each save.
-        Its result is used verbatim. The default joins dotted tag, resolved
-        names (if any), and full run_id.
-        Callback failures or invalid stems propagate; no prefix is appended.
+        The file name is its result plus the run ID. The default joins dotted tag
+        and resolved names (if any). Callback failures or invalid stems propagate.
         PartialSaveError retains that handle and latest output report; ledger
         errors propagate directly. Do not retry or guess a historical source.
         """

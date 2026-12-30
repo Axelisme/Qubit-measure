@@ -8,7 +8,6 @@ from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.form_adapter import Form
-from zcu_tools.resources.entry import ArtifactKey
 
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 
@@ -35,10 +34,8 @@ def test_native_result_handover_keeps_fields_arrays_and_complex(pane):
         guide=None,
     )
     result = NativeFit(0.25, np.array([0.0, np.inf]), 1 + 2j)
-    item = definition.analysis_item(
-        ArtifactKey(pane, "results", "analysis", pane), result, None, pane=pane
-    )
-    assert item.content.model_dump() == {
+    document = definition.analysis_document(result, None, pane=pane)
+    assert document.model_dump() == {
         "pane": pane,
         "parameters": {},
         "summary": {

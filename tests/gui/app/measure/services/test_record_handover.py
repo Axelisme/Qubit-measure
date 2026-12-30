@@ -23,7 +23,6 @@ def test_run_publishes_acquisition_metadata_inside_the_record() -> None:
         admitted,
         request=replace(admitted.request, soc=None, soccfg=None),
         snapshot=history.snapshot,
-        experiment_tag=history.experiment,
     )
     service, _gate, background, handles = make_run_service(state)
     token = service.start_run(inputs, plots=make_plots())

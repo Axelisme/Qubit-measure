@@ -2,7 +2,7 @@
 
 The Post-Analysis page and controls exist only for adapters declaring the
 capability. Its operation gate depends on the primary analysis result, and its
-figure, writeback draft, and whole-artifact Save controls remain independent
+figure, writeback draft, and Save All remain independent
 from the primary Analysis pane.
 """
 
@@ -16,8 +16,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from matplotlib.figure import Figure
-from qtpy.QtWidgets import QLabel, QPushButton, QTabWidget, QWidget
-from zcu_tools.experiment.artifacts import ArtifactRef
+from qtpy.QtWidgets import QLabel, QTabWidget, QWidget
 from zcu_tools.gui.app.measure.adapter import (
     AdapterCapabilities,
     AdapterGuide,
@@ -32,7 +31,12 @@ from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from tests.gui._png import png_size, reading_png_size
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._form_fakes import configure_form_lookup
-from tests.gui.app.measure.artifacts._snapshots import ready_figures, with_artifacts
+from tests.gui.app.measure.artifacts._snapshots import (
+    ready_figures,
+    save_all_button,
+    shown_artifacts,
+    with_artifacts,
+)
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
@@ -408,15 +412,7 @@ def test_empty_post_params_show_hint_across_gate_states(
     assert tab.post_analyze_btn.isHidden() is False
     assert tab.post_analyze_btn.isEnabled() is False
     assert tab._post_gate_label.isHidden() is False
-    buttons = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(buttons) == 1
-    buttons[0].click()
-    actions.save_artifact.assert_called_once_with(
-        "tab-1", ArtifactRef("run", "measurement_data")
-    )
-    actions.save_artifact.reset_mock()
+    assert shown_artifacts(tab) == ["Measurement data"]
 
     ctrl.admit.side_effect = None
     ctrl.admit.return_value = AdmissionDecision(True, None, "")
@@ -433,18 +429,13 @@ def test_empty_post_params_show_hint_across_gate_states(
     assert _no_parameters_hint(tab).isHidden() is False
     assert tab.post_analyze_btn.isEnabled() is True
     assert tab._post_gate_label.isHidden() is True
-    buttons = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
+    assert shown_artifacts(tab) == [
+        "Measurement data",
+        "Analysis results",
+        "Post-analysis results",
     ]
-    assert len(buttons) == 3
-    assert all(button.isEnabled() for button in buttons)
-    for button in buttons:
-        button.click()
-    assert [call.args for call in actions.save_artifact.call_args_list] == [
-        ("tab-1", ArtifactRef("run", "measurement_data")),
-        ("tab-1", ArtifactRef("analysis", "results")),
-        ("tab-1", ArtifactRef("post_analysis", "results")),
-    ]
+    save_all_button(tab).click()
+    actions.save_all.assert_called_once_with("tab-1")
 
 
 def test_post_run_disabled_while_tab_busy(qapp, make_ctrl, exp_tab_widget):
@@ -659,9 +650,9 @@ def test_take_figure_screenshot_captures_post_figure(qapp, make_ctrl):
                 qapp.processEvents()
 
 
-def test_post_artifact_save_requires_post_result(qapp, make_ctrl, exp_tab_widget):
-    """Post Save appears only for a result and submits the whole Figure/JSON artifact."""
-
+def test_post_artifact_is_listed_only_with_a_post_result(
+    qapp, make_ctrl, exp_tab_widget
+):
     tab = exp_tab_widget(
         "tab-1",
         make_ctrl(),
@@ -670,22 +661,11 @@ def test_post_artifact_save_requires_post_result(qapp, make_ctrl, exp_tab_widget
     tab.show()
     qapp.processEvents()
 
-    actions = MagicMock()
     tab.attach(
         _snapshot("tab-1", has_analyze_result=True, has_post_analyze_result=False),
-        actions,
+        MagicMock(),
     )
-    buttons = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(buttons) == 2
-    for button in buttons:
-        button.click()
-    assert [call.args for call in actions.save_artifact.call_args_list] == [
-        ("tab-1", ArtifactRef("run", "measurement_data")),
-        ("tab-1", ArtifactRef("analysis", "results")),
-    ]
-    actions.save_artifact.reset_mock()
+    assert shown_artifacts(tab) == ["Measurement data", "Analysis results"]
 
     tab.update_interaction_state(
         _snapshot(
@@ -695,27 +675,19 @@ def test_post_artifact_save_requires_post_result(qapp, make_ctrl, exp_tab_widget
             post_analysis_figure=Figure(),
         )
     )
-    buttons = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
+    assert shown_artifacts(tab) == [
+        "Measurement data",
+        "Analysis results",
+        "Post-analysis results",
     ]
-    assert len(buttons) == 3
-    assert all(button.isEnabled() for button in buttons)
     labels = [label.text() for label in tab.findChildren(QLabel)]
-    assert "Post-analysis results" in labels
-    assert sum(text.endswith(".png") for text in labels) == 2
-    for button in buttons:
-        button.click()
-    assert [call.args for call in actions.save_artifact.call_args_list] == [
-        ("tab-1", ArtifactRef("run", "measurement_data")),
-        ("tab-1", ArtifactRef("analysis", "results")),
-        ("tab-1", ArtifactRef("post_analysis", "results")),
-    ]
+    assert sum(text.endswith(".png") for text in labels) == 1
 
 
-def test_post_artifact_save_disabled_without_active_context(
+def test_results_can_be_saved_without_a_selected_context(
     qapp, make_ctrl, exp_tab_widget
 ):
-
+    """The destination was fixed at Run, so losing the selection does not matter."""
     tab = exp_tab_widget(
         "tab-1",
         make_ctrl(),
@@ -731,16 +703,8 @@ def test_post_artifact_save_disabled_without_active_context(
         ),
         actions,
     )
-    buttons = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(buttons) == 3
-    assert all(not button.isEnabled() for button in buttons)
-    labels = [label.text() for label in tab.findChildren(QLabel)]
-    assert "Post-analysis results" in labels
-    for button in buttons:
-        button.click()
-    actions.save_artifact.assert_not_called()
+    save_all_button(tab).click()
+    actions.save_all.assert_called_once_with("tab-1")
 
 
 def test_post_and_primary_tabs_show_distinct_content(

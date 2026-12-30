@@ -32,7 +32,6 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from zcu_tools.experiment.artifacts import ArtifactRef
 from zcu_tools.gui.app.measure.adapter import (
     AdapterCapabilities,
     AdapterGuide,
@@ -108,10 +107,6 @@ class TabActions(Protocol):
     def apply_writeback(self, tab_id: str) -> None: ...
 
     def apply_post_writeback(self, tab_id: str) -> None: ...
-
-    def save_artifact(self, tab_id: str, ref: ArtifactRef) -> None:
-        """Save every member of one declared artifact."""
-        ...
 
     def save_all(self, tab_id: str) -> None: ...
 
@@ -1145,9 +1140,6 @@ class ExpTabWidget(QWidget):
                 self.post_writeback_widget.apply_requested,
                 lambda: actions.apply_post_writeback(tab_id),
             )
-        self._save_center.bind_artifact_save(
-            self._scope.callback(lambda ref: actions.save_artifact(tab_id, ref))
-        )
 
     def _on_progress_changed(self) -> None:
         models = tuple(m for _, m in self._progress_control.progress_bars(self.tab_id))

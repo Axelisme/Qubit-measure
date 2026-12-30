@@ -22,8 +22,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "status and failure or cancellation. The GUI "
             "returns an operation_id, which MCP exposes as {handle}; starting "
             "is not completion. Run completion does not save raw data; call "
-            "tab.save_data explicitly to save it. tab.snapshot.raw_data reports "
-            "the acquisition run_id and whether measurement_data is fully saved. "
+            "tab.save_artifacts explicitly to save it. tab.snapshot.raw_data reports "
+            "the acquisition run_id and whether its data is fully saved. "
             "After completion, read result state with "
             "rpc_call on tab.snapshot, or the run figure with rpc_call on "
             "tab.get_figure using subtab_id=run.",
@@ -55,43 +55,24 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         ),
     ),
     method_entry(
-        "tab.save_data",
-        "run_save:h_tab_save_data",
-        MethodSpec(
-            30.0,
-            "Synchronously save measurement_data to every native/Labber output on "
-            "the GUI owner thread. Returns the original Run ID, even if all outputs "
-            "fail, and the complete "
-            "current artifacts with paths/status/error; no Save handle or await. "
-            "Partial failures stay in the report. run_operation_id optionally "
-            "binds the Run source.",
-            (
-                required_string("tab_id"),
-                save_comment(),
-                optional_integer("run_operation_id"),
-            ),
-        ),
-    ),
-    method_entry(
         "tab.save_artifacts",
         "run_save:h_tab_save_artifacts",
         MethodSpec(
             30.0,
-            "Synchronously save complete artifacts, including all figures, JSON "
-            "and destinations. artifacts is all (only those not Saved) or unique "
-            "{section,name} refs, which are written again even if Saved. No caller "
-            "paths. Returns the original Run ID, even if all outputs fail, and "
-            "this attempt's complete paths/status/error; no Save handle or await. "
-            "run_operation_id binds the Run source. operation_id optionally binds "
-            "one explicitly selected analysis/post_analysis artifact to its "
-            "analysis source, not to a Save operation.",
+            "Synchronously rewrite the tab's data, analysis, figures and Labber "
+            "file. artifacts limits it to the named ones, as listed in "
+            "tab.snapshot.artifacts. "
+            "An opened file writes only its analysis, beside that file. Returns the "
+            "original Run ID, even if all outputs fail, and this attempt's complete "
+            "paths/status/error; no Save handle or await. run_operation_id binds the "
+            "Run source; operation_id saves only what that analysis produced.",
             (
                 required_string("tab_id"),
-                ParamSpec("artifacts", JsonType.JSON, required=False, default="all"),
+                ParamSpec("artifacts", JsonType.JSON, required=False),
                 save_comment(),
                 optional_integer("run_operation_id"),
                 optional_integer(
-                    "operation_id", "Require the selected analysis source"
+                    "operation_id", "Analysis or Post operation whose artifacts to save"
                 ),
             ),
         ),

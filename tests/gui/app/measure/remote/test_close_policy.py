@@ -10,9 +10,7 @@ import pytest
 from qtpy.QtWidgets import QApplication
 from zcu_tools import qick_remote
 from zcu_tools.device.fake import FakeDevice, FakeDeviceInfo
-from zcu_tools.experiment.artifacts import ArtifactRef
 from zcu_tools.gui.app.measure.artifacts import (
-    ArtifactSectionSnapshot,
     ArtifactSnapshot,
     SaveStatus,
 )
@@ -63,22 +61,15 @@ def fx(
             qapp.processEvents()
 
 
-def _artifact(section: str, status: SaveStatus) -> ArtifactSectionSnapshot:
-    name = "measurement_data" if section == "run" else "results"
-    return ArtifactSectionSnapshot(
-        section, (ArtifactSnapshot(ArtifactRef(section, name), (), status),)
-    )
-
-
 @pytest.mark.parametrize("method", ["tab.close", "app.shutdown"])
-@pytest.mark.parametrize("section", ["run", "analysis", "post_analysis"])
+@pytest.mark.parametrize("name", ["data", "analysis", "post_analysis"])
 @pytest.mark.parametrize("status", list(SaveStatus))
-def test_remote_close_only_requires_saved_measurement_data(fx, method, section, status):
+def test_remote_close_only_requires_saved_measurement_data(fx, method, name, status):
     ctrl, service, view = fx
     tab_id = ctrl.tab_control.new_tab("saving")
     params = {"tab_id": tab_id} if method == "tab.close" else {}
     snapshot = service.tab_control.get_tab_snapshot(tab_id)
-    artifacts = replace(snapshot, artifacts=(_artifact(section, status),))
+    artifacts = replace(snapshot, artifacts=(ArtifactSnapshot(name, (), status),))
     sock = open_client(service.port)
     try:
         assert call(sock, "tab.snapshot", {"tab_id": tab_id})["ok"]
@@ -86,10 +77,10 @@ def test_remote_close_only_requires_saved_measurement_data(fx, method, section, 
             service.tab_control, "get_tab_snapshot", return_value=artifacts
         ):
             reply = call(sock, method, params)
-            if section == "run" and status is not SaveStatus.SAVED:
+            if name == "data" and status is not SaveStatus.SAVED:
                 assert reply["error"]["reason"] == "unsaved"
                 assert reply["error"]["data"]["unsaved"] == [
-                    {"tab": tab_id, "artifacts": ["run/measurement_data"]}
+                    {"tab": tab_id, "artifacts": ["data"]}
                 ]
                 assert ctrl.tab_control.has_tab(tab_id)
                 view.request_shutdown.assert_not_called()
@@ -211,19 +202,21 @@ def test_shutdown_collects_all_unsaved_tabs_and_checks_busy_first(fx):
     snapshots = {
         tab: replace(
             service.tab_control.get_tab_snapshot(tab),
-            artifacts=tuple(_artifact(section, status) for section, status in states),
+            artifacts=tuple(
+                ArtifactSnapshot(name, (), status) for name, status in states
+            ),
         )
         for tab, states in (
-            (first, [("run", SaveStatus.NOT_SAVED)]),
+            (first, [("data", SaveStatus.NOT_SAVED)]),
             (
                 second,
                 [
-                    ("run", SaveStatus.SAVED),
+                    ("data", SaveStatus.SAVED),
                     ("analysis", SaveStatus.UNSAVED_CHANGES),
                     ("post_analysis", SaveStatus.NOT_SAVED),
                 ],
             ),
-            (third, [("run", SaveStatus.PARTIALLY_SAVED)]),
+            (third, [("data", SaveStatus.PARTIALLY_SAVED)]),
         )
     }
     sock = open_client(service.port)
@@ -248,8 +241,8 @@ def test_shutdown_collects_all_unsaved_tabs_and_checks_busy_first(fx):
             unsaved = call(sock, "app.shutdown", {})
             assert unsaved["error"]["reason"] == "unsaved"
             assert unsaved["error"]["data"]["unsaved"] == [
-                {"tab": first, "artifacts": ["run/measurement_data"]},
-                {"tab": third, "artifacts": ["run/measurement_data"]},
+                {"tab": first, "artifacts": ["data"]},
+                {"tab": third, "artifacts": ["data"]},
             ]
             view.request_shutdown.assert_not_called()
             assert (
