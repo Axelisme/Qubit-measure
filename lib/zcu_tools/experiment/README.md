@@ -81,7 +81,7 @@ Load 一律核對長度。宣告和檔案都有固定標籤時，內容或順序
 
 [`prepare_run_data`](native_persistence.py) 不做 I/O，先驗所有要保存的具名陣列，匯出時才投影 Labber 選集。選集不能略過 Native 檢查。Labber 預設 common grid，需異質 grid 明示 `labber_layout="independent"`，與選集無關。Native、Labber writer 邊界見 [datafile](../datafile/README.md)。
 
-`RunSpec` 可指定 `labber_variables` 匯出部分變數，或指定 `labber_builder(result)` 產生衍生通道。不指定就匯出所有存在的變數。對具名陣列，`labber_variables` 只篩選名稱，匯出順序依 `Result.save()` 的鍵序。預設略過純量與以自己為唯一維度的座標。訊號按 `dims` 附上同名一維座標，未保存座標的維度用從零開始的索引。文字座標、多維座標或重複的軸名不符合 Labber 網格時，用 builder 明示要看的曲線。同時指定會在建立宣告時報錯。Builder 接收記憶體單位的 Result，回傳非空的名稱到 [Variable](../datafile/README.md#container) 映射，軸與值已換成匯出單位。保存期間不可修改 Result。單檔與整組保存只在匯出時呼叫 builder，名稱、軸、形狀或 grid 不符只影響 Labber。見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
+`RunSpec` 可指定 `labber_variables` 匯出部分變數，或指定 `labber_builder(result)` 產生衍生通道。不指定就匯出所有存在的變數。對具名陣列，`labber_variables` 只篩選名稱，匯出順序依 `Result.save()` 的鍵序。預設略過純量與以自己為唯一維度的座標。訊號按 `dims` 附上同名一維座標，未保存座標的維度用從零開始的索引。文字座標、多維座標或重複的軸名不符合 Labber 網格時，用 builder 明示要看的曲線。同時指定，或選了 Result 沒宣告的名稱，會在建立宣告時報錯。Builder 接收記憶體單位的 Result，回傳非空的名稱到 [Variable](../datafile/README.md#container) 映射，軸與值已換成匯出單位。保存期間不可修改 Result。單檔與整組保存只在匯出時呼叫 builder，名稱、軸、形狀或 grid 不符只影響 Labber。見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
 ### 保存一組產物
 
