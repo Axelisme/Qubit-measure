@@ -24,18 +24,15 @@ import pytest
 from PIL import Image
 from PyQt6 import sip
 from qtpy.QtCore import QCoreApplication, QEventLoop, QSocketNotifier, QTimer
-from zcu_tools.cfg_model import ConfigBase, TemplateDef
 from zcu_tools.gui.app.measure.adapter import SessionEnv
 from zcu_tools.gui.app.measure.controller import Controller
-from zcu_tools.gui.app.measure.registry import RegisteredAdapter, Registry
+from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapter
 from zcu_tools.gui.app.measure.remote.dialogs import DialogName
 from zcu_tools.gui.app.measure.remote.wire_version import WIRE_VERSION
-from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
-from zcu_tools.gui.app.measure.state import Session, State
+from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from zcu_tools.gui.expected_error import ExpectedError
-from zcu_tools.gui.form_adapter import Form
 from zcu_tools.gui.remote.errors import remote_error_from_expected
 from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
 from zcu_tools.gui.session.context_types import (
@@ -43,7 +40,6 @@ from zcu_tools.gui.session.context_types import (
     EntryRequest,
     PointCreateRequest,
 )
-from zcu_tools.gui.session.ports import DeviceRegistryPort, DriverFactoryPort
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.mcp.core.bridge import McpBridge, MCPBridgeConfig
 from zcu_tools.mcp.core.reply import ToolReply
@@ -56,7 +52,6 @@ from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests._recipe_files import forget_modules_under
 from tests.gui._qt_waits import qt_until
-from tests.gui.app.measure._form_fakes import form_sources
 from tests.gui.app.measure._synthetic import SampleAdapter, register_all
 from tests.mcp.measure._support import call_tool
 from tests.program._profiles import load_soccfg
@@ -143,11 +138,7 @@ def make_view() -> MagicMock:
 
 
 class Fixture:
-    """Hold Controller and service for socket tests until explicit stop().
-
-    templates optionally injects the caller-owned persistent TemplateDef catalog
-    into Registry for library creation; omission supplies an empty catalog.
-    """
+    """Hold Controller and service for socket tests until explicit stop()."""
 
     def __init__(
         self,
@@ -155,15 +146,11 @@ class Fixture:
         *,
         project_root: str,
         active_label: str | None = None,
-        templates: Mapping[str, TemplateDef] | None = None,
         empty_project: bool = False,
         headless: bool = False,
-        device_registry: DeviceRegistryPort | None = None,
-        driver_factory: DriverFactoryPort | None = None,
     ) -> None:
         self.state = State(SessionEnv(parameters=None, soc=None, soccfg=None))
-        # templates is the caller-owned persistent catalog for library creation.
-        self.registry = Registry(templates=templates)
+        self.registry = Registry()
         register_all(self.registry)
         if not self.registry.has("fake"):
             self.registry.register("fake", SampleAdapter)
@@ -175,8 +162,6 @@ class Fixture:
             view=self.view,
             bus=self.bus,
             project_root=project_root,
-            device_registry=device_registry,
-            driver_factory=driver_factory,
         )
         if not empty_project:
             self.ctrl.entry_control.new_entry(EntryRequest("fake_qubit"))
@@ -192,32 +177,8 @@ class Fixture:
             controller=self.ctrl,
             opts=opts,
             owner_scheduler=QtOwnerScheduler(),
-            render_view=self.view,
+            render_view=self.view or make_view(),
         )
-
-    def prepare_tab[C: ConfigBase](
-        self,
-        tab_id: str,
-        adapter: RegisteredAdapter,
-        form: Form[C],
-        *,
-        adapter_name: str = "fake",
-    ) -> TabFormResource:
-        """Install a synthetic Form through the application's resource owner."""
-        cfg = self.ctrl.cfg_resources.create(
-            tab_id,
-            lambda _ctx: form,
-            capture=lambda: form_sources(self.state),
-        )
-        self.state.add_tab(
-            tab_id, Session(adapter_name=adapter_name, adapter=adapter, cfg=cfg)
-        )
-
-        def published() -> None:
-            self.state.version.bump(f"tab:{tab_id}:cfg")
-
-        cfg.subscribe(published)
-        return cfg
 
     def start(self) -> int:
         return self.service.start()
@@ -230,9 +191,8 @@ class Fixture:
 def dispatch_handler(
     ctrl: Any, method: str, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """Invoke a handler plus the shared expected-error projection boundary.
+    """Validate params, invoke a handler and project expected errors.
 
-    Pass ``params`` unchanged to the handler without copying or validating it.
     Handlers now receive the ``RemoteControlAdapter`` (not the bare ctrl) and
     reach the façade via ``adapter.ctrl`` (ADR-0068). This wraps ``ctrl`` in a
     minimal adapter stub so unit tests can drive a single handler without a live
@@ -242,6 +202,7 @@ def dispatch_handler(
     from types import SimpleNamespace
 
     from zcu_tools.gui.app.measure.remote.dispatch import METHOD_REGISTRY
+    from zcu_tools.gui.remote.param_spec import validate_params
 
     def _facet_or_self(name: str) -> Any:
         if isinstance(ctrl, MagicMock) and name not in ctrl.__dict__:
@@ -261,8 +222,9 @@ def dispatch_handler(
         cfg_lookup=lambda tab_id: _facet_or_self("cfg_resources").lookup(tab_id),
         render_view=_facet_or_self("render_view"),
     )
+    bound = METHOD_REGISTRY[method]
     try:
-        return METHOD_REGISTRY[method].handler(adapter, params)
+        return bound.handler(adapter, validate_params(bound.params, params))
     except ExpectedError as exc:
         raise remote_error_from_expected(exc) from exc
 
@@ -491,7 +453,6 @@ def mcp_client(
     Return the bridge and a Qt-pumping caller that propagates tool failures.
     """
     config = MCPBridgeConfig(
-        tool_prefix="",
         server_display_name="measure-test",
         server_instructions="",
         app_name="gui",

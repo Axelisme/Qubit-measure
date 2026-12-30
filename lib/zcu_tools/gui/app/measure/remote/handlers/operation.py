@@ -10,6 +10,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
+from zcu_tools.gui.remote.wire import require_int
 
 from ._wire_values import cancel_scope_arguments
 
@@ -55,9 +56,7 @@ def h_operation_active(
 def h_operation_cancel(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    operation_id = params["operation_id"]
-    if not isinstance(operation_id, int) or isinstance(operation_id, bool):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "operation_id must be an integer")
+    operation_id = require_int(params, "operation_id")
     try:
         status = adapter.operation_control.cancel_operation(operation_id)
     except KeyError as exc:
@@ -71,9 +70,7 @@ def h_operation_cancel_scope(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     """Match one scope in an exact GUI Run; do not use the generic cancel hook."""
-    operation_id = params["operation_id"]
-    if not isinstance(operation_id, int) or isinstance(operation_id, bool):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "operation_id must be an integer")
+    operation_id = require_int(params, "operation_id")
     scope, expected = cancel_scope_arguments(params)
     return asdict(
         adapter.run_analyze_control.cancel_scope(operation_id, scope, expected=expected)
@@ -84,9 +81,7 @@ def h_operation_status_scope(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     """Read only the tree owned by the exact active GUI Run handle."""
-    operation_id = params["operation_id"]
-    if not isinstance(operation_id, int) or isinstance(operation_id, bool):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "operation_id must be an integer")
+    operation_id = require_int(params, "operation_id")
     return {"live_paths": adapter.run_analyze_control.live_paths_scope(operation_id)}
 
 
@@ -95,8 +90,7 @@ def h_operation_await(
 ) -> Mapping[str, object]:
     # Off-main: only the thread-safe operation outcome, never owner-thread state.
     # The one IO worker serves every connection, so this must not wait.
-    # tolerated: The required_integer method parameter validates operation_id before dispatch.
-    operation_id = int(params["operation_id"])  # pyright: ignore[reportArgumentType]
+    operation_id = require_int(params, "operation_id")
     try:
         outcome = adapter.operation_control.operation_outcome(operation_id)
     except KeyError as exc:
@@ -123,8 +117,7 @@ def h_operation_progress(
     # Live (token, ProgressBarModel) pairs for one operation (run or device
     # setup alike, keyed by operation_id — the SSOT); _progress_bars_wire reads
     # their methods at this point. The mcp poll folds this into its reply.
-    # tolerated: The required_integer method parameter validates operation_id before dispatch.
-    operation_id = int(params["operation_id"])  # pyright: ignore[reportArgumentType]
+    operation_id = require_int(params, "operation_id")
     result = dict(
         _progress_bars_wire(
             adapter.operation_control.get_operation_progress(operation_id)

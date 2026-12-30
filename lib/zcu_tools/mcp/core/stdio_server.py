@@ -4,7 +4,7 @@ Every MCP server in this repo speaks the same stdio protocol to its host
 (Claude / Gemini / VS Code). This module owns that protocol and the generic tool
 surface, independent of any GUI connection:
 
-  - :class:`McpServerConfig` carries the tool prefix, display name, and
+  - :class:`McpServerConfig` carries the display name and
     instructions. In-process servers need only this; GUI bridges
     extend it with launch knobs in :mod:`zcu_tools.mcp.core.bridge`.
   - ``build_initialize_result`` / ``run_stdio_loop`` run the MCP stdio protocol
@@ -40,11 +40,9 @@ type _WaitingCall = Callable[[], dict[str, Any] | _WaitingCall]
 class McpServerConfig:
     """The minimal config every MCP server needs.
 
-    ``tool_prefix`` precedes the tool names that bridge messages mention;
-    Measure leaves it empty. :class:`MCPBridgeConfig` adds GUI launch fields.
+    :class:`MCPBridgeConfig` adds GUI launch fields.
     """
 
-    tool_prefix: str
     server_display_name: str
     server_instructions: str
 

@@ -167,7 +167,6 @@ def _bridge_config(app_slug: str, default_port: int):
     return MCPBridgeConfig(
         app_name=app_slug,
         app_slug=app_slug,
-        tool_prefix=f"{app_slug}_",
         default_port=default_port,
         mcp_version=1,
         wire_version=1,

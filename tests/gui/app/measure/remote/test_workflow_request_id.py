@@ -16,6 +16,7 @@ from zcu_tools.simulators.environment import white_noise
 
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._workflow_ask import AskAuthor
+from tests.gui.app.measure.remote._helpers import make_view
 from tests.mcp.measure._support import make_client
 from tests.program._profiles import load_soccfg
 
@@ -44,7 +45,10 @@ def answering_client(qapp, tmp_path):
     control = controller.workflow_control()
     control.configure((AskAuthor().attachment(),))
     remote = RemoteControlAdapter(
-        controller, ControlOptions(port=0), ImmediateScheduler()
+        controller,
+        ControlOptions(port=0),
+        ImmediateScheduler(),
+        render_view=make_view(),
     )
     rpc = FormRpc(remote)
 

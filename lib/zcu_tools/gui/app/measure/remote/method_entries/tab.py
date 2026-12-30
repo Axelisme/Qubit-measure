@@ -62,8 +62,10 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             5.0,
             "Activate a tab. VIEW-ONLY: this changes which tab the user sees, NOT your "
-            "operation target (you always act on an explicit tab_id). Returns {ok: true}.",
+            "operation target (you always act on an explicit tab_id). Needs no control. "
+            "Returns {ok: true}.",
             (required_string("tab_id"),),
+            readonly=True,
         ),
     ),
     method_entry(

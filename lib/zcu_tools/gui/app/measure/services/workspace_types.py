@@ -18,13 +18,11 @@ class WorkspaceTab(BaseModel):
 
 
 class WorkspaceSnapshot(BaseModel):
-    """RAM-only ordered tabs and focused index for experiment-catalog reload.
+    """RAM-only ordered tabs for experiment-catalog reload.
 
-    tabs contains detached authored drafts. active_tab_index is a zero-based
-    index into tabs or None for no focus. This snapshot does not drive startup
+    tabs contains detached authored drafts. This snapshot does not drive startup
     restoration or persistent storage.
     """
 
     model_config = ConfigDict(frozen=True)
     tabs: tuple[WorkspaceTab, ...] = ()
-    active_tab_index: int | None = None

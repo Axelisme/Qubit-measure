@@ -17,7 +17,6 @@ from tests.gui._control_fakes import CallLog, call
 class RecordingState:
     def __init__(self, log: CallLog) -> None:
         self._log = log
-        self.active_tab_id: str | None = "tab-1"
         self.running_tab_id: str | None = None
 
     def has_tab(self, tab_id: str) -> bool:
@@ -60,16 +59,13 @@ class RecordingWorkspace:
         adapter_name: str,
         *,
         input: TabInput | None = None,
-        allow_factory_failure: bool = False,
+        from_file: bool = False,
     ) -> str:
         self._log.add("workspace", "new_tab", adapter_name)
         return "new-tab"
 
     def close_tab(self, tab_id: str) -> None:
         self._log.add("workspace", "close_tab", tab_id)
-
-    def set_active_tab(self, tab_id: str) -> None:
-        self._log.add("workspace", "set_active_tab", tab_id)
 
     def reorder_tabs(self, tab_ids: Sequence[str]) -> None:
         self._log.add("workspace", "reorder_tabs", tuple(tab_ids))
@@ -125,13 +121,11 @@ def test_tab_control_routes_lifecycle_to_workspace() -> None:
 
     assert facet.new_tab("adapter-a") == "new-tab"
     facet.close_tab("tab-1")
-    facet.set_active_tab("tab-1")
     facet.reorder_tabs(["tab-2", "tab-1"])
 
     assert log.calls == [
         call("workspace", "new_tab", "adapter-a"),
         call("workspace", "close_tab", "tab-1"),
-        call("workspace", "set_active_tab", "tab-1"),
         call("workspace", "reorder_tabs", ("tab-2", "tab-1")),
     ]
 
@@ -140,7 +134,6 @@ def test_tab_control_reads_tab_identity_from_state() -> None:
     facet, log, state, _tab, _workspace, _bus = _facet()
     state.running_tab_id = "tab-2"
 
-    assert facet.get_active_tab_id() == "tab-1"
     assert facet.get_running_tab_id() == "tab-2"
     assert facet.has_tab("tab-1") is True
     assert facet.list_tab_ids() == ["tab-1", "tab-2"]
@@ -163,15 +156,12 @@ def test_tab_control_routes_tab_read_model_to_tab_service() -> None:
     ]
 
 
-@pytest.mark.parametrize("cleanup_step", ["close_tab", "set_active_tab"])
-def test_open_file_reports_cleanup_failure_without_hiding_load_error(
-    cleanup_step: str,
-) -> None:
+def test_open_file_reports_cleanup_failure_without_hiding_load_error() -> None:
     facet, _log, _state, _tab, workspace, _bus = _facet(
         Mock(side_effect=ValueError("wrong experiment"))
     )
     failure = Mock(side_effect=RuntimeError("cleanup unavailable"))
-    setattr(workspace, cleanup_step, failure)
+    workspace.close_tab = failure
     with pytest.raises(
         FailedPreconditionError, match="wrong experiment.*cleanup unavailable"
     ) as caught:

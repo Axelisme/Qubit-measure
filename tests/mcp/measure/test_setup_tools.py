@@ -60,8 +60,13 @@ class SetupGui:
 
     def __call__(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         response: dict[str, Any]
-        if method == "state.has_soc":
-            response = {"value": self.has_soc}
+        if method == "state.readiness":
+            response = {
+                "entry": False,
+                "active_context": False,
+                "soc": self.has_soc,
+                "point": None,
+            }
         elif method == "device.list":
             response = {
                 "devices": [

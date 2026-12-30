@@ -84,7 +84,7 @@ def test_reload_button_cancellation_and_successful_restore(
     app = window_app
     first = app.ctrl.tab_control.new_tab("demo")
     app.ctrl.tab_control.new_tab("demo")
-    app.ctrl.tab_control.set_active_tab(first)
+    app.window.select_tab_pane(first, None)
     driver = ComponentDriver(app.window)
     app.dialogs.queue_destructive_confirm(False)
     driver.select_menu("More ▾", ("Reload experiments",))
@@ -96,11 +96,30 @@ def test_reload_button_cancellation_and_successful_restore(
     assert len(app.ctrl.tab_control.list_tab_ids()) == 2
     assert first not in app.ctrl.tab_control.list_tab_ids()
     assert (
-        app.ctrl.tab_control.get_active_tab_id()
+        app.window.get_view_snapshot()["active_tab_id"]
         == app.ctrl.tab_control.list_tab_ids()[0]
     )
     assert app.window.view_tab_ids() == app.ctrl.tab_control.list_tab_ids()
     app.dialogs.assert_no_unexpected_messages()
+
+
+def test_reload_returns_to_the_tab_chosen_while_an_agent_held_control(
+    window_app: WindowApp,
+) -> None:
+    app = window_app
+    first = app.ctrl.tab_control.new_tab("demo")
+    app.ctrl.tab_control.new_tab("demo")
+    app.ctrl.control_identity.connect("client", "agent", "owner")
+    app.window.select_tab_pane(first, None)
+    app.ctrl.control_identity.toggle_local()
+    app.dialogs.queue_destructive_confirm(True)
+
+    app.window.reload_experiments()
+
+    assert (
+        app.window.get_view_snapshot()["active_tab_id"]
+        == (app.ctrl.tab_control.list_tab_ids()[0])
+    )
 
 
 def test_restored_valid_tab_reenables_run_without_an_extra_form_action(
@@ -201,6 +220,49 @@ def test_reload_and_retry_status_each_count_their_own_restored_tabs(
     driver.select_menu("More ▾", ("Retry skipped tabs (1)",))
     assert driver.status().text == expected
     assert len(app.ctrl.tab_control.list_tab_ids()) == 2
+    app.dialogs.assert_no_unexpected_messages()
+
+
+def test_reload_recovery_keeps_the_shown_tab_on_screen(window_app: WindowApp) -> None:
+    app = window_app
+    skipped, shown, _last = (app.ctrl.tab_control.new_tab("demo") for _ in range(3))
+    app.ctrl.cfg_resources.lookup(shown).write({("knob",): 42})
+    app.window.select_tab_pane(shown, None)
+    calls = 0
+
+    def fail_first(ctx: FormContext) -> Form[ConfigBase]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ValueError("missing calibration")
+        return NewAdapter.make_form(ctx)
+
+    app.loader.candidate = Registry()
+    app.loader.candidate.register(
+        "demo",
+        Adapter(
+            spec=NewAdapter.spec, make_form=fail_first, run=NewAdapter.run, guide=None
+        ),
+    )
+
+    def shown_knob() -> object:
+        tab_id = app.window.get_view_snapshot()["active_tab_id"]
+        assert tab_id is not None and tab_id not in (skipped, shown)
+        return app.ctrl.cfg_resources.lookup(tab_id).input.data["knob"]
+
+    app.loader.failure = CatalogReloadError("broken import")
+    app.dialogs.queue_destructive_confirm(True)
+    app.window.reload_experiments()
+    app.dialogs.consume_message_containing("critical", "broken import")
+
+    app.loader.failure = None
+    app.window.reload_experiments()
+    app.dialogs.consume_message_containing("critical", "missing calibration")
+    assert shown_knob() == 42
+
+    app.window.retry_skipped_experiment_tabs()
+    assert len(app.ctrl.tab_control.list_tab_ids()) == 3
+    assert shown_knob() == 42
     app.dialogs.assert_no_unexpected_messages()
 
 
@@ -362,7 +424,7 @@ def test_remote_requests_queued_during_reload_use_fresh_state(
             else:
                 assert not reply["ok"]
                 assert app.ctrl.tab_control.list_tab_ids() == restored
-                assert "unknown tab_id" in reply["error"]["message"]
+                assert reply["error"]["reason"] == "unknown_tab"
             app.dialogs.assert_no_unexpected_messages()
     finally:
         app.ctrl.control_identity.disconnect(owner_client_id)

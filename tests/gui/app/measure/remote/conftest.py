@@ -7,16 +7,17 @@ import pytest
 from zcu_tools.cfg_model import TemplateDef
 from zcu_tools.gui.app.measure.adapter import SessionEnv
 from zcu_tools.gui.app.measure.controller import Controller
-from zcu_tools.gui.app.measure.registry import Registry
+from zcu_tools.gui.app.measure.registry import RegisteredAdapter, Registry
 from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapter
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.event_bus import BaseEventBus
 
+from tests.gui.app.measure.remote._helpers import make_view
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 
 from ._form_rpc import FormRpc, ImmediateScheduler
 from ._helpers import Fixture, open_client
-from ._point_application import PointAdapter, PointApplication
+from ._point_application import GatedRun, PaneTab, PointAdapter, PointApplication
 
 
 @pytest.fixture(scope="module")
@@ -44,17 +45,36 @@ def application_templates() -> dict[str, TemplateDef]:
 
 
 @pytest.fixture
+def gated_run() -> GatedRun:
+    return GatedRun()
+
+
+@pytest.fixture
+def application_adapters(gated_run: GatedRun) -> dict[str, RegisteredAdapter]:
+    return {"pointed": PointAdapter, "panes": gated_run.adapter}
+
+
+@pytest.fixture
 def application(
-    qapp, tmp_path: Path, point_models, point_registry_guard, application_templates
+    qapp,
+    tmp_path: Path,
+    point_models,
+    point_registry_guard,
+    application_templates,
+    application_adapters,
 ) -> Generator[PointApplication]:
     registry = Registry(templates=application_templates)
-    registry.register("pointed", PointAdapter)
+    for name, adapter in application_adapters.items():
+        registry.register(name, adapter)
     state = State(SessionEnv(parameters=None, soc=None, soccfg=None))
     controller = Controller(
         state, registry, None, BaseEventBus(), project_root=str(tmp_path)
     )
     remote = RemoteControlAdapter(
-        controller, ControlOptions(port=0, app_slug=""), controller.owner_scheduler
+        controller,
+        ControlOptions(port=0, app_slug=""),
+        controller.owner_scheduler,
+        render_view=make_view(),
     )
     client = open_client(remote.start())
     try:
@@ -66,6 +86,23 @@ def application(
         for tab_id in tuple(state.list_tab_ids()):
             controller.tab_control.close_tab(tab_id)
         qapp.processEvents()
+
+
+@pytest.fixture
+def pane_tab(application: PointApplication, gated_run: GatedRun) -> Iterator[PaneTab]:
+    """An open tab of the gated adapter, without an entry or a board."""
+    yield PaneTab(application, application.open_tab("panes"), gated_run)
+    # The application waits for its workers, so a held Run must end first.
+    gated_run.release.set()
+
+
+@pytest.fixture
+def ready_tab(pane_tab: PaneTab) -> PaneTab:
+    """A tab that can Run, Analyze, write back and Save."""
+    pane_tab.app.prepare_run()
+    pane_tab.result("tab.reset_cfg")
+    pane_tab.app.view.reset_mock()
+    return pane_tab
 
 
 @pytest.fixture

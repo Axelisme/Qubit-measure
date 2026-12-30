@@ -98,13 +98,10 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
     if "execution" in arguments:
         return _execution_status(ctx, _execution_id(arguments), detail)
     session = ctx.gui
-    has_project = bool(session.read_internal("state.has_project", {})["value"])
-    has_context = bool(session.read_internal("state.has_active_context", {})["value"])
-    has_soc = bool(session.read_internal("state.has_soc", {})["value"])
-
+    readiness = session.read_internal("state.readiness", {})
     entry_info = (
         session.read_internal("entry.info", {})
-        if has_project
+        if readiness["entry"]
         else {"entry": None, "files": []}
     )
     entry = entry_info["entry"]
@@ -118,15 +115,10 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
         for tab in session.read_internal("tab.snapshot", {})["tabs"]
     ]
     missing = [
-        name
-        for name, present in (
-            ("entry", has_project),
-            ("active_context", has_context),
-            ("soc", has_soc),
-            ("tab", bool(tabs)),
-        )
-        if not present
+        name for name in ("entry", "active_context", "soc") if not readiness[name]
     ]
+    if not tabs:
+        missing.append("tab")
     analysis_snapshots = ctx.session.executions.snapshots()
     recipe_snapshots = ctx.session.recipes.snapshots()
     live_executions = [
@@ -142,8 +134,8 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
     return {
         "entry": entry,
         "files": entry_info["files"],
-        "soc": {"connected": has_soc},
-        "context": {"active": session.read_internal("context.active", {})["label"]},
+        "soc": {"connected": readiness["soc"]},
+        "context": {"active": readiness["point"]},
         "devices": session.read_internal("device.list", {})["devices"],
         "ready": {"can_run": not missing, "missing": missing},
         "tabs": tabs,

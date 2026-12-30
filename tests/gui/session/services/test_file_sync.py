@@ -312,19 +312,42 @@ def test_revision_checks_compare_disk_while_reload_compares_installed(selected) 
     assert context.get_aliases(point=context.current_point_label()) == {}
 
 
-@pytest.mark.parametrize("relative", [False, True])
+@pytest.mark.parametrize("kind", ["relative", "outside", "unselected point"])
 def test_reload_rejects_paths_outside_current_point(
-    selected, tmp_path: Path, relative: bool
+    selected, tmp_path: Path, kind: str
 ) -> None:
-    context, _, _ = selected
-    assert hasattr(context, "reload_file"), (
-        "Reload must limit paths to selected point owners"
-    )
-    path = Path("parameters.yaml") if relative else tmp_path / "unowned.yaml"
+    context, _, entry = selected
+    entry.new_point("other")
+    path = {
+        "relative": Path("parameters.yaml"),
+        "outside": tmp_path / "unowned.yaml",
+        "unselected point": entry.result_path / "points/other/parameters.yaml",
+    }[kind]
     with pytest.raises(InvalidInputError):
         context.reload_file(path, None)
     with pytest.raises(InvalidInputError):
         context.check_file_revision(FileRevision("parameters", path, None))
+
+
+def test_entry_file_reloads_while_a_point_stays_selected(
+    selected: SelectedPoint,
+) -> None:
+    context, _, entry = selected
+    active = context.get_file_revisions()
+    path = entry.result_path / "parameters.yaml"
+    [file] = [
+        item for item in context.get_installed_file_revisions() if item.path == path
+    ]
+    path.write_text(path.read_text().replace("4300.0", "5100.0"))
+
+    with pytest.raises(InvalidInputError, match="revision is required"):
+        context.reload_file(path, None)
+    context.reload_file(path, file.revision)
+
+    assert context.read_context(point=None).value("Q1.rate") == 5100.0
+    assert context.current_point_label() == "first"
+    assert context.get_file_revisions() == active
+    assert capture_focus(context).value("Q1.rate") == 4300.0
 
 
 def test_sync_status_projects_current_installed_version_after_owner_write(

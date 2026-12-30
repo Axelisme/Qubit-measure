@@ -188,7 +188,8 @@ class RenderHost(Protocol):
 class ViewSnapshot(TypedDict):
     """Visible measure-window facts exposed to remote readers.
 
-    active_tab_id is the focused State-owned tab ID, or None.
+    active_tab_id is the selected experiment tab, also while Workflow covers it,
+    or None. Only the window records it; looking at a tab is not application state.
     tab_ids lists State-owned IDs in State order, excluding ghost widgets.
     entry_label is the visible entry name, or "No entry open".
     point_label is the visible DocumentSetRef label, "Draft (in-memory)", or
@@ -225,7 +226,7 @@ class RenderView(Protocol):
         ...
 
     def get_view_snapshot(self) -> ViewSnapshot:
-        """Read visible entry/point and State-owned tab facts without mutation."""
+        """Read what the window shows now; see ViewSnapshot. Changes nothing."""
         ...
 
     def take_figure_screenshot_for_subtab(self, tab_id: str, subtab_id: str) -> bytes:

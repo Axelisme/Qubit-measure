@@ -21,6 +21,7 @@ from zcu_tools.gui.session.context_types import EntryRequest
 from zcu_tools.resources.entry import ResultEntry
 
 from tests.gui.app.measure._load_support import historical_metadata
+from tests.gui.app.measure.remote._helpers import make_view
 
 from ._form_rpc import ImmediateScheduler
 
@@ -67,7 +68,10 @@ def results_rpc(qapp, tmp_path: Path) -> Iterator[ResultsRpc]:
         state, Registry(), None, BaseEventBus(), project_root=str(tmp_path)
     )
     remote = RemoteControlAdapter(
-        controller, ControlOptions(port=0, app_slug=""), ImmediateScheduler()
+        controller,
+        ControlOptions(port=0, app_slug=""),
+        ImmediateScheduler(),
+        render_view=make_view(),
     )
     link = ClientLink("results-observer", token_required=False)
     remote.on_client_open(link)

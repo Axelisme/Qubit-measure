@@ -35,11 +35,13 @@ class AttachedBridge(McpBridge):
 
 def orientation(method: str, params: dict[str, Any]) -> dict[str, Any]:
     replies = {
-        "state.has_project": {"value": False},
-        "state.has_active_context": {"value": False},
-        "state.has_soc": {"value": False},
+        "state.readiness": {
+            "entry": False,
+            "active_context": False,
+            "soc": False,
+            "point": None,
+        },
         "tab.snapshot": {"tabs": []},
-        "context.active": {"label": None},
         "device.list": {"devices": []},
         "predictor.info": {"loaded": False},
         "operation.active": {"operations": []},

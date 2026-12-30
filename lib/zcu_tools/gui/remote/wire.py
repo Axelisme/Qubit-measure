@@ -1,7 +1,7 @@
 """Shared wire types for the GUI RemoteControlAdapter (app-agnostic).
 
 Frozen dataclasses for request / response envelopes plus the field-level
-validation primitives (``require_str`` / ``require_int`` / ``optional_bool``)
+validation primitives (``require_*`` / ``optional_*``)
 that strictly coerce raw wire scalars before any ``Any`` flows into
 ``Controller`` or domain services.
 
@@ -92,6 +92,22 @@ def require_int(params: Mapping[str, object], key: str) -> int:
             f"'{key}' must be an integer, got {type(val).__name__}",
         )
     return val
+
+
+def optional_str(params: Mapping[str, object], key: str) -> str | None:
+    """Read key as text, empty included; None when it is absent or null."""
+    val = params.get(key)
+    if val is not None and not isinstance(val, str):
+        raise RemoteError(
+            ErrorCode.INVALID_PARAMS,
+            f"'{key}' must be a string or null, got {type(val).__name__}",
+        )
+    return val
+
+
+def optional_int(params: Mapping[str, object], key: str) -> int | None:
+    """Read key as an integer; None when it is absent or null."""
+    return None if params.get(key) is None else require_int(params, key)
 
 
 def optional_bool(params: Mapping[str, object], key: str, *, default: bool) -> bool:

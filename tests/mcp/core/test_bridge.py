@@ -29,7 +29,6 @@ from zcu_tools.mcp.core.bridge import (
 
 def _config(tmp_path: Path) -> MCPBridgeConfig:
     return MCPBridgeConfig(
-        tool_prefix="test_",
         server_display_name="test-control",
         server_instructions="",
         app_name="test",

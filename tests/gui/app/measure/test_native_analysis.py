@@ -48,6 +48,7 @@ from tests.gui._context_reads import capture_focus
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.measure.remote._helpers import make_view
 from tests.gui.app.measure.ui._results_browser_support import (
     navigation_path,
     wait_for_results,
@@ -233,7 +234,9 @@ def host(tmp_path: Path, qapp) -> Iterator[Host]:
             ),
         ),
     )
-    remote = RemoteControlAdapter(controller, ControlOptions(port=0), OwnerScheduler())
+    remote = RemoteControlAdapter(
+        controller, ControlOptions(port=0), OwnerScheduler(), render_view=make_view()
+    )
     link = ClientLink("native-analysis", token_required=False)
     remote.on_client_open(link)
     remote.route(link, Request("connect", "control.connect", {}))

@@ -6,7 +6,7 @@
 
 ## 主窗與對話框
 
-[`MainWindowToolbar`](main_window_toolbar.py) 的 New Tab ▾ 隨目前種類列出可開項目。More ▾ 在同一顯示區切換實驗與 workflow tabs，選項指名下一種。可重試 catalog 時以 Retry reload 取代 Reload experiments；有略過的 tabs 才顯示 Retry skipped tabs。Remote holder 下停用重載和 retry，仍可切 tab 或檢視。[Tab 列](main_window_tab_list.py)保留 Qt 捲動箭頭和全 tab 選單；不能本機編輯時隱藏關閉按鈕。實驗與 workflow 分頁忙碌時停用自己的關閉按鈕。
+[`MainWindowToolbar`](main_window_toolbar.py) 的 New Tab ▾ 隨目前種類列出可開項目。More ▾ 在同一顯示區切換實驗與 workflow tabs，選項指名下一種。可重試 catalog 時以 Retry reload 取代 Reload experiments；有略過的 tabs 才顯示 Retry skipped tabs。Remote holder 下停用重載和 retry，仍可切 tab 或檢視。目前顯示哪個 tab 只由視窗記住，重載後切回原本那個；它若被略過，就停在最後還原的 tab。[Tab 列](main_window_tab_list.py)保留 Qt 捲動箭頭和全 tab 選單；不能本機編輯時隱藏關閉按鈕。實驗與 workflow 分頁忙碌時停用自己的關閉按鈕。
 
 [`MainDialogRegistry`](main_dialog_registry.py) 供工具列和 [具名視窗 RPC](../remote/README.md#named-dialogs) 使用。MainWindow 在開窗及控制轉移時推送可寫狀態，不由視窗各訂閱 holder；[ADR-0070〈RPC 與 GUI 寫入〉](../../../../../../docs/adr/0070-control-identity.md#rpc-與-gui-寫入)說明誰能修改、modal 如何保護 Local 與 Stop 的例外。
 

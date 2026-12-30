@@ -55,6 +55,8 @@ _LOAD_TOOLTIP = (
 if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.controller import Controller
 
+    from .main_window import MainWindow
+
 
 @dataclass(frozen=True)
 class _Focus:
@@ -120,7 +122,7 @@ class ResultsBrowserWindow(QMainWindow):
     """
 
     def __init__(
-        self, controller: Controller, parent: QMainWindow | None = None
+        self, controller: Controller, parent: MainWindow | None = None
     ) -> None:
         super().__init__(parent, Qt.WindowType.Window)
         self.setObjectName("results.browser")
@@ -132,6 +134,7 @@ class ResultsBrowserWindow(QMainWindow):
         def open_run(adapter: str, path: str) -> LoadTabResultOutcome:
             outcome = controller.tab_control.open_tab_from_file(adapter, path)
             if parent is not None:
+                parent.select_tab_pane(outcome.tab_id, None)
                 parent.raise_()
                 parent.activateWindow()
             return outcome

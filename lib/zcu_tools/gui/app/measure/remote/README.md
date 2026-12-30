@@ -25,7 +25,7 @@ NDJSON frame、共用 queue、response delivery 與編碼失敗見 [Shared GUI�
 
 MCP 全域狀態與 `soc.info` 的分工見 [Runtime 與回覆](../../../../mcp/measure/execution.md#runtime-與回覆)。
 
-`soc.connect(kind="remote", ip, port)` 在 board 安裝後回 `{soc: {description}}`；失敗不卸載原 board。`soc.info` 回 `description`、`address` 和 `port`；直接安裝的 board 後兩者為 null。`include_cfg=true` 另回完整 QICK `cfg`。沒有 SoC 回 `precondition_failed`。裝置與 SoC 的 owner 契約見 [Session〈SoC 配對與釋放〉](../../../session/README.md#soc-配對與釋放)。
+`soc.connect(ip, port)` 在 board 安裝後回 `{soc: {description}}`；失敗不卸載原 board。`soc.info` 回 `description`、`address` 和 `port`；直接安裝的 board 後兩者為 null。`include_cfg=true` 另回完整 QICK `cfg`。沒有 SoC 回 `precondition_failed`。裝置與 SoC 的 owner 契約見 [Session〈SoC 配對與釋放〉](../../../session/README.md#soc-配對與釋放)。
 
 ## Authority and dispatch
 
@@ -35,9 +35,9 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 
 新程序從未鎖定的 Local 開始。Control 方法回 `{holder, locked, online, me}`。`holder` 是 `gui` 或 `rpc:<label>`。Local 永遠 online；Remote 有同 label 的已初始化連線便 online，包括 readonly 連線。`me` 須為與 holder 相符的 owner socket。Control refusal 附 `holder`、`locked`、`online`。明示 acquire 遇鎖定回 `control_locked`、另有 online holder 回 `control_held`。試圖從有 modal 的 unlocked Local 取得權限，無論自動或明示 acquire，都回 `local_busy`（「Local 使用中」）。選擇與規則見 [ADR-0070〈連線與轉移〉](../../../../../../docs/adr/0070-control-identity.md#連線與轉移)。同 label owner acquire 可重複；holder release 回 unlocked Local，其他 owner release 回 `not_holder`。
 
-未標 readonly 的方法在執行時核對 holder；`operation.await` 是唯讀詢問，問的人不必是 holder；之後的 holder 可請求取消。一般 handler 用 `OwnerScheduler.post()` 加有界等待，不能改成無限期 `call()`。`off_main_thread` 預設 `False`，只給 readonly、thread-safe 且立刻返回的讀取。一條 IO worker 服務所有連線，在那裡等待會擋住每個 client。`operation.await` 用它在 owner 忙碌時也能回答，不讀取 Controller、State、版本表或 Qt。逾時或回覆失敗不表示 mutation 沒執行，dispatch 不暗中 refresh、重試或 rollback，見 [ADR-0068〈Method 與一致性〉](../../../../../../docs/adr/0068-remote-transport.md#method-與一致性)。
+未標 readonly 的方法在執行時核對 holder；`tab.set_active` 只換畫面，也標 readonly，理由見 [ADR-0070〈看與改〉](../../../../../../docs/adr/0070-control-identity.md#看與改)；`operation.await` 是唯讀詢問，問的人不必是 holder；之後的 holder 可請求取消。一般 handler 用 `OwnerScheduler.post()` 加有界等待，不能改成無限期 `call()`。`off_main_thread` 預設 `False`，只給 readonly、thread-safe 且立刻返回的讀取。一條 IO worker 服務所有連線，在那裡等待會擋住每個 client。`operation.await` 用它在 owner 忙碌時也能回答，不讀取 Controller、State、版本表或 Qt。逾時或回覆失敗不表示 mutation 沒執行，dispatch 不暗中 refresh、重試或 rollback，見 [ADR-0068〈Method 與一致性〉](../../../../../../docs/adr/0068-remote-transport.md#method-與一致性)。
 
-[Tab admission](../README.md#tab-admission) 先於來源 operation ID 比對。`unknown_tab` 投影 `INVALID_PARAMS`、空 reason；其餘保留 domain reason/message。執行 `accept()` 時若遇 `CfgPreconditionError` 走 [`form_errors.py`](form_errors.py)。Diagnostic 由 `RemoteControlAdapter` 獨立推送，不依 EventBus 訂閱；agent 的非同步終局讀 operation reply，與診斷分開。
+[Tab admission](../README.md#tab-admission) 先於來源 operation ID 比對。`unknown_tab` 投影 `INVALID_PARAMS`，其餘投影 `PRECONDITION_FAILED`，都保留 domain reason/message。不經 admission 的方法找不到實驗或 Workflow 分頁時，回相同的 code 與 reason。執行 `accept()` 時若遇 `CfgPreconditionError` 走 [`form_errors.py`](form_errors.py)。Diagnostic 由 `RemoteControlAdapter` 獨立推送，不依 EventBus 訂閱；agent 的非同步終局讀 operation reply，與診斷分開。
 
 ## Point selection
 
@@ -184,11 +184,11 @@ Run 不自動存資料。`tab.save_artifacts` 同步將保存報告投影成 [`S
 
 ## Named dialogs
 
-`view.open_dialog(name)` 開啟或聚焦對話框，最小化時恢復；可見後才回 `{name}`。`view.dialog_screenshot(name)` 只擷取可見的視窗，回 `{name, png_b64, bytes}`，不開窗、不動焦點、不寫檔。兩者都要 holder。名稱從 [`DialogName`](dialogs.py) 產生，與 Qt registry 共用。未知名稱回 `invalid_params`；沒有 Qt、開窗後不可見或擷取關閉／隱藏／最小化視窗時回 `precondition_failed`。見 [ADR-0068〈Measure 具名視窗〉](../../../../../../docs/adr/0068-remote-transport.md#measure-具名視窗)。
+`view.open_dialog(name)` 開啟或聚焦對話框，最小化時恢復；可見後才回 `{name}`。`view.dialog_screenshot(name)` 只擷取可見的視窗，回 `{name, png_b64, bytes}`，不開窗、不動焦點、不寫檔。兩者都要 holder。名稱從 [`DialogName`](dialogs.py) 產生，與 Qt registry 共用。未知名稱回 `invalid_params`；開窗後不可見，或擷取關閉／隱藏／最小化視窗時回 `precondition_failed`。見 [ADR-0068〈Measure 具名視窗〉](../../../../../../docs/adr/0068-remote-transport.md#measure-具名視窗)。
 
 ## Shutdown receipt
 
-`app.shutdown` 在同一 owner dispatch 先查任何 live handle，`tab.close` 只查目標 tab 的 handle。有則 `busy`；通過才查尚未保存的 `data`。`discard_unsaved` 只豁免後一項。`app.shutdown` 另須已有 view。
+`app.shutdown` 在同一 owner dispatch 先查任何 live handle，`tab.close` 只查目標 tab 的 handle。有則 `busy`；通過才查尚未保存的 `data`。`discard_unsaved` 只豁免後一項。
 
 接受後在回覆的 terminal send 觸發關窗：writer 卡住先不關；成功交給 OS 或送出、斷線、enqueue 失敗的終局都允許關窗。收據的 `shutting_down` 和 PID 不證明已退出，沒有收到也不證明未接受；deferred Qt close 解的是重入，不是 socket 交付。Transport 的 terminal send 和失敗回呼見 [Shared remote adapter](../../../remote/README.md)，觸發後的工作收尾見 [ADR-0066〈Shutdown 與 device 資源〉](../../../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
 

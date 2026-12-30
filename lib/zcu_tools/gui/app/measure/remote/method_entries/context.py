@@ -9,7 +9,7 @@ from ._params import (
     optional_string,
     required_string,
 )
-from ._registry import AgentMethodPolicy, RemoteMethodEntry, method_entry
+from ._registry import RemoteMethodEntry, method_entry
 
 METHODS: tuple[RemoteMethodEntry, ...] = (
     method_entry(
@@ -38,25 +38,6 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
                 ),
             ),
         ),
-    ),
-    method_entry(
-        "context.labels",
-        "context:h_context_labels",
-        MethodSpec(
-            5.0,
-            "List context labels",
-            readonly=True,
-        ),
-    ),
-    method_entry(
-        "context.active",
-        "context:h_context_active",
-        MethodSpec(
-            5.0,
-            "Active context label",
-            readonly=True,
-        ),
-        agent=AgentMethodPolicy(exposure="internal"),
     ),
     method_entry(
         "context.snapshot",

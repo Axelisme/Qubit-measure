@@ -45,8 +45,10 @@ def test_browser_load_keeps_factory_failure_in_form_and_run(
                 if row.tree_name == "results.navigation" and len(row.path) == 4
             )
             ui.select_tree_row(path, object_name="results.navigation")
+            window.toggle_workflows()
             ui.click("Load into analysis tab")
             assert "Loaded history:" in ui.observe(object_name="results.feedback").text
+            # The load leaves the Workflow tabs for the tab it opened.
             assert ui.tabs("history").current == "history"
             reason = "factory: history_source is missing"
             notice = ui.observe(object_name="history.form_error")

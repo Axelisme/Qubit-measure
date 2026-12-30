@@ -480,9 +480,7 @@ class McpBridge:
         with self._rid_cond:
             transport = self._transport
             if transport is None or not transport.is_open:
-                raise RuntimeError(
-                    f"GUI not connected. Call {self.config.tool_prefix}connect first."
-                )
+                raise RuntimeError("GUI not connected. Call connect first.")
             rid = self._next_rid()
             self._pending[rid] = holder
         try:
@@ -564,8 +562,8 @@ class McpBridge:
             self.set_transport(None)
             raise RuntimeError(
                 f"No GUI is listening on 127.0.0.1:{port} ({exc}). "
-                f"{cfg.tool_prefix}connect attaches to an already-running GUI; "
-                f"start one with {cfg.tool_prefix}launch."
+                f"connect attaches to an already-running GUI; "
+                f"start one with launch."
             ) from exc
 
         if token:
@@ -624,7 +622,7 @@ class McpBridge:
         if port_is_open(port):
             raise RuntimeError(
                 f"Port {port} is already in use — a GUI is likely already running "
-                f"there. Use {cfg.tool_prefix}connect to attach to it, or launch "
+                f"there. Use connect to attach to it, or launch "
                 f"on a different port."
             )
 
@@ -675,7 +673,7 @@ class McpBridge:
         if not ready:
             return (
                 f"GUI launched (pid={pid}) but port {port} not yet reachable — "
-                f"call {cfg.tool_prefix}connect manually when ready."
+                f"call connect manually when ready."
             )
 
         log_note = f" DEBUG log: {cfg.log_file}; stderr: {cfg.stderr_file}"

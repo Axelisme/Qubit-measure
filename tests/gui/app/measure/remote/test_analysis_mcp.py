@@ -21,6 +21,7 @@ from zcu_tools.gui.app.measure.state import (
     PostAnalysisPaneState,
     RunPaneState,
 )
+from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 from tests.gui.app.measure._load_support import historical_metadata
@@ -463,7 +464,9 @@ def test_result_without_figure_does_not_report_a_saved_image(fx, tmp_path):
             source_operation_id=101,
         ),
     )
-    fx.service.render_view = None
+    fx.view.take_figure_screenshot_for_subtab.side_effect = FailedPreconditionError(
+        "no figure yet"
+    )
     destination = tmp_path / "no-figure.png"
     with open_client(fx.service.port) as sock:
         observed = call(

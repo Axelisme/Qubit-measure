@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from pydantic import TypeAdapter
@@ -47,7 +48,7 @@ class RejectingContext(ContextService):
 class WritebackHarness:
     """Supply pane reads and commands to the existing handler test adapter."""
 
-    render_view = None
+    render_view = MagicMock()
 
     def __init__(
         self, context: ContextService, service: WritebackService, draft: WritebackDraft

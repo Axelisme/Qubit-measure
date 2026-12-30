@@ -13,10 +13,11 @@ from zcu_tools.gui.app.measure.adapter.analyze_params import (
 from zcu_tools.gui.app.measure.services import TabAction
 from zcu_tools.gui.app.measure.summary import summarize_analysis
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
+from zcu_tools.gui.remote.wire import optional_int
 
 from ..analysis_types import project_analysis_presentation
 from ..save_types import project_raw_data_state
-from ._common import follow_tab, require_tab_admission
+from ._common import require_tab, require_tab_admission
 from .tab import tab_operation_state
 
 if TYPE_CHECKING:
@@ -62,10 +63,8 @@ def h_tab_get_analyze_result(
 ) -> Mapping[str, object]:
     tab_id = str(params["tab_id"])
     control = adapter.run_analyze_control
-    if not control.has_tab(tab_id):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown tab_id: {tab_id!r}")
-    # tolerated(cast): optional_integer admits int or None; Mapping erases its type.
-    operation_id = cast(int | None, params.get("operation_id"))
+    require_tab(adapter, tab_id)
+    operation_id = optional_int(params, "operation_id")
     if operation_id is not None:
         control.require_analysis_operation(tab_id, "analysis", operation_id)
     result = control.get_tab_analyze_result(tab_id)
@@ -91,8 +90,7 @@ def h_tab_analyze(
     tab_id = str(params["tab_id"])
     control = adapter.run_analyze_control
     require_tab_admission(adapter, tab_id, TabAction.ANALYZE)
-    # tolerated(cast): optional_integer admits int or None; Mapping erases its type.
-    run_operation_id = cast(int | None, params.get("run_operation_id"))
+    run_operation_id = optional_int(params, "run_operation_id")
     if run_operation_id is not None:
         control.require_run_operation(tab_id, run_operation_id)
     snap = control.get_tab_snapshot(tab_id)
@@ -114,7 +112,7 @@ def h_tab_analyze(
         )
         if invalidated
     ]
-    follow_tab(adapter, tab_id, "analysis")
+    adapter.render_view.select_tab_pane(tab_id, "analysis")
     raw_data = project_raw_data_state(
         snap.artifacts,
         run_id=None if snap.run is None else snap.run.acquisition_run_id,
@@ -133,10 +131,8 @@ def h_tab_get_post_analyze_result(
 ) -> Mapping[str, object]:
     tab_id = str(params["tab_id"])
     control = adapter.run_analyze_control
-    if not control.has_tab(tab_id):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown tab_id: {tab_id!r}")
-    # tolerated(cast): optional_integer admits int or None; Mapping erases its type.
-    operation_id = cast(int | None, params.get("operation_id"))
+    require_tab(adapter, tab_id)
+    operation_id = optional_int(params, "operation_id")
     if operation_id is not None:
         control.require_analysis_operation(tab_id, "post_analysis", operation_id)
     result = control.get_post_analyze_result(tab_id)
@@ -162,10 +158,8 @@ def h_tab_post_analyze(
     tab_id = str(params["tab_id"])
     control = adapter.run_analyze_control
     require_tab_admission(adapter, tab_id, TabAction.POST_ANALYZE)
-    # tolerated(cast): optional_integer admits int or None; Mapping erases its type.
-    source_operation_id = cast(int | None, params.get("operation_id"))
-    # tolerated(cast): optional_integer admits int or None; Mapping erases its type.
-    run_operation_id = cast(int | None, params.get("run_operation_id"))
+    source_operation_id = optional_int(params, "operation_id")
+    run_operation_id = optional_int(params, "run_operation_id")
     if source_operation_id is not None:
         control.require_analysis_operation(tab_id, "analysis", source_operation_id)
     if run_operation_id is not None:
@@ -184,7 +178,7 @@ def h_tab_post_analyze(
     preview = control.preview_pane_transition(tab_id, "post_analysis")
     invalidated = ["post.writeback"] if preview.post_analysis_writeback else []
     read_timeout = control.analysis_result_read_timeout_seconds(tab_id)
-    follow_tab(adapter, tab_id, "post_analysis")
+    adapter.render_view.select_tab_pane(tab_id, "post_analysis")
     operation_id = control.start_post_analyze(
         tab_id,
         updated,

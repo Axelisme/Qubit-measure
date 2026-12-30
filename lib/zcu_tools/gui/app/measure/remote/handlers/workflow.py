@@ -28,7 +28,7 @@ from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from ..form_errors import recipe_form_errors
 from ..form_observation import FormObservation, form_observation
 from ..workflow_types import project_record, project_status
-from ._common import follow_workflow
+from ._common import unknown_tab
 from ._draft_ops import decode_draft_ops
 from ._wire_values import cancel_scope_arguments
 
@@ -68,7 +68,7 @@ def _tab(control: WorkflowControlFacet, tab_id: str) -> WorkflowTabSnapshot:
     for tab in control.tabs():
         if tab.tab_id == tab_id:
             return tab
-    raise RemoteError(ErrorCode.INVALID_PARAMS, f"Unknown workflow tab: {tab_id}")
+    raise unknown_tab(tab_id)
 
 
 def _run(control: WorkflowControlFacet, run_id: str) -> WorkflowTabSnapshot:
@@ -164,7 +164,7 @@ def h_workflow_start(
     control = adapter.workflow_control
     _tab(control, tab_id)
     with _workflow_errors():
-        show_plan = partial(follow_workflow, adapter, tab_id, "plan")
+        show_plan = partial(adapter.render_view.select_workflow_form, tab_id, "plan")
         operation = _valid(control.start(tab_id, before_submit=show_plan))
     return {
         "tab_id": tab_id,
@@ -187,7 +187,7 @@ def _replace_sources(
     _tab(control, tab_id)
     with _workflow_errors():
         replace(tab_id)
-    follow_workflow(adapter, tab_id, "plan")
+    adapter.render_view.select_workflow_form(tab_id, "plan")
     env = control.form_env(tab_id, "plan")
     plan = control.form_state(tab_id, "plan")
     tunables = control.form_state(tab_id, "tunables")
@@ -235,7 +235,7 @@ def h_workflow_tunables(
     with _workflow_errors():
         tab = _run(control, run_id)
         ops = decode_draft_ops(params["batch"])
-        follow_workflow(adapter, tab.tab_id, "tunables")
+        adapter.render_view.select_workflow_form(tab.tab_id, "tunables")
         applied = control.apply_tunables(run_id, ops, actor=Actor("agent", "rpc"))
         snapshot = _valid(applied)
     return {

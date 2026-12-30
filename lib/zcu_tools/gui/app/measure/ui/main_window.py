@@ -208,6 +208,9 @@ class MainWindow(QMainWindow):
 
         # --- tab widget ---
         self._tabs = self._build_experiment_tabs()
+        # Tab index when a reload began; kept across Retry reload. Qt gives -1 only
+        # while no tab is open, and then a reload rebuilds none.
+        self._shown_before_reload = -1
         # While no experiment tab is open, the area tells the user the next step.
         self._empty_hint = QLabel("")
         self._empty_hint.setObjectName("empty_tabs_hint")
@@ -371,7 +374,9 @@ class MainWindow(QMainWindow):
     def _cleanup_bus_subscriptions(self, *_args: object) -> None:
         self._events.close()
 
-    def add_tab_widget(self, tab_id: str, adapter_name: str) -> None:
+    def add_tab_widget(
+        self, tab_id: str, adapter_name: str, *, show: bool = True
+    ) -> None:
         logger.info("_on_bus_tab_added: tab_id=%r adapter=%r", tab_id, adapter_name)
         if tab_id in self._tab_widgets:
             return
@@ -388,14 +393,14 @@ class MainWindow(QMainWindow):
         tab_w = ExpTabWidget(
             tab_id, self._ctrl, caps, dialog_presenter=self._dialog_presenter
         )
-        # Attach before currentChanged projects the displayed cfg diagnostic.
         tab_w.set_writable(
             writable=self._ctrl.control_identity.status().holder == "gui"
         )
         tab_w.attach(snapshot, self._tab_actions)
         self._tab_widgets[tab_id] = tab_w
         self._tabs.addTab(tab_w, tab_label)
-        self._tabs.setCurrentWidget(tab_w)
+        if show:
+            self._tabs.setCurrentWidget(tab_w)
         self._refresh_empty_hint()
 
         self._toolbar.set_new_tab_enabled(enabled=True)
@@ -420,15 +425,12 @@ class MainWindow(QMainWindow):
             tab_w.deleteLater()
         self._refresh_empty_hint()
 
-    def select_tab_widget(self, tab_id: str) -> None:
-        self._tabs.setCurrentWidget(self._tab_widgets[tab_id])
-
     def select_tab_pane(
         self,
         tab_id: str,
         pane: Literal["run", "analysis", "post_analysis", "data"] | None,
     ) -> None:
-        """Follow an explicit command, including on the already active tab."""
+        """Show tab_id; see RenderView.select_tab_pane."""
         widget = self._tab_widgets[tab_id]
         if self._workflow_mode:
             self.toggle_workflows()
@@ -783,7 +785,6 @@ class MainWindow(QMainWindow):
         assert tab_bar is not None
         tab_bar.tabMoved.connect(self._on_tab_moved)
         tabs.tabCloseRequested.connect(self._on_tab_close_requested)
-        tabs.currentChanged.connect(self._on_current_tab_changed)
         return tabs
 
     def _install_workflow_views(self) -> None:
@@ -868,7 +869,9 @@ class MainWindow(QMainWindow):
             return
         try:
             if self._ctrl.can_retry_experiment_reload():
-                self._present_reload_report(self._ctrl.retry_experiment_reload())
+                report = self._ctrl.retry_experiment_reload()
+                self._show_rebuilt_tab(report)
+                self._present_reload_report(report)
                 return
             preview = self._ctrl.prepare_experiment_reload()
         except Exception as exc:
@@ -895,7 +898,10 @@ class MainWindow(QMainWindow):
             if not confirmed or self._shutdown_requested or self._closing:
                 return
             try:
-                self._present_reload_report(self._ctrl.reload_experiments(preview))
+                self._shown_before_reload = self._tabs.currentIndex()
+                report = self._ctrl.reload_experiments(preview)
+                self._show_rebuilt_tab(report)
+                self._present_reload_report(report)
             except Exception as exc:
                 logger.exception("confirmed experiment reload failed")
                 self.show_error_dialog("Experiment reload failed", str(exc))
@@ -920,10 +926,21 @@ class MainWindow(QMainWindow):
         ):
             return
         try:
-            self._present_reload_report(self._ctrl.retry_skipped_experiment_tabs())
+            shown = self._tabs.currentWidget()
+            report = self._ctrl.retry_skipped_experiment_tabs()
+            if shown is not None:
+                self._tabs.setCurrentWidget(shown)
+            self._present_reload_report(report)
         except Exception as exc:
             logger.exception("skipped-tab recovery failed")
             self.show_error_dialog("Tab recovery failed", str(exc))
+
+    def _show_rebuilt_tab(self, report: ReloadReport) -> None:
+        """Return to the tab shown when the reload began, unless it was skipped."""
+        if report.rebuilt_tabs:
+            tab_id = report.rebuilt_tabs[self._shown_before_reload]
+            if tab_id is not None:
+                self._tabs.setCurrentWidget(self._tab_widgets[tab_id])
 
     def _present_reload_report(self, report: ReloadReport) -> None:
         # Tabs mount while catalog switching still blocks admission. Reproject
@@ -934,9 +951,6 @@ class MainWindow(QMainWindow):
             retry_catalog=self._ctrl.can_retry_experiment_reload(),
             skipped_count=self._ctrl.skipped_experiment_tab_count(),
         )
-        active = self._ctrl.tab_control.get_active_tab_id()
-        if active is not None and active in self._tab_widgets:
-            self._tabs.setCurrentWidget(self._tab_widgets[active])
         if report.catalog_error:
             action = (
                 "Restart is required; the RAM snapshot will be lost."
@@ -1016,15 +1030,6 @@ class MainWindow(QMainWindow):
             ):
                 tab_ids.append(widget.tab_id)
         self._ctrl.tab_control.reorder_tabs(tab_ids)
-
-    def _on_current_tab_changed(self, index: int) -> None:
-        widget = self._tabs.widget(index)
-        if not isinstance(widget, ExpTabWidget):
-            return
-        if not self._ctrl.tab_control.has_tab(widget.tab_id):
-            return
-        if self._ctrl.control_identity.status().holder == "gui":
-            self._ctrl.tab_control.set_active_tab(widget.tab_id)
 
     def _resolve_tab_widget(self, tab_id: str, action: str) -> ExpTabWidget | None:
         """Look up the widget; log + bail if tab_id is unknown to the controller."""
@@ -1222,9 +1227,9 @@ class MainWindow(QMainWindow):
         """Read visible labels, status and dialogs as a JSON-friendly ViewSnapshot.
 
         Entry and Point text comes directly from the persistent visible labels.
-        tab_ids and active_tab_id are sourced from State via ctrl.tab_control
-        rather than _tab_widgets, so ghost widget entries that have diverged from
-        State never leak into the projection (ADR-0068 view = second SSOT reader).
+        tab_ids come from State. active_tab_id is the window's current tab, or
+        None when State does not know it, so ghost widget entries never leak into
+        the projection (ADR-0068 view = second SSOT reader).
         """
         # State.tabs is the single SSOT for which tabs exist.
         state_tab_ids: list[str] = self._ctrl.tab_control.list_tab_ids()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict, replace
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -22,6 +22,7 @@ from zcu_tools.gui.app.measure.writeback import (
     writeback_kind,
 )
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
+from zcu_tools.gui.remote.wire import optional_int
 from zcu_tools.gui.session.library_entry import LibraryEntryInvalid
 
 if TYPE_CHECKING:
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 
 from ..form_errors import recipe_form_errors
 from ..form_observation import entry_invalid_to_remote
-from ._common import follow_tab, require_tab_admission
+from ._common import require_tab, require_tab_admission
 from ._draft_ops import decode_draft_ops
 from ._wire_values import coerce_wire_value, context_wire_value
 
@@ -106,10 +107,8 @@ def h_tab_writeback_preview(
             ErrorCode.INVALID_PARAMS,
             f"invalid subtab_id {subtab_id!r}; expected one of {sorted(_VALID_WRITEBACK_SUBTABS)}",
         )
-    if not adapter.writeback_control.has_tab(tab_id):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown tab_id: {tab_id!r}")
-    # tolerated(cast): ParamSpec validates optional INTEGER; Mapping retains object values.
-    operation_id = cast(int | None, params.get("operation_id"))
+    require_tab(adapter, tab_id)
+    operation_id = optional_int(params, "operation_id")
     if operation_id is not None:
         adapter.run_analyze_control.require_analysis_operation(
             tab_id, subtab_id, operation_id
@@ -228,7 +227,7 @@ def h_tab_writeback_apply(
             for stage in stages
         )
     if writes:
-        follow_tab(adapter, tab_id, writes[-1].pane)
+        adapter.render_view.select_tab_pane(tab_id, writes[-1].pane)
     try:
         with recipe_form_errors():
             result = control.submit_writeback(tab_id, writes)

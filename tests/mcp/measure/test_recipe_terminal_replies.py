@@ -75,10 +75,15 @@ def test_global_status_discovers_latest_terminal_recipes_and_retains_older_ids(
     client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
     client.transport.replies.update(
         {
-            "state.has_project": {"ok": True, "result": {"value": False}},
-            "state.has_active_context": {"ok": True, "result": {"value": False}},
-            "state.has_soc": {"ok": True, "result": {"value": False}},
-            "context.active": {"ok": True, "result": {"label": None}},
+            "state.readiness": {
+                "ok": True,
+                "result": {
+                    "entry": False,
+                    "active_context": False,
+                    "soc": False,
+                    "point": None,
+                },
+            },
             "device.list": {"ok": True, "result": {"devices": []}},
             "operation.active": {"ok": True, "result": {"operations": []}},
         }

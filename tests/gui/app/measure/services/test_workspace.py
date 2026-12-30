@@ -80,26 +80,23 @@ def test_workspace_roundtrip_keeps_raw_and_independent_selection() -> None:
     }
 
 
-def test_new_tab_owns_active_tab_and_event() -> None:
+def test_new_tab_announces_the_tab() -> None:
     svc, state, tabs, bus = make_service()
     events: list[TabAddedPayload] = []
     bus.subscribe(TabAddedPayload, events.append)
     add_tab(state, "tab-1", "fake")
     tabs.new_tab.return_value = "tab-1"
     assert svc.new_tab("fake") == "tab-1"
-    assert state.active_tab_id == "tab-1"
     assert events == [TabAddedPayload(tab_id="tab-1", adapter_name="fake")]
 
 
 def test_capture_session_returns_payload_without_disk() -> None:
     svc, state, _, _ = make_service()
     add_tab(state, "tab-1", "fake")
-    state.active_tab_id = "tab-1"
     session = svc.capture_session()
     assert isinstance(session, WorkspaceSnapshot)
     assert session.tabs[0].adapter_name == "fake"
     assert session.tabs[0].form_input == {"data": {"x": 1}, "selections": []}
-    assert session.active_tab_index == 0
     captured = session.tabs[0].form_input
     assert captured is not None
     captured.clear()
@@ -113,21 +110,18 @@ def test_reorder_tabs_updates_capture_session_order() -> None:
     svc, state, _, _ = make_service()
     add_tab(state, "tab-a", "fake-a")
     add_tab(state, "tab-b", "fake-b")
-    state.active_tab_id = "tab-a"
     svc.reorder_tabs(["tab-b", "tab-a"])
     session = svc.capture_session()
     assert [tab.adapter_name for tab in session.tabs] == ["fake-b", "fake-a"]
-    assert session.active_tab_index == 1
 
 
 def test_apply_invalid_configuration_returns_typed_issue() -> None:
-    svc, state, tabs, _ = make_service()
+    svc, _, tabs, _ = make_service()
     tabs.new_tab.side_effect = ValueError("bad defaults")
     session = WorkspaceSnapshot(
-        tabs=(WorkspaceTab(adapter_name="fake", form_input={}),), active_tab_index=0
+        tabs=(WorkspaceTab(adapter_name="fake", form_input={}),)
     )
     report = svc.apply_session(session)
     assert report.restored_tabs == 0
     assert report.rejected_tabs[0].subject == "fake"
     assert "bad defaults" in report.rejected_tabs[0].message
-    assert state.active_tab_id is None

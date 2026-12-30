@@ -14,6 +14,7 @@ from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.mcp.measure.session import GuiRpcError
 
 from tests.gui._predictor_fakes import FailingPredictorService
+from tests.gui.app.measure.remote._helpers import make_view
 
 from ._helpers import call, mcp_client, open_client
 
@@ -38,7 +39,10 @@ def simulator(qapp, tmp_path: Path):
         project_root=str(tmp_path),
     )
     adapter = RemoteControlAdapter(
-        controller, ControlOptions(port=0), controller.owner_scheduler
+        controller,
+        ControlOptions(port=0),
+        controller.owner_scheduler,
+        render_view=make_view(),
     )
     adapter.start()
     sock = open_client(adapter.port)

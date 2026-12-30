@@ -7,6 +7,7 @@ from typing import Literal, Self
 import pytest
 from pydantic import Field, field_validator, model_validator
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
+from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.expected_error import ExpectedErrorCategory, InvalidInputError
 from zcu_tools.gui.session.context_types import (
     ContextSourceFault,
@@ -19,6 +20,7 @@ from zcu_tools.gui.session.parameter_capture import (
 )
 from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import (
+    LibraryContent,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -690,3 +692,126 @@ def test_library_key_keeps_bare_component_distinct_from_same_named_role(
     assert context.value("$coupler.rate") == (
         5100.0 if role_target == "coupler" else 4300.0
     )
+
+
+def raw_capture(
+    source: tuple[ParameterDocument, LibrarySnapshot],
+    ext: dict[str, YamlValue],
+    **components: YamlValue,
+) -> DocumentSetCapture:
+    """Capture undecoded point content, so invalid values stay until they are read."""
+    point, library = source
+    root = point.model_dump(mode="python", serialize_as_any=True)
+    root["general"]["ext"] = ext
+    root["components"] |= components
+    return DocumentSetCapture(
+        point=ParameterContent(root),
+        library=library,
+        target=DocumentSetRef(entry_name="entry", point="working"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "named"),
+    [
+        ((), "nonempty array"),
+        (("md", "rate"), "segment 'md'"),
+        ((0, "rate"), "segment 0"),
+        (("target", "missing"), "segment 'missing'"),
+        (("point", "", "components"), "segment ''"),
+        (("point", "components", "Q9", False), "segment 'Q9'"),
+        (("point", "components", "Q1", "rate", "child"), "segment 'child'"),
+        (("point", "general", "ext", "list", -1), "segment -1"),
+        (("point", "general", "ext", "list", 9), "segment 9"),
+        (("point", "general", "ext", "list", True), "segment True"),
+        (("point", "general", "ext", "list", "1"), "segment '1'"),
+        (("library", "components", "Q1", "missing", "freq"), "segment 'missing'"),
+    ],
+)
+def test_snapshot_path_error_names_the_first_unreadable_segment(
+    source: tuple[ParameterDocument, LibrarySnapshot],
+    path: tuple[str | int, ...],
+    named: str,
+) -> None:
+    with pytest.raises(InvalidInputError, match=named):
+        raw_capture(source, {"list": [1, 2]}).snapshot_value(path)
+
+
+def test_bad_snapshot_path_is_reported_before_an_unselected_source_fault(
+    source: tuple[ParameterDocument, LibrarySnapshot], tmp_path: Path
+) -> None:
+    fault = ContextSourceFault("point", tmp_path / "parameters.yaml", "OSError", "gone")
+    with pytest.raises(InvalidInputError, match="segment 'missing'"):
+        capture(source, faults=(fault,)).snapshot_value(("target", "missing"))
+
+
+def test_snapshot_path_names_a_section_the_document_lacks(
+    source: tuple[ParameterDocument, LibrarySnapshot],
+) -> None:
+    captured = DocumentSetCapture(
+        point=ParameterContent({"components": {}}), library=source[1], target=None
+    )
+    with pytest.raises(InvalidInputError, match="segment 'general'"):
+        captured.snapshot_value(("point", "general", "description"))
+
+
+def test_snapshot_path_checks_only_the_value_it_selects(
+    source: tuple[ParameterDocument, LibrarySnapshot],
+) -> None:
+    library = LibrarySnapshot.from_content(
+        LibraryContent(
+            {
+                "format": "zcu.module-library",
+                "format_version": "3.0",
+                "components": {
+                    "Q1": {"pi": {"type": "pulse", "freq": 100.0, "gain": "bad"}}
+                },
+            }
+        )
+    )
+    bad: YamlValue = {
+        "kind": "capture/drive",
+        "rate": 1.0,
+        "sense": 42,
+        "module": {"x180": 42},
+    }
+    captured = raw_capture((source[0], library), {}, Q3=bad)
+    drive = ("point", "components", "Q3")
+    pulse = ("library", "components", "Q1", "pi")
+
+    assert captured.snapshot_value((*drive, "rate")) == 1.0
+    assert captured.snapshot_value((*pulse, "freq")) == 100.0
+    for path in ((*drive, "sense"), (*drive, "module", "x180"), drive):
+        with pytest.raises(ValueError, match="Q3"):
+            captured.snapshot_value(path)
+    for path in ((*pulse, "gain"), pulse):
+        with pytest.raises(ValueError, match="valid number"):
+            captured.snapshot_value(path)
+
+
+def test_summary_checks_the_fields_it_shows_and_not_what_it_describes(
+    source: tuple[ParameterDocument, LibrarySnapshot],
+) -> None:
+    class CaptureTrace(ComponentSchema):
+        trace: list[float]
+        scale: float
+
+    def summarize(scale: YamlValue) -> object:
+        trace: YamlValue = {"kind": "capture/trace", "trace": ["x"], "scale": scale}
+        summary = raw_capture(source, {}, T1=trace).summarized_document(
+            lambda value: "described" if isinstance(value, list) else value
+        )
+        assert isinstance(summary, dict)
+        return summary["components"]["T1"]
+
+    component_registry.register("capture/trace", CaptureTrace)
+    try:
+        assert summarize(2.0) == {
+            "kind": "capture/trace",
+            "trace": "described",
+            "scale": 2.0,
+        }
+        with pytest.raises(ValueError, match="scale"):
+            summarize("not a float")
+    finally:
+        component_registry.unregister("capture/trace")

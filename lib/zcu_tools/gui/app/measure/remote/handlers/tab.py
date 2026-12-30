@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, TypedDict
 
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.app.measure.services.form_contracts import (
     CfgPreconditionError,
 )
+from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 if TYPE_CHECKING:
     from ..service import RemoteControlAdapter
 
 from ..save_types import project_raw_data_state, project_save_snapshot
-from ._common import follow_tab, render_view
+from ._common import require_tab
 
 
 def h_tab_new(
@@ -25,7 +26,7 @@ def h_tab_new(
     if name not in adapter.ctrl.get_adapter_names():
         raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown adapter: {name!r}")
     tab_id = adapter.tab_control.new_tab(name)
-    follow_tab(adapter, tab_id, None)
+    adapter.render_view.select_tab_pane(tab_id, None)
     return {"tab_id": tab_id}
 
 
@@ -38,7 +39,7 @@ def h_tab_open_file(
     if name not in adapter.ctrl.get_adapter_names():
         raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown adapter: {name!r}")
     outcome = adapter.tab_control.open_tab_from_file(name, str(params["data_path"]))
-    follow_tab(adapter, outcome.tab_id, None)
+    adapter.render_view.select_tab_pane(outcome.tab_id, None)
     return project_load_outcome(outcome)
 
 
@@ -46,8 +47,7 @@ def h_tab_close(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     tab_id = str(params["tab_id"])
-    if not adapter.tab_control.has_tab(tab_id):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown tab_id: {tab_id!r}")
+    require_tab(adapter, tab_id)
     from .lifecycle import require_idle, require_saved
 
     require_idle(adapter, tab_id)
@@ -61,9 +61,8 @@ def h_tab_set_active(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     tab_id = str(params["tab_id"])
-    if not adapter.tab_control.has_tab(tab_id):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown tab_id: {tab_id!r}")
-    adapter.tab_control.set_active_tab(tab_id)
+    require_tab(adapter, tab_id)
+    adapter.render_view.select_tab_pane(tab_id, None)
     return {"ok": True}
 
 
@@ -80,12 +79,9 @@ def h_tab_list_all(
         }
         for tid in adapter.tab_control.list_tab_ids()
     ]
-    # active_tab_id is a view projection (which tab the user is focused on),
-    # sourced from the RenderView snapshot, separate from the status tool.
-    active_tab_id = render_view(adapter).get_view_snapshot().get("active_tab_id")
     return {
         "tabs": tabs,
-        "active_tab_id": active_tab_id,
+        "active_tab_id": adapter.render_view.get_view_snapshot()["active_tab_id"],
         "running_tab_id": running_tab_id,
     }
 
@@ -157,8 +153,7 @@ def h_tab_snapshot(
         tab_ids = adapter.tab_control.list_tab_ids()
     else:
         tab_id = str(tab_id_raw)
-        if not adapter.tab_control.has_tab(tab_id):
-            raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown tab_id: {tab_id!r}")
+        require_tab(adapter, tab_id)
         tab_ids = [tab_id]
     return {"tabs": [tab_operation_state(adapter, tid) for tid in tab_ids]}
 
@@ -178,18 +173,15 @@ class TabParameterRead(TypedDict):
 
 
 def _parameter_query_strings(params: Mapping[str, object], name: str) -> list[str]:
-    """Validate a requested parameter path/reference array at the wire boundary."""
-    items = params.get(name)
-    if not isinstance(items, list):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"{name} must be a string array")
-    strings: list[str] = []
-    for item in items:
-        if not isinstance(item, str) or not item.strip():
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS, f"{name} must contain non-empty strings"
-            )
-        strings.append(item)
-    return strings
+    """Read a declared array, which validate_params leaves unchecked per element."""
+    items = params[name]
+    if not isinstance(items, list) or not all(
+        isinstance(item, str) and item.strip() for item in items
+    ):
+        raise RemoteError(
+            ErrorCode.INVALID_PARAMS, f"{name} must contain non-empty strings"
+        )
+    return items
 
 
 def h_tab_parameter_read(
@@ -208,9 +200,8 @@ def h_tab_parameter_read(
     precondition_failed.
     This read does not refresh any live-context or operation observation guard.
     """
-    tab_id = params.get("tab_id")
-    if not isinstance(tab_id, str) or not adapter.tab_control.has_tab(tab_id):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown tab_id: {tab_id!r}")
+    tab_id = str(params["tab_id"])
+    require_tab(adapter, tab_id)
     paths = _parameter_query_strings(params, "paths")
     module_refs = _parameter_query_strings(params, "module_refs")
     parameters = adapter.cfg_lookup(tab_id).env.parameters
@@ -238,40 +229,39 @@ def h_tab_parameter_read(
     return {"values": values, "modules": modules}
 
 
-def h_tab_refresh_sources(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
+def _replace_sources(
+    adapter: RemoteControlAdapter,
+    params: Mapping[str, object],
+    replace: Callable[[TabFormResource], object],
 ) -> Mapping[str, object]:
-    """Recapture tab sources on the owner thread, preserving all input.
+    """Replace the tab's sources, show its Run pane and return the new draft.
 
-    params requires tab_id. The
-    adapter retains resource ownership. Admission failures become remote cfg
-    errors; unexpected capture/factory failures propagate to dispatch. Return
-    the new input/values/errors projection and follow the Run pane on success.
+    A refused replacement becomes a remote cfg error and leaves the view alone;
+    unexpected capture failures propagate to dispatch.
     """
     from ..form_errors import cfg_error_to_remote
     from ..form_observation import form_observation
 
     tab_id = str(params["tab_id"])
+    require_tab(adapter, tab_id)
+    resource = adapter.cfg_lookup(tab_id)
     try:
-        resource = adapter.cfg_lookup(tab_id)
-        resource.refresh_sources()
+        replace(resource)
     except CfgPreconditionError as exc:
         raise cfg_error_to_remote(exc) from exc
-    follow_tab(adapter, tab_id, "run")
+    adapter.render_view.select_tab_pane(tab_id, "run")
     return dict(form_observation(resource.view()))
+
+
+def h_tab_refresh_sources(
+    adapter: RemoteControlAdapter, params: Mapping[str, object]
+) -> Mapping[str, object]:
+    """Recapture the tab's sources and keep all input."""
+    return _replace_sources(adapter, params, TabFormResource.refresh_sources)
 
 
 def h_tab_reset_cfg(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    from ..form_errors import cfg_error_to_remote
-    from ..form_observation import form_observation
-
-    tab_id = str(params["tab_id"])
-    try:
-        resource = adapter.cfg_lookup(tab_id)
-        resource.reset()
-    except CfgPreconditionError as exc:
-        raise cfg_error_to_remote(exc) from exc
-    follow_tab(adapter, tab_id, "run")
-    return dict(form_observation(resource.view()))
+    """Recapture the tab's sources and rebuild its defaults."""
+    return _replace_sources(adapter, params, TabFormResource.reset)

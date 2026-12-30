@@ -1,9 +1,14 @@
 """Global-default and focused-only document selection through the context port."""
 
 import pytest
+from ruamel.yaml.error import YAMLError
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import InvalidInputError
-from zcu_tools.gui.session.context_types import DocumentSetRef
+from zcu_tools.gui.session.context_types import (
+    CommandOrigin,
+    DocumentSetRef,
+    PointCreateRequest,
+)
 from zcu_tools.gui.session.events import ContextSwitchedPayload
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
@@ -104,3 +109,86 @@ def test_document_commands_reject_nonfocused_point_without_effects(
         assert capture.value("Q1.rate") == 4300.0
     finally:
         subscription.unsubscribe()
+
+
+def clone_request(label: str, source: str) -> PointCreateRequest:
+    return PointCreateRequest(
+        label, "", CommandOrigin("gui"), mode="clone", clone_from=source
+    )
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "missing source",
+        "bad parameters",
+        "bad library",
+        "unreadable aliases",
+        "occupied",
+    ],
+)
+def test_failed_clone_keeps_the_selection_and_every_file(
+    selected: tuple[ContextService, BaseEventBus, ResultEntry], problem: str
+) -> None:
+    context, _, entry = selected
+    entry.new_point("source")
+    points = entry.result_path / "points"
+    if problem == "bad parameters":
+        (points / "source/parameters.yaml").write_text("{broken")
+    elif problem == "bad library":
+        (points / "source/library.yaml").write_text("modules: [")
+    elif problem == "unreadable aliases":
+        (points / "source/aliases.yaml").mkdir()
+    elif problem == "occupied":
+        (points / "copy").mkdir()
+        (points / "copy/notes.txt").write_text("keep me")
+    binding = context.get_source_binding()
+    files = {path: path.read_bytes() for path in points.rglob("*") if path.is_file()}
+
+    source = "missing" if problem == "missing source" else "source"
+    with pytest.raises((OSError, YAMLError, InvalidInputError)):
+        context.new_point(clone_request("copy", source))
+
+    assert context.current_point_label() == "first"
+    assert context.get_source_binding() == binding
+    assert {
+        path: path.read_bytes() for path in points.rglob("*") if path.is_file()
+    } == files
+
+
+def test_point_without_a_library_file_can_be_cloned_and_used(
+    selected: tuple[ContextService, BaseEventBus, ResultEntry],
+) -> None:
+    context, _, entry = selected
+    entry.new_point("source")
+    points = entry.result_path / "points"
+    (points / "source/library.yaml").unlink()
+
+    context.new_point(clone_request("copy", "source"))
+    for label in ("copy", "source"):
+        context.use_point(label)
+        capture = context.read_context(point=label)
+        assert capture.value("Q1.rate") == 4300.0
+        assert capture.library.module_keys() == ()
+        assert not (points / label / "library.yaml").exists()
+
+
+def test_new_and_use_act_on_the_entry_opened_last(
+    selected: tuple[ContextService, BaseEventBus, ResultEntry],
+) -> None:
+    context, _, first = selected
+    second = ResultEntry.create(
+        "second",
+        result_root=first.result_path.parent,
+        database_root=first.database_path.parent,
+    )
+    second.new_point("shared")
+    first.new_point("shared")
+    context.install_entry(second)
+
+    assert context.current_point_label() is None
+    assert context.use_point("shared").entry_name == "second"
+    context.new_point(clone_request("next", "shared"))
+
+    assert second.list_points() == ["next", "shared"]
+    assert first.list_points() == ["first", "shared"]

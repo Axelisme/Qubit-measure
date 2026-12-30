@@ -90,6 +90,11 @@ def test_library_change_applies_isolated_put_replace_rename_and_delete(
 
     with pytest.raises(KeyError):
         replace(update, action="replace", new_path=moved_path).apply(library)
+    with pytest.raises(KeyError):
+        LibraryChange(
+            kind=change.kind, action="rename", path=change.path, new_path=moved_path
+        ).apply(library)
+    assert library.document().components == {}
     with pytest.raises(ValueError, match="destination already exists"):
         LibraryChange(
             kind=change.kind, action="rename", path=change.path, new_path=moved_path

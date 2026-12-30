@@ -31,6 +31,7 @@ from tests.gui._png import png_size, reading_png_size
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._operation_plots import attachment as plot_attachment
 from tests.gui.app.measure._workflow_ask import AskAuthor, Decision
+from tests.gui.app.measure.remote._helpers import make_view
 from tests.mcp.measure._support import make_client
 from tests.program._profiles import load_soccfg
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
@@ -89,7 +90,10 @@ def workflow_rpc(qapp, tmp_path):
         )
     )
     remote = RemoteControlAdapter(
-        controller, ControlOptions(port=0), ImmediateScheduler()
+        controller,
+        ControlOptions(port=0),
+        ImmediateScheduler(),
+        render_view=make_view(),
     )
     rpc = FormRpc(remote)
     try:

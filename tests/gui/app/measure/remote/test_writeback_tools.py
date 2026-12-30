@@ -221,31 +221,6 @@ def test_destination_context_projection_does_not_hide_programmer_errors():
     assert exc_info.value is error
 
 
-def test_preview_delegates_to_writeback_control_without_ctrl_fallback():
-    ctrl = _ctrl()
-    writeback_control = _ctrl().writeback_control
-    tab_control = ctrl.tab_control
-    ctrl.writeback_control = writeback_control
-    # preview now reads via tab_control snapshot (pane-qualified), not directly via writeback_control items
-    # but still requires writeback_control.has_tab for existence check
-    ctrl.tab_control.has_tab = MagicMock(
-        side_effect=AssertionError(
-            "tab.writeback_preview must use writeback_control/tab_control"
-        )
-    )
-
-    res = _dispatch(
-        ctrl, "tab.writeback_preview", {"tab_id": "t", "subtab_id": "analysis"}
-    )
-
-    assert res["has_draft"] is True
-    # has_tab still via writeback_control
-    writeback_control.has_tab.assert_called_once_with("t")
-    # snapshot via tab_control
-    tab_control.get_tab_snapshot.assert_called_with("t")
-    ctrl.tab_control.has_tab.assert_not_called()
-
-
 # ---------------------------------------------------------------------------
 # Complex parameter preview encodes proposed_value as {"__complex__": [re, im]}.
 # ---------------------------------------------------------------------------

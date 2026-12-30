@@ -5,16 +5,17 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
+from zcu_tools.gui.remote.wire import optional_int
 
 if TYPE_CHECKING:
     from ..service import RemoteControlAdapter
 
 from ..dialogs import DialogName
 from ..guide_types import AdapterGuideView
-from ._common import render_view
+from ._common import require_tab
 
 
 def h_adapter_list(
@@ -58,7 +59,6 @@ def h_app_shutdown(
     require_idle(adapter)
     if not params["discard_unsaved"]:
         require_saved(adapter, adapter.tab_control.list_tab_ids())
-    render_view(adapter)  # Reject headless shutdown before accepting the command.
     return {"shutting_down": True, "pid": os.getpid()}
 
 
@@ -67,7 +67,7 @@ def h_open_dialog(
 ) -> Mapping[str, object]:
     """Open the catalog-validated name; fail unless Qt confirms it is visible."""
     name = DialogName(params["name"])
-    view = render_view(adapter)
+    view = adapter.render_view
     view.open_dialog(name)
     if name not in view.list_open_dialogs():
         raise RemoteError(
@@ -81,7 +81,7 @@ def h_dialog_screenshot(
 ) -> Mapping[str, object]:
     """Return the visible named window's PNG and size without presenting it."""
     name = DialogName(params["name"])
-    png = render_view(adapter).take_dialog_screenshot(name)
+    png = adapter.render_view.take_dialog_screenshot(name)
     return {"name": name.value, **_png_reply(png, description="dialog screenshot")}
 
 
@@ -115,12 +115,9 @@ def h_tab_get_figure(
             ErrorCode.INVALID_PARAMS,
             f"invalid subtab_id {subtab_id!r}; expected one of {sorted(_VALID_SUBTABS)}",
         )
-    if not adapter.tab_control.has_tab(tab_id):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown tab_id: {tab_id!r}")
-    # tolerated(cast): ParamSpec validates optional INTEGER; Mapping retains object values.
-    operation_id = cast(int | None, params.get("operation_id"))
-    # tolerated(cast): ParamSpec validates optional INTEGER; Mapping retains object values.
-    run_operation_id = cast(int | None, params.get("run_operation_id"))
+    require_tab(adapter, tab_id)
+    operation_id = optional_int(params, "operation_id")
+    run_operation_id = optional_int(params, "run_operation_id")
     if operation_id is not None and run_operation_id is not None:
         raise RemoteError(
             ErrorCode.INVALID_PARAMS, "Operation tokens are mutually exclusive"
@@ -154,7 +151,7 @@ def h_tab_get_figure(
         adapter.run_analyze_control.require_analysis_operation(
             tab_id, subtab_id, operation_id
         )
-    png = render_view(adapter).take_figure_screenshot_for_subtab(tab_id, subtab_id)
+    png = adapter.render_view.take_figure_screenshot_for_subtab(tab_id, subtab_id)
     return _png_reply(
         png, description="figure screenshot", out_path=params.get("out_path")
     )

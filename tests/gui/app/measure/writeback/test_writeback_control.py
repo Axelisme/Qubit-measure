@@ -404,11 +404,6 @@ def test_named_writes_skip_a_pane_without_a_draft(
     assert session.facet.named_writes("tab-1", None, None) == (everything, post)
 
 
-def test_has_tab_reads_state(control_session: ControlSession) -> None:
-    assert control_session.facet.has_tab("tab-1")
-    assert not control_session.facet.has_tab("missing")
-
-
 @pytest.mark.parametrize("pane", ["analysis", "post_analysis"])
 @pytest.mark.parametrize("fails", [False, True])
 def test_submit_publishes_shared_draft_once_even_after_a_refused_edit(
