@@ -16,11 +16,6 @@ from zcu_tools.simulate.evolution import (
 
 from tests.simulate.evolution.contract.accuracy_cases import accuracy_case
 from tools.family_pareto_inputs import Input, Scene, freeze_records
-from tools.git_provenance import TestedState
-
-PARETO_TESTED_STATE = TestedState(
-    "fixture-head", "fixture-tree", True, "/fixture/checkout"
-)
 
 
 def static_density(scene: Scene) -> NDArray[np.complex128]:

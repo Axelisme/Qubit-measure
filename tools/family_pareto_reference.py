@@ -85,11 +85,10 @@ def load_references(
     numeric cache. No cache directory is created. Missing cache configuration raises
     ValueError. Loaded convergence errors must be finite and at most 2e-6;
     invalid convergence and other codec/I/O errors propagate immediately.
-    Return ready references only when the entire selection succeeds. Both
-    check-references and run_table use this preflight.
+    Return ready references only when the entire selection succeeds.
     """
     if cache.directory is None:
-        raise ValueError("cache-only reference loading requires --reference-cache DIR")
+        raise ValueError("cache-only reference loading requires a directory")
     references: dict[str, ReferenceResult] = {}
     missing: list[tuple[Input, str]] = []
     prepared = []
