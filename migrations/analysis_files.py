@@ -3,11 +3,11 @@
 import argparse
 import filecmp
 import json
-import os
 import shutil
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
@@ -25,6 +25,7 @@ from zcu_tools.resources.predictor_file import (
     validate_predictor_file,
 )
 from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
+from zcu_tools.utils import atomic_replace
 
 type JsonRow = dict[str, JsonValue]
 
@@ -120,6 +121,8 @@ def _dispersive(raw: JsonValue) -> DispersiveFile:
 def _t1_text(raw: JsonValue) -> str:
     """Return a zcu.t1-curve v2 document with the fitted values unchanged."""
     fit = _T1Fit.model_validate(raw)
+    if "Temp" not in fit.params or len(fit.params) < 2:
+        raise ValueError("params needs Temp and at least one mechanism")
     stderr = fit.stderr or {}
     document = {
         "format": "zcu.t1-curve",
@@ -320,12 +323,15 @@ def _replace(
 
 
 def _write(path: Path, content: bytes) -> None:
-    temporary = path.with_name(f"{path.name}.new")
+    temporary: Path | None = None
     try:
-        temporary.write_bytes(content)
-        os.replace(temporary, path)
+        with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(content)
+        atomic_replace(temporary, path)
     finally:
-        temporary.unlink(missing_ok=True)
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def _device(text: str) -> tuple[str, str]:

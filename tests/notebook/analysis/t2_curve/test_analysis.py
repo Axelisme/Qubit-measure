@@ -119,6 +119,22 @@ def test_fit_weighs_rows_by_propagated_error_and_crowding() -> None:
     assert fit.values["A_phi"] == pytest.approx(expected, rel=1e-6)
 
 
+def test_a_missing_error_column_leaves_the_other_error_in_charge() -> None:
+    samples = make_samples({"A_phi": 3e-6})
+    samples["t2e_us"] *= np.linspace(0.8, 1.1, FLUXS.size)
+    samples["t2e_err_us"] = np.linspace(0.1, 2.0, FLUXS.size)
+
+    fit = fit_t2(samples, PARAMS, {"A_phi": 1e-6})
+    table = probe_t2(samples, PARAMS, "A_phi")
+
+    gamma = 1 / samples["t2e_us"] - 1 / (2 * samples["t1_us"])
+    sigma = samples["t2e_err_us"] / samples["t2e_us"] ** 2
+    unit = t2_rates(PARAMS, FLUXS, {"A_phi": 1.0})["A_phi"].to_numpy()
+    expected = np.sum(unit * gamma / sigma**2) / np.sum((unit / sigma) ** 2)
+    assert fit.values["A_phi"] == pytest.approx(expected, rel=1e-6)
+    np.testing.assert_allclose(table["gamma_phi_err"], sigma[table.index])
+
+
 @pytest.mark.parametrize("column", ["flux", "t1_us", "t2e_us"])
 def test_rows_without_a_measurement_are_named(column: str) -> None:
     samples = make_samples(TRUTH)

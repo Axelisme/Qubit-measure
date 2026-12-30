@@ -128,9 +128,9 @@ if apply_f01_correction:
 
 # Pair T1 with T2
 
-A workflow writes T1 and T2 of one flux in one row. Single Runs write them in
-separate rows, so join rows whose flux agrees to 1e-4 Φ0 and take the first
-value of each column. Fluxes that differ by a whole period are equivalent;
+A workflow writes T1 and T2 of one flux in one row, and every such row counts.
+Single Runs write them in separate rows, so join those whose flux agrees to
+1e-4 Φ0 and take the first value of each column. Fluxes that differ by a whole period are equivalent;
 shift each one into the window first.
 
 ```python
@@ -139,12 +139,15 @@ max_relative_error = 0.5
 
 samples["flux"], _, inside = zfit.align_flux_to_window(samples["flux"].to_numpy(), window)
 columns = ["flux", "t1_us", "t1_err_us", "t2e_us", "t2e_err_us"]
-pairs = samples[inside].groupby(samples["flux"].round(4), as_index=False)[columns].first()
+near = samples[inside]
+whole = near["t1_us"].notna() & near["t2e_us"].notna()
+joined = near[~whole].groupby(near["flux"].round(4))[columns].first()
+pairs = pd.concat([near.loc[whole, columns], joined]).sort_values("flux", ignore_index=True)
 t2 = pairs[
     (pairs["t2e_us"] < 2 * pairs["t1_us"])  # also drops a flux without T1 or T2
     & ~(pairs["t2e_err_us"] >= max_relative_error * pairs["t2e_us"])
 ]
-print(len(t2), "of", int(pairs["t2e_us"].notna().sum()), "T2 fluxes selected")
+print(len(t2), "of", int(pairs["t2e_us"].notna().sum()), "T2 rows selected")
 display(pairs)
 
 fig, ax = zt2.plot_t2(pairs)

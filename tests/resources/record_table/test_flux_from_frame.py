@@ -191,7 +191,17 @@ def test_nan_period_is_only_absent_after_flattening(flatten: bool) -> None:
             flux_from_frame(table)
 
 
-@pytest.mark.parametrize("raw", [{}, {"offset": None}, {"period": {}}, "frame"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {},
+        {"offset": None},
+        {"period": {}},
+        {"offset": None, "period": "bad"},
+        {"offset": None, "period": {"bias": "bad"}},
+        "frame",
+    ],
+)
 def test_malformed_nested_frame_never_uses_fallback(raw: object) -> None:
     with pytest.raises(ValueError, match=r"partial.*flux_frame"):
         flux_from_frame(

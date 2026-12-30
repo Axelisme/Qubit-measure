@@ -146,6 +146,8 @@ def test_annotations_and_unknown_sections_are_listed(
         ("fluxdep_fit", FLUXDEP_FIT, [], "--device"),
         ("dispersive", {"g": 0.07}, DEVICE, "bare_rf"),
         ("t1_curve_fit", {"params": {"Q_cap": None}}, DEVICE, "Q_cap"),
+        ("t1_curve_fit", {"params": {"Q_cap": 4e5}}, DEVICE, "Temp"),
+        ("t1_curve_fit", {"params": {"Temp": 0.06}}, DEVICE, "mechanism"),
     ],
 )
 def test_one_unusable_section_does_not_stop_the_others(
@@ -178,10 +180,13 @@ def test_version_1_t1_file_is_upgraded_and_backed_up(entry: Path) -> None:
         },
     )
     original = path.read_bytes()
+    neighbour = _write(entry / "t1_curve/Q4.json.new", "someone else's file")
+    kept = neighbour.read_bytes()
 
     assert _convert(entry) == 0
 
     assert json.loads(path.read_text()) == T1_V2
+    assert neighbour.read_bytes() == kept
     assert (entry.parent / "backup/t1_curve/Q4.json").read_bytes() == original
 
 

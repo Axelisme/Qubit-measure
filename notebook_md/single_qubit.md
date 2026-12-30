@@ -77,7 +77,7 @@ from zcu_tools.resources.context import (
     MetaDict,
     ModuleLibrary,
 )
-from zcu_tools.analysis.flux import FluxFrame, flux_from_device_values
+from zcu_tools.analysis.flux import FluxFrame
 from zcu_tools.resources.predictor_file import load_predictor_file
 from zcu_tools.experiment.utils import make_sweep
 from zcu_tools.notebook.utils import dump_device_info, gc_collect, savefig
@@ -1063,7 +1063,7 @@ flux_frame = predictor_file.flux.to_frame()
 
 
 def flux_at(value):  # Phi0, with every other instrument at zero
-    return flux_from_device_values(flux_frame, {"flux_yoko": value})
+    return flux_frame.offset + value / flux_frame.devices["flux_yoko"].period
 ```
 
 # Twotone Frequency

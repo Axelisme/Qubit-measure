@@ -129,7 +129,7 @@ max_relative_error = 0.25
 samples["flux"], _, inside = zfit.align_flux_to_window(samples["flux"].to_numpy(), window)
 t1 = samples[
     inside
-    & samples["t1_us"].notna()
+    & (samples["t1_us"] > 0)
     & ~(samples["t1_err_us"] >= max_relative_error * samples["t1_us"])
 ]
 print(len(t1), "of", int(samples["t1_us"].notna().sum()), "T1 rows selected")

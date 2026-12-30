@@ -91,10 +91,27 @@ def _measured(
     )
 
 
-def _given_errors(samples: pd.DataFrame, name: str) -> NDArray[np.float64]:
-    if name not in samples:
-        return np.full(len(samples), np.nan)
-    return samples[name].to_numpy(np.float64)
+def _given_errors(samples: pd.DataFrame, name: str) -> NDArray[np.float64] | None:
+    return samples[name].to_numpy(np.float64) if name in samples else None
+
+
+def _gamma_phi_error(
+    T1s: NDArray[np.float64],
+    T2s: NDArray[np.float64],
+    T1errs: NDArray[np.float64] | None,
+    T2errs: NDArray[np.float64] | None,
+) -> NDArray[np.float64]:
+    """Propagate the errors to 1/T2 - 1/(2 T1); None is left out, both None give NaN."""
+    parts = []
+    if T2errs is not None:
+        parts.append(T2errs / T2s**2)
+    if T1errs is not None:
+        parts.append(0.5 * T1errs / T1s**2)
+    return (
+        np.sqrt(np.sum(np.square(parts), axis=0))
+        if parts
+        else np.full(len(T2s), np.nan)
+    )
 
 
 def probe_t2(
@@ -126,9 +143,11 @@ def probe_t2(
         {
             "flux": fluxs,
             "gamma_phi": left,
-            "gamma_phi_err": np.hypot(
-                _given_errors(samples, "t2e_err_us") / T2s**2,
-                0.5 * _given_errors(samples, "t1_err_us") / T1s**2,
+            "gamma_phi_err": _gamma_phi_error(
+                T1s,
+                T2s,
+                _given_errors(samples, "t1_err_us"),
+                _given_errors(samples, "t2e_err_us"),
             ),
             "per_unit": unit,
             noise: left / np.where(sensitive, unit, np.nan),
@@ -155,7 +174,8 @@ def fit_t2(
 
     init gives a start value for each mechanism to include: A_phi, and n_th with
     resonator. t1_errors and t2_errors decide how missing t1_err_us and t2e_err_us
-    are filled, in us. options are the FitOptions: bounds, fixed, loss, weighting
+    are filled, in us; a column that samples does not have is left out of the
+    weights. options are the FitOptions: bounds, fixed, loss, weighting
     and max_nfev. The result table has gamma_phi and model in 1/us. Rows without a
     flux, T1 and T2, or with t2e_us at or above 2 t1_us, raise ValueError.
     """
@@ -172,15 +192,19 @@ def fit_t2(
 
     def errors(
         name: str, times: NDArray[np.float64], policy: MeasurementErrorPolicy | None
-    ) -> NDArray[np.float64]:
+    ) -> NDArray[np.float64] | None:
         given = _given_errors(samples, name)
+        if given is None:
+            return None
         return resolve_measurement_errors(
             times, given, policy=policy, flux_weights=weights, name=name
         ).effective_errors
 
-    sigma = np.hypot(
-        errors("t2e_err_us", T2s, t2_errors) / T2s**2,
-        0.5 * errors("t1_err_us", T1s, t1_errors) / T1s**2,
+    sigma = _gamma_phi_error(
+        T1s,
+        T2s,
+        errors("t1_err_us", T1s, t1_errors),
+        errors("t2e_err_us", T2s, t2_errors),
     )
     # Rows without any error estimate weigh as an error of 1 per us.
     sigma = np.where(np.isnan(sigma), 1.0, sigma)

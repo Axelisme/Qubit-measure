@@ -82,14 +82,12 @@ def _row_flux_frame(row: pd.Series) -> FluxFrame | None:
             and not _absent(value)
         }
         uncalibrated = _absent(offset)
-    if uncalibrated:
-        return None
     if not isinstance(periods, dict):
         raise ValueError("flux_frame.period must be a device mapping")
-    return FluxFrame(
-        _record_number(offset, "flux_frame.offset"),
-        {name: _device_frame(name, period) for name, period in periods.items()},
-    )
+    devices = {name: _device_frame(name, period) for name, period in periods.items()}
+    if uncalibrated:
+        return None
+    return FluxFrame(_record_number(offset, "flux_frame.offset"), devices)
 
 
 def _device_frame(name: str, period: object) -> DevicePeriod:

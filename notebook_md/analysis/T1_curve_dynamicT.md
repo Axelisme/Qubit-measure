@@ -31,6 +31,8 @@ jupyter:
 The steps are those of [T1 curve](T1_curve.md), which explains the model and
 the figures. Only the temperature differs: each sample uses `Eff_T(f01)`, and
 Purcell uses `Eff_T(bare_rf)`. The fit holds these temperatures.
+The fit is not saved: a T1 result file holds one temperature, and
+[T2 curve](T2_curve.md) reads the one that [T1 curve](T1_curve.md) saves.
 
 # Import
 
@@ -121,7 +123,7 @@ max_relative_error = 0.25
 samples["flux"], _, inside = zfit.align_flux_to_window(samples["flux"].to_numpy(), window)
 t1 = samples[
     inside
-    & samples["t1_us"].notna()
+    & (samples["t1_us"] > 0)
     & ~(samples["t1_err_us"] >= max_relative_error * samples["t1_us"])
 ]
 print(len(t1), "of", int(samples["t1_us"].notna().sum()), "T1 rows selected")
