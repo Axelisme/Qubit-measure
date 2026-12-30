@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
-from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from types import MappingProxyType
@@ -19,6 +17,8 @@ from zcu_tools.simulate.predictor import parameter_number
 from zcu_tools.simulate.transmon.predict import TransmonParameterValues
 from zcu_tools.utils import atomic_replace
 
+from .analysis_source import AnalysisSource
+
 
 @dataclass(frozen=True)
 class PredictorSource:
@@ -29,7 +29,8 @@ class PredictorSource:
     YYYY-MM-DDTHH:MM[:SS[.ffffff]] followed by Z or an offset of ±HH:MM.
     Only uppercase T separates date and time; fractional seconds use 1–6 digits.
     Calendar, time and offset values must be valid; other ISO forms are rejected.
-    Text is preserved verbatim. Validation and I/O functions check these fields.
+    Text is preserved verbatim. Validation and I/O functions check these fields
+    with the rules of AnalysisSource.
     """
 
     run_id: str | None
@@ -192,7 +193,7 @@ def _decode(value: object, *, for_read: bool = False) -> PredictorFile:
     flux = _decode_flux(document["flux"], allow_extra=for_read)
     if for_read:
         try:
-            source = _decode_source(document.get("source"), allow_extra=True)
+            source = _decode_source(document.get("source"))
         except ValueError:
             source = None
     else:
@@ -200,27 +201,9 @@ def _decode(value: object, *, for_read: bool = False) -> PredictorFile:
     return PredictorFile(model_name, params, flux, source)
 
 
-def _decode_source(value: object, *, allow_extra: bool = False) -> PredictorSource:
-    source = _fields(value, ("run_id", "created_at"), "source", allow_extra=allow_extra)
-    run_id = _nullable_text(source["run_id"], "source.run_id")
-    created_at = _nullable_text(source["created_at"], "source.created_at")
-    if created_at is not None:
-        if (
-            re.fullmatch(
-                r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}"
-                r"(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})",
-                created_at,
-            )
-            is None
-        ):
-            raise ValueError(
-                "source.created_at must be YYYY-MM-DDTHH:MM[:SS[.ffffff]] "
-                "with Z or ±HH:MM"
-            )
-        timestamp = datetime.fromisoformat(created_at)
-        if timestamp.utcoffset() is None:
-            raise ValueError("source.created_at must include a timezone")
-    return PredictorSource(run_id, created_at)
+def _decode_source(value: object) -> PredictorSource:
+    source = AnalysisSource.model_validate(value, extra="ignore")
+    return PredictorSource(source.run_id, source.created_at)
 
 
 def _decode_flux(value: object, *, allow_extra: bool = False) -> PredictorFlux:

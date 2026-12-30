@@ -42,7 +42,7 @@ Fluxdep record 另存被掃 device、原始 half、integer 與正的 period，�
 
 Reader 不自動解讀歷史 flat 或 v2 per-device frame，也不自動寫回升級。沒有 row frame 時（包括只有舊 flat 欄位的列），可在確認歷史校準與單位後明傳 fallback。已有 v2 per-device frame 時，先在分析副本轉成現行形狀，不能用 fallback 繞過。
 
-逐列的證據順序、nested／dotted 缺值及 fallback 契約見 [Record table〈作者 flux 換算〉](../../lib/zcu_tools/resources/record_table/README.md#作者-flux-換算)。獨立的 [flat v2 座標介面](../../lib/zcu_tools/resources/record_table/README.md#flat-v2-座標) 與 component schema v3 是不同版本線。
+逐列的證據順序、nested／dotted 缺值及 fallback 契約見 [Record table〈作者 flux 換算〉](../../lib/zcu_tools/resources/record_table/README.md#作者-flux-換算)。單儀器的 flat v2 座標介面和 component schema v3 是不同版本線，已於 2026-12-30 移除。
 
 ## 相關契約
 

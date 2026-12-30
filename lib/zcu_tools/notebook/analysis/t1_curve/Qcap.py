@@ -14,12 +14,12 @@ def charge_spectral_density(omega: float, Temp: float, EC: float) -> float: ...
 
 @overload
 def charge_spectral_density(
-    omega: NDArray[np.float64], Temp: float, EC: float
+    omega: NDArray[np.float64], Temp: float | NDArray[np.float64], EC: float
 ) -> NDArray[np.float64]: ...
 
 
 def charge_spectral_density(
-    omega: float | NDArray[np.float64], Temp: float, EC: float
+    omega: float | NDArray[np.float64], Temp: float | NDArray[np.float64], EC: float
 ) -> float | NDArray[np.float64]:
     """Unit-Q capacitive spectral rate in ns⁻¹ for omega (rad/ns), Temp (K), EC (GHz)."""
     therm_ratio = calc_therm_ratio(omega, Temp)
@@ -37,7 +37,7 @@ def calc_cap_dipole(
     params: tuple[float, float, float],
     n_elements: NDArray[np.complex128],
     omegas: NDArray[np.float64],
-    Temp: float,
+    Temp: float | NDArray[np.float64],
 ) -> NDArray[np.float64]:
     """Calculate the dipole of the charge operator.
 
@@ -58,7 +58,7 @@ def calc_Qcap_vs_omega(
     T1s: NDArray[np.float64],
     n_elements: NDArray[np.complex128],
     T1errs: None,
-    Temp: float = 20e-3,
+    Temp: float | NDArray[np.float64] = 20e-3,
 ) -> NDArray[np.float64]: ...
 
 
@@ -69,7 +69,7 @@ def calc_Qcap_vs_omega(
     T1s: NDArray[np.float64],
     n_elements: NDArray[np.complex128],
     T1errs: NDArray[np.float64],
-    Temp: float = 20e-3,
+    Temp: float | NDArray[np.float64] = 20e-3,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
 
 
@@ -79,9 +79,9 @@ def calc_Qcap_vs_omega(
     T1s: NDArray[np.float64],
     n_elements: NDArray[np.complex128],
     T1errs: NDArray[np.float64] | None = None,
-    Temp: float = 20e-3,
+    Temp: float | NDArray[np.float64] = 20e-3,
 ) -> NDArray[np.float64] | tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """freqs: GHz, T1s: ns, guess_Temp: K -> 1"""
+    """params: GHz, omegas: rad/ns, T1s: ns, Temp: K -> dimensionless Q_cap"""
     _EJ, _EC, _EL = params
 
     dipoles = calc_cap_dipole(params, n_elements, omegas, Temp)

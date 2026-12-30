@@ -38,7 +38,7 @@ Preprocess 顯示背景及 bare_rf 線。r_f 從資料的 `median_rf` 起調。g
 
 Export 需要 **Output:** 路徑和已接受的結果。用[共用輸出與寫回欄位](../analysis_project/README.md#選填的寫回目標)選 Output 以及選填的 Entry／Qubit。Output 留空時，Browse 依載入譜建議檔名（例如 `onetone_dispersive.json`）。欄位不齊或選擇無效時，按鈕停用並說明原因。改寫回目標不會清除譜或 fit。路徑只在本次 GUI 保留。
 
-已有 Output 時，保留其中的 `plot_transitions`，覆寫其餘內容。有寫回時，更新所選 global 元件的 `ext.g` 和 `ext.bare_rf`（GHz），保留其它欄位及 `ext` 內容。元件未宣告 `ext` 時兩份檔都不寫。若 global 已提交但 Output 寫檔失敗，訊息會列出已更新的元件與欄位。
+已有 Output 時整份覆寫，但只覆寫讀得到的 dispersive 檔，舊檔裡手寫的 `plot_transitions` 會消失。有寫回時，更新所選 global 元件的 `ext.g` 和 `ext.bare_rf`（GHz），保留其它欄位及 `ext` 內容。元件未宣告 `ext` 時兩份檔都不寫。若 global 已提交但 Output 寫檔失敗，訊息會列出已更新的元件與欄位。
 
 ## GUI 組裝與背景工作
 

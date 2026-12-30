@@ -28,105 +28,60 @@ jupyter:
 
 ```python
 %load_ext autoreload
-import os
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
 %autoreload 2
 import zcu_tools.notebook.analysis.plot as zp
 from zcu_tools.notebook.analysis.fluxdep.utils import FreqFluxDependVisualizer
-from zcu_tools.analysis.flux import DevicePeriod, FluxFrame, device_value_at_flux
-from zcu_tools.resources.qubit_params import QubitParams
-from zcu_tools.resources.record_table import (
-    JsonlRecordTable,
-    project_device_coordinates,
-    resolve_record_flux,
-    validate_record_table_v2,
-)
+from zcu_tools.resources.record_table import flux_from_frame
 from zcu_tools.simulate.fluxonium import calculate_energy_vs_flux
 ```
 
-```python
-qub_name = "Q12_2D[5]/Q1"
+## Read the entry
 
-os.makedirs(f"../../result/{qub_name}/image/design", exist_ok=True)
-os.makedirs(f"../../result/{qub_name}/web/design", exist_ok=True)
-```
-
-## Parameters
+The Fluxdep and Dispersive GUIs export these two files. `device` is the instrument on the upper axis; its unit is the one recorded in the Fluxdep file.
 
 ```python
-loadpath = f"../../result/{qub_name}/params.json"
-params_file = QubitParams(loadpath, readonly=True)
-fit = params_file.require_fluxdep_fit()
-dispersive = params_file.get_dispersive_fit()
+entry = Path("../../result/Q12_2D5")
+qubit = "Q1"
+device = "bias_device"
+image_dir = entry / "image" / "plot" / qubit
+image_dir.mkdir(parents=True, exist_ok=True)
 
-params = fit.params
-# v2 flux frame from the fit calibration: flux_int is the device value at
-# flux=0 (flux_half was the device value at flux=0.5). The fit carries no unit
-# metadata, so the calibration unit is declared explicitly here — this device
-# is a current source, "A" — never inferred from column names or magnitudes.
-# This same caller-declared frame also resolves sample rows that carry no
-# explicit flux and no row frame (see the Load Sample Points cell).
-frame = FluxFrame(
-    offset=0.5 - fit.flux_half / fit.flux_period,
-    devices={"bias_device": DevicePeriod(fit.flux_period, "A")},
-)
-allows = fit.plot_transitions
-EJ, EC, EL = params
-
-print(allows)
-
-if dispersive is not None:
-    g = dispersive.g
-    r_f = dispersive.bare_rf
-    print(f"g: {g}, r_f: {r_f}")
-elif "r_f" in allows:
-    r_f = allows["r_f"]
-    g = 1e-3
-    print(f"r_f: {r_f}")
-
-if "sample_f" in allows:
-    sample_f = allows["sample_f"]
-
+fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+versions = (fluxdep["version"], dispersive_file["version"])
+assert versions == (2, 1), "unexpected file version; see migrations/README.md"
+dispersive = dispersive_file["params"]
+params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
+flux_offset = fluxdep["flux"]["offset"]
+flux_period = fluxdep["flux"]["period"][device]
+r_f = dispersive["bare_rf"]  # GHz
+g = dispersive["g"]  # GHz
+print("EJ, EC, EL =", params, "GHz")
+print("r_f, g =", r_f, g, "GHz")
 
 flxs = np.linspace(0.5, 1.0, 100)
-dev_values = np.array([
-    device_value_at_flux(frame, {}, device_name="bias_device", flux=float(flux))
-    for flux in flxs
-])
+dev_values = (flxs - flux_offset) * flux_period  # the other instruments at zero
 ```
 
 ```python
 spectrum_data = None
 ```
 
-## Load Sample Points
+## Load sample points
+
+Column names and units are listed in [sample columns](../../lib/zcu_tools/resources/record_table/README.md#樣本欄名). Rows recorded before the flux calibration have no flux and are not drawn. To place them, pass `fallback_frame` to `flux_from_frame`.
 
 ```python
-# loading points
-loadpath = f"../../result/{qub_name}/records/components/Q4.jsonl"
-device_name = "bias_device"  # Select a captured Run device.
-freqs_df = JsonlRecordTable(loadpath).read()
-analysis_frame = project_device_coordinates(freqs_df, device_name=device_name)
-# v2 contract: legacy coordinate tables (e.g. "calibrated mA") fail here
-# before any plotting. The shared resolver returns per-row flux with
-# explicit -> row-frame precedence; rows without either fall back to the
-# fit-calibration frame declared above, and rows that still cannot be
-# resolved fail with their indexes.
-validate_record_table_v2(analysis_frame)
-resolution = resolve_record_flux(analysis_frame, fallback_frame=frame)
-s_flxs = resolution.values  # dimensionless flux
-s_fpts = np.array(freqs_df["freq_mhz"].values) * 1e-3  # GHz
-s_T1s = np.array(freqs_df["t1_us"].values)
-s_T1errs = np.array(freqs_df["t1_err_us"].values)
-
-# sort by flux
-s_flxs, s_fpts, s_T1s, s_T1errs = tuple(
-    np.array(a) for a in zip(*sorted(zip(s_flxs, s_fpts, s_T1s, s_T1errs)))
-)
-
-freqs_df.head(10)
+samples = pd.read_json(entry / "records/components" / f"{qubit}.jsonl", lines=True)
+samples = samples.drop_duplicates("run_id", keep="last")
+samples["flux"] = flux_from_frame(samples)
+samples.head(10)
 ```
 
 # Matrix elements
@@ -141,8 +96,8 @@ fig.show()
 ```
 
 ```python
-fig.write_html(f"../../result/{qub_name}/web/matrixelem.html", include_plotlyjs="cdn")
-fig.write_image(f"../../result/{qub_name}/image/matrixelem.png", format="png")
+fig.write_html(image_dir / "matrixelem.html", include_plotlyjs="cdn")
+fig.write_image(image_dir / "matrixelem.png", format="png")
 ```
 
 # Dispersive
@@ -172,7 +127,6 @@ fig.show()
 
 ```python
 v_allows = {
-    # **allows,
     "transitions": [(0, 1), (1, 4), (4, 7), (7, 9), (1, 9)],
     # "transitions": [(i, j) for i in (0, 1) for j in range(i + 1, 15)],
     # "transitions2": [(i, j) for i in (0, 1) for j in range(i + 1, 20)],
@@ -189,13 +143,12 @@ v_allows = {
     # "r_f": 7.520,
     "sample_f": 9.58464 / 2,
     "r_f": r_f,
-    # "sample_f": sample_f,
 }
 
 fig = (
     FreqFluxDependVisualizer()
     .plot_simulation_lines(flxs, energies, v_allows)
-    .plot_sample_points(freqs_df, device_name=device_name, fallback_frame=frame)
+    .plot_sample_points(samples[["run_id", "flux", "freq_mhz", "t1_us"]])
     .plot_constant_freq(v_allows["r_f"], "r_f")
     .plot_constant_freq(v_allows["sample_f"], "sample_f")
     .plot_constant_freq(

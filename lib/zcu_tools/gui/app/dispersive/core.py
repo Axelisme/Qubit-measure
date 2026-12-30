@@ -24,7 +24,6 @@ from zcu_tools.resources.analysis_source import AnalysisSource
 from zcu_tools.resources.dispersive_file import (
     DispersiveFile,
     DispersiveParams,
-    PlotTransitions,
     load_dispersive_file,
     save_dispersive_file,
 )
@@ -96,9 +95,9 @@ def export_dispersive_fit(
 ) -> None:
     """Write accepted coupling g and bare resonator frequency bare_rf in GHz.
 
-    The parent of output_path must exist. Preserve plot_transitions from an
-    existing readable dispersive file and replace the rest. An invalid path,
-    document, target or global field value fails before either file is written.
+    The parent of output_path must exist. An existing file is replaced only if it
+    is a readable dispersive file. An invalid path, document, target or global
+    field value fails before either file is written.
 
     A target must declare ext. Commit the GHz values to ext.g and ext.bare_rf
     in global, leaving other keys and fields alone, then atomically replace
@@ -113,20 +112,18 @@ def export_dispersive_fit(
         global_path=None if global_view is None else source_path(global_view),
         global_conflict_subject=f"Output {output_path}",
     )
-
-    try:
-        transitions = (
-            load_dispersive_file(output_path).params.plot_transitions
-            if output_path.exists() or output_path.is_symlink()
-            else PlotTransitions()
-        )
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"Cannot read existing output {output_path}: {exc}") from exc
+    if output_path.exists() or output_path.is_symlink():
+        try:
+            load_dispersive_file(output_path)
+        except (OSError, ValueError) as exc:
+            raise ValueError(
+                f"Cannot read existing output {output_path}: {exc}"
+            ) from exc
 
     document = DispersiveFile(
         format="zcu.dispersive",
         version=1,
-        params=DispersiveParams(g=g, bare_rf=bare_rf, plot_transitions=transitions),
+        params=DispersiveParams(g=g, bare_rf=bare_rf),
         source=AnalysisSource(
             run_id=None, created_at=datetime.now(timezone.utc).isoformat()
         ),

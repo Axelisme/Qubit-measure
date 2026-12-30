@@ -8,23 +8,13 @@ import pandas as pd
 import plotly.graph_objects as go
 from numpy.typing import NDArray
 
-from zcu_tools.analysis.flux import FluxFrame
 from zcu_tools.analysis.fluxdep.models import (
     SpectrumResult,
     TransitionDict,
     energy2transition,
 )
-from zcu_tools.resources.record_table import (
-    RECORD_COORDINATE_COLUMNS,
-    project_device_coordinates,
-    resolve_record_flux,
-    validate_record_table_v2,
-)
 
 from .processing import cast2real_and_norm
-
-# Coordinate and measurement columns never shown in sample-point hover labels.
-_PLOT_EXCLUDED_COLUMNS = frozenset((*RECORD_COORDINATE_COLUMNS, "freq_mhz"))
 
 
 def derive_bound(
@@ -186,43 +176,25 @@ class FreqFluxDependVisualizer(FluxDependVisualizer):
 
         return self
 
-    def plot_sample_points(
-        self,
-        record_table: pd.DataFrame,
-        *,
-        device_name: str,
-        fallback_frame: FluxFrame | None = None,
-    ) -> Self:
-        """Plot v2 sample rows at their resolved flux.
+    def plot_sample_points(self, samples: pd.DataFrame) -> Self:
+        """Plot measured f01 of a samples table, with the other columns on hover.
 
-        device_name selects devices[device_name].value/value_unit; missing
-        facts fail without using legacy flat input fields. The projected table
-        must satisfy ``validate_record_table_v2``; per-row flux comes from the shared
-        resolver with ``explicit -> row-frame -> fallback-frame`` precedence.
-        Rows without explicit flux, a row frame or a matching fallback frame
-        fail fast with their indexes before anything is plotted, and legacy
-        coordinate columns (e.g. ``calibrated mA``) are rejected outright.
+        samples needs flux in Phi0 and freq_mhz, drawn in GHz. Rows missing either
+        are left out; ValueError if none remain.
         """
-        record_table = project_device_coordinates(record_table, device_name=device_name)
-        validate_record_table_v2(record_table)
-        resolution = resolve_record_flux(record_table, fallback_frame=fallback_frame)
-        xs = resolution.values
-        ys = np.asarray(record_table["freq_mhz"]) * 1e-3  # GHz
+        measured = samples.loc[samples["flux"].notna() & samples["freq_mhz"].notna()]
+        if measured.empty:
+            raise ValueError("no sample has both flux and freq_mhz")
         labels = [
-            ", ".join(
-                [
-                    f"{key}={value}"
-                    for key, value in row.items()
-                    if key not in _PLOT_EXCLUDED_COLUMNS
-                ]
-            )
-            for _, row in record_table.iterrows()
+            ", ".join(f"{key}={value}" for key, value in row.items())
+            for _, row in measured.drop(columns=["flux", "freq_mhz"]).iterrows()
         ]
-        self.plot_points(xs, ys, opacity=0.5, hovertext=labels)
-
-        self.update_limits((xs.min(), xs.max()), (ys.min(), ys.max()))
-
-        return self
+        return self.plot_points(
+            measured["flux"].to_numpy(np.float64),
+            1e-3 * measured["freq_mhz"].to_numpy(np.float64),
+            opacity=0.5,
+            hovertext=labels,
+        )
 
     def plot_constant_freq(self, freq: float, name: str) -> Self:
         self.fig.add_hline(y=freq, line_dash="dash", name=name)

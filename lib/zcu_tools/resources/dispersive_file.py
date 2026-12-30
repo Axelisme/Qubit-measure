@@ -17,32 +17,17 @@ from ._analysis_file import load_file, save_file
 from .analysis_source import AnalysisSource
 
 
-class PlotTransitions(BaseModel):
-    """Resonator seed and opaque authored transition annotations.
-
-    r_f is a finite resonator frequency in GHz or null when unknown. Remaining
-    string keys contain original JSON annotations; storage does not interpret
-    transition names, infer units or synthesize line data.
-    """
-
-    model_config = ConfigDict(strict=True, extra="allow", allow_inf_nan=False)
-    __pydantic_extra__: dict[str, JsonValue] = Field(init=False)
-    r_f: float | None = None
-
-
 class DispersiveParams(BaseModel):
     """Partial dispersive fit data, with no positivity/completeness requirement.
 
     g is charge-mode coupling in GHz; bare_rf is bare resonator frequency in
-    GHz. Either can be null or absent when unknown. plot_transitions preserves
-    the separately authored resonator seed and transition annotations.
+    GHz. Either can be null or absent when unknown.
     Finite numbers only; booleans and numeric strings are rejected.
     """
 
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
     g: float | None = None
     bare_rf: float | None = None
-    plot_transitions: PlotTransitions = Field(default_factory=PlotTransitions)
 
 
 class DispersiveFile(BaseModel):
@@ -62,16 +47,16 @@ class DispersiveFile(BaseModel):
 
 
 class DispersiveParamsView(BaseModel):
-    """Read projection with GHz resonator seeds and deferred coupling validation.
+    """Read projection with a GHz resonator seed and deferred coupling validation.
 
-    bare_rf and plot_transitions.r_f are nullable finite GHz seeds. g retains
-    opaque JSON until require_g is called. Unknown parameter keys are ignored.
+    bare_rf is a nullable finite GHz seed. g retains opaque JSON until require_g
+    is called. Unknown parameter keys are ignored, including the
+    plot_transitions annotations of older files.
     """
 
     model_config = ConfigDict(strict=True, extra="ignore", allow_inf_nan=False)
     g: JsonValue = None
     bare_rf: float | None = None
-    plot_transitions: PlotTransitions = Field(default_factory=PlotTransitions)
 
     def require_g(self) -> float:
         """Return finite coupling in GHz; missing, null or invalid g raises ValueError."""
@@ -88,7 +73,7 @@ class DispersiveParamsView(BaseModel):
 class DispersiveFileView(BaseModel):
     """Artifact read projection; strict format/version, optional provenance.
 
-    params validates resonator seeds, deferring g until require_g. source is None
+    params validates the resonator seed, deferring g until require_g. source is None
     when absent or unparseable, including timezone-free timestamps. Parseable
     source text is preserved. Unknown envelope fields are ignored.
     """
@@ -126,8 +111,7 @@ def save_dispersive_file(
 ) -> None:
     """Validate and atomically replace exact path; its parent must exist.
 
-    Preserve explicit nulls, omitted content fields, transition annotations and
-    source strings. Fixed format/version are always written. ValueError rejects
+    Preserve explicit nulls, omitted content fields and source strings. Fixed format/version are always written. ValueError rejects
     invalid input before I/O. I/O failures propagate, retaining the old file
     before replacement and cleaning the sibling temporary. No multiwriter lock,
     cross-file transaction or power-loss durability is provided.

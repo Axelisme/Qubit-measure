@@ -9,8 +9,8 @@
 | 開 entry 或 point、取工作文件、定位 Run 輸出 | [Entry README](entry/README.md) |
 | 處理舊檔名、舊版參數或跨格式轉換 | 先按[資料狀態選工具](../../../migrations/README.md#choose-a-migration)。維護版本鏈時看[明確升級](#明確升級)。 |
 | 讀寫 `library.yaml`，從固定 Spec 組 cfg | [Context README](context/README.md) |
-| 在 Result scope 共用 `params.json` | [QubitParams](qubit_params.md) |
-| 追加元件樣本、匯出 CSV 或解析 flux | [Record table README](record_table/README.md) |
+| 讀寫 predictor 或 dispersive 擬合結果 | [Entry 分析格式檔](#entry-分析格式檔) |
+| 追加元件樣本、查欄名或換算 flux | [Record table README](record_table/README.md) |
 | 在明確的 Database 目錄註冊或讀取 waveform | [Arb waveform 資產](waveform_assets.md) |
 | 讀取模擬用中立資料及 YAML | [`simulation_schema.py`](simulation_schema.py)、[`yaml.py`](yaml.py)；model 專有驗證見 [simulators](../simulators/README.md) |
 
@@ -35,7 +35,7 @@ Commit 或 refresh 成功才安裝新快照。Observer 在釋放鎖後收到變�
 ### Entry 分析格式檔
 
 - [`predictor_file.py`](predictor_file.py) 管 `zcu.predictor` v2。檔案 reader 和 `PredictorFlux.from_mapping` 共用 flux 解碼與 `FluxFrame` 驗證；檔案讀取可容許未知 flux 欄位，mapping 入口會拒絕。完整性與物理模型約束由 `params.build_predictor()` 驗證。Reader 容許來源缺失，writer 要合法 `source`。版面、嚴格驗證與明確 v1 升級見 [Predictor v2](../../../docs/storage-format-history/predictor-v2.md)。
-- [`dispersive_file.py`](dispersive_file.py) 管 `zcu.dispersive` v1。Load 傳 exact path，取 `DispersiveFileView`；只在 `require_g()` 時才驗 `g`。Writer 用嚴格 model；無合法來源或 `g` 無效不能重存。檔頭、GHz 欄位、原樣保留的 transition keys 及 atomic replace 的界線見 `DispersiveFile`、`DispersiveFileView` 和 `save_dispersive_file` 的 docstring。由 caller 選檔名並先建好 parent。
+- [`dispersive_file.py`](dispersive_file.py) 管 `zcu.dispersive` v1。Load 傳 exact path，取 `DispersiveFileView`；只在 `require_g()` 時才驗 `g`。Writer 用嚴格 model；無合法來源或 `g` 無效不能重存。檔頭、GHz 欄位及 atomic replace 的界線見 `DispersiveFile`、`DispersiveFileView` 和 `save_dispersive_file` 的 docstring。由 caller 選檔名並先建好 parent。
 - [`fast_drag_design_file.py`](fast_drag_design_file.py) 管設計輸入、係數、建立時間與共用選名，不呼叫求解器。選名不保留檔名，writer 拒絕覆寫。見 [FAST-DRAG 設計檔 v1](../../../docs/storage-format-history/fast-drag-design-v1.md)。
 
 <a id="scope-差別"></a>

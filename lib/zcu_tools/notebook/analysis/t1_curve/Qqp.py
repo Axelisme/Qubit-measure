@@ -17,19 +17,25 @@ DELTA_ALUMINUM: float = 3.4e-4
 
 @overload
 def qp_spectral_density(
-    omega: float, Temp: float, EJ: float, Delta_eV: float = DELTA_ALUMINUM
+    omega: float,
+    Temp: float,
+    EJ: float,
+    Delta_eV: float = DELTA_ALUMINUM,
 ) -> float: ...
 
 
 @overload
 def qp_spectral_density(
-    omega: NDArray[np.float64], Temp: float, EJ: float, Delta_eV: float = DELTA_ALUMINUM
+    omega: NDArray[np.float64],
+    Temp: float | NDArray[np.float64],
+    EJ: float,
+    Delta_eV: float = DELTA_ALUMINUM,
 ) -> NDArray[np.float64]: ...
 
 
 def qp_spectral_density(
     omega: float | NDArray[np.float64],
-    Temp: float,
+    Temp: float | NDArray[np.float64],
     EJ: float,
     Delta_eV: float = DELTA_ALUMINUM,
 ) -> float | NDArray[np.float64]:
@@ -91,7 +97,7 @@ def calc_qp_dipole(
     params: tuple[float, float, float],
     sin2_elements: NDArray[np.complex128],
     omegas: NDArray[np.float64],
-    Temp: float,
+    Temp: float | NDArray[np.float64],
     Delta_eV: float = DELTA_ALUMINUM,
 ) -> NDArray[np.float64]:
     """Calculate the dipole of the quasiparticle operator.
@@ -115,7 +121,7 @@ def calc_Qqp_vs_omega(
     T1s: NDArray[np.float64],
     sin2_elements: NDArray[np.complex128],
     T1errs: None,
-    Temp: float = 20e-3,
+    Temp: float | NDArray[np.float64] = 20e-3,
     Delta_eV: float = DELTA_ALUMINUM,
 ) -> NDArray[np.float64]: ...
 
@@ -127,7 +133,7 @@ def calc_Qqp_vs_omega(
     T1s: NDArray[np.float64],
     sin2_elements: NDArray[np.complex128],
     T1errs: NDArray[np.float64],
-    Temp: float = 20e-3,
+    Temp: float | NDArray[np.float64] = 20e-3,
     Delta_eV: float = DELTA_ALUMINUM,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
 
@@ -139,7 +145,7 @@ def calc_Qqp_vs_omega(  # noqa: PLR0913
     T1s: NDArray[np.float64],
     sin2_elements: NDArray[np.complex128],
     T1errs: NDArray[np.float64] | None = None,
-    Temp: float = 20e-3,
+    Temp: float | NDArray[np.float64] = 20e-3,
     Delta_eV: float = DELTA_ALUMINUM,
 ) -> NDArray[np.float64] | tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Extract Q_qp = 1/x_qp from T1 data via quasiparticle spectral density.

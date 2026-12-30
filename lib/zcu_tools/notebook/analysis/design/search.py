@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from collections.abc import Generator
 from contextlib import contextmanager
 from itertools import product
@@ -14,14 +13,7 @@ from joblib import Parallel, delayed
 from numpy.typing import NDArray
 from tqdm.auto import tqdm
 
-from zcu_tools.analysis.flux import FluxFrame
-from zcu_tools.resources.qubit_params import QubitParams
-from zcu_tools.resources.record_table import (
-    JsonlRecordTable,
-    project_device_coordinates,
-    resolve_record_flux,
-    validate_record_table_v2,
-)
+from zcu_tools.notebook.analysis.fit_tools import Resonator
 from zcu_tools.simulate.fluxonium import calculate_chi_sweep
 from zcu_tools.simulate.fluxonium.branch.floquet import calc_ge_snr
 
@@ -424,59 +416,38 @@ def annotate_best_point(fig, data: pd.DataFrame) -> tuple[float, float, float]:
 # tolerated: Documented sample source, noise model and SNR controls remain explicit.
 def add_real_sample(  # noqa: PLR0913
     fig: go.Figure,
-    result_dir: str,
+    samples: pd.DataFrame,
+    params: tuple[float, float, float],
+    resonator: Resonator,
+    *,
+    name: str,
     noise_channels: list[tuple[str, dict[str, Any]]],
     Temp: float,
     flux: float = 0.5,
-    rf_w: float = 7e-3,
     max_photon: int = 70,
-    fallback_frame: FluxFrame | None = None,
-    *,
-    samples: JsonlRecordTable,
-    device_name: str,
 ) -> None:
-    """Overlay measured and predicted T1 at the requested operating flux.
+    """Overlay measured and predicted T1 of one real qubit at the operating flux.
 
-    fig receives a measured marker, a prediction and their connecting line.
-    result_dir supplies params.json with project, fluxdep and dispersive fits.
-    samples is the caller-bound history, such as entry.records(component).
-    device_name explicitly selects devices[device_name].value/value_unit;
-    missing facts fail without using flat input fields. No record path is
-    inferred from result_dir. Select the latest row nearest
-    flux after resolving v2 coordinates, using fallback_frame only when needed.
-    Temp is in kelvin, rf_w in GHz, and max_photon bounds the SNR calculation.
-    noise_channels supplies scqubits T1 channel names and options. Sample schema,
-    unresolved coordinates, parameter loading and physics errors propagate.
+    fig receives a marker at the measured T1, one at the predicted T1 and their
+    connecting line, labelled name. samples needs flux in Phi0 and t1_us; the row
+    with a T1 nearest to flux is drawn, and ValueError is raised if there is
+    none. params is (EJ, EC, EL) in GHz. The SNR axis uses resonator, up to
+    max_photon photons. Temp is in kelvin. noise_channels supplies scqubits T1
+    channel names and options; physics errors propagate.
     """
-    result_path = os.path.join(result_dir, "params.json")
-    params_file = QubitParams(result_path, readonly=True)
-    project = params_file.require_project()
-    fit = params_file.require_fluxdep_fit()
-    dispersive = params_file.get_dispersive_fit()
-    assert dispersive is not None
-
-    # unpack result
-    name = project.name
-    params = fit.params
-    r_f = dispersive.bare_rf
-    g = dispersive.g
-
-    # load freq data; the v2 table must resolve flux for every row (explicit
-    # flux, row frame or the caller-declared fallback frame), and legacy
-    # coordinate columns (e.g. "calibrated mA") fail before any comparison.
-    freq_df = project_device_coordinates(samples.read(), device_name=device_name)
-    validate_record_table_v2(freq_df)
-    resolution = resolve_record_flux(freq_df, fallback_frame=fallback_frame)
-    idx = int(np.argmin(np.abs(resolution.values - flux)))
-    t1 = freq_df["t1_us"].iloc[idx]
+    measured = samples.loc[samples["flux"].notna() & samples["t1_us"].notna()]
+    if measured.empty:
+        raise ValueError(f"no sample of {name} has both flux and t1_us")
+    nearest = int(np.argmin(np.abs(measured["flux"].to_numpy(np.float64) - flux)))
+    t1 = float(measured["t1_us"].to_numpy(np.float64)[nearest])
 
     # calculate chi
     _, snrs = calc_ge_snr(
         params=params,
         flux=flux,
-        r_f=r_f,
-        rf_w=rf_w,
-        g=g,
+        r_f=resonator["bare_rf"],
+        rf_w=resonator["kappa"],
+        g=resonator["g"],
         qub_dim=DESIGN_EVALS_COUNT,
         qub_cutoff=DESIGN_CUTOFF,
         max_photon=max_photon,
