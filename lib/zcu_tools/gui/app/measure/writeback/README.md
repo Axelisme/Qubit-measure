@@ -6,7 +6,7 @@ Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資�
 
 查目的地與分組順序，讀 [Apply](#apply)。核對預檢與已確認的寫入，讀 [Captured acceptance](#captured-acceptance)。
 
-舊 Run 擷取的 library 若是別的主版本，任何一筆提案要讀它時，draft 不含提案，`unavailable_reasons` 寫明原因；分析結果照常發布。其他錯誤仍讓分析失敗。
+Run 擷取的參數無法支持某筆提案時，draft 不含任何提案，`unavailable_reasons` 寫明原因，分析結果照常發布。例如 Run 的 readout 設定和 library module 不同、slot 或 alias 沒有綁定、擷取的文件讀不到，或 library 是別的主版本。Adapter 拋 [`WritebackUnavailableError`](items.py) 表示這種情況，`calibrated_module_writeback` 已代為轉換。其他錯誤仍讓分析失敗。
 
 ## Complete module proposals
 

@@ -171,8 +171,8 @@ class AnalyzeService(StagedAnalyzeService):
             summarize_analysis(analyze_result)
 
         def proposals() -> Iterator[Any]:
-            # Lazy: create_draft keeps the analysis when the captured library is
-            # too old for the adapter to read.
+            # Lazy: create_draft keeps the analysis when the captured library
+            # cannot back a proposal.
             if analyze_result is not None:
                 yield from adapter.get_writeback_items(
                     WritebackRequest(

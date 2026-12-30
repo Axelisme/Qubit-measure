@@ -700,13 +700,11 @@ def test_inspect_delete_confirmation_uses_live_library_owner(
 
 @pytest.mark.parametrize("control_ui", ["qt"], indirect=True)
 @pytest.mark.parametrize("decision", ["local", "cancel"])
-def test_unsaved_tab_close_confirmation_accept_and_cancel(
-    control_ui, qapp, tmp_path, decision
-):
+def test_unsaved_tab_close_confirmation_accept_and_cancel(control_ui, qapp, decision):
     ui = control_ui
-    write_native_file(tmp_path / "unsaved.hdf5")
     tab_id = ui.controller.tab_control.new_tab("loadable")
-    ui.controller.run_analyze_control.load_tab_result(tab_id, "unsaved.hdf5")
+    handle = ui.controller.run_analyze_control.start_run(tab_id)
+    assert await_operation(ui.client, handle)["result"]["status"] == "finished"
     tabs = next(
         t
         for t in ui.window.findChildren(QTabWidget)

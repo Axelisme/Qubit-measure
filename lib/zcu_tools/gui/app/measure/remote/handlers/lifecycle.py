@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from zcu_tools.gui.app.measure.artifacts import SaveStatus
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 if TYPE_CHECKING:
@@ -30,17 +29,9 @@ def require_saved(adapter: RemoteControlAdapter, tab_ids: list[str]) -> None:
     unsaved = []
     descriptions = []
     for tab_id in tab_ids:
-        artifacts = [
-            f"{item.ref.section}/{item.ref.name}"
-            for section in adapter.tab_control.get_tab_snapshot(tab_id).artifacts
-            for item in section.artifacts
-            if item.ref.section == "run"
-            and item.ref.name == "measurement_data"
-            and item.status is not SaveStatus.SAVED
-        ]
-        if artifacts:
-            unsaved.append({"tab": tab_id, "artifacts": artifacts})
-            descriptions.append(f"{tab_id}: {', '.join(artifacts)}")
+        if adapter.tab_control.get_tab_snapshot(tab_id).has_unsaved_data:
+            unsaved.append({"tab": tab_id, "artifacts": ["run/measurement_data"]})
+            descriptions.append(f"{tab_id}: run/measurement_data")
     if unsaved:
         raise RemoteError(
             ErrorCode.PRECONDITION_FAILED,

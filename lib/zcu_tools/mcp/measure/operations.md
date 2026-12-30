@@ -229,7 +229,7 @@ Status 仍用公開讀取／polling，不新增 lifecycle subscribe。
 Standalone analysis execution 等原 GUI operation 完成，讀結果、保存 analysis artifacts，
 再以原 opaque operation 讀一次 writeback preview。
 `tab_analyze` 等這些步驟都完成才回，結果、圖與寫回清單在同一個回覆。`timeout` 範圍 0–300 秒，預設 60；逾時回目前狀態，工作繼續，用 `wait(execution=...)` 接續。
-擁有者省略提案時，`writeback.unavailable_reasons` 說明原因，例如舊 Run 擷取的 library 版本不符；其餘分析內容照常回。
+擁有者省略提案時，`writeback.unavailable_reasons` 說明原因，例如 Run 的 readout 設定和 library module 不同；其餘分析內容照常回。
 沒有圖也讀候選，Read 失敗保留已有 result、當次 Save report 與 image，回 writeback_read error。
 來源 superseded 不改讀新 pane，不 retry。
 Standalone 與 recipe 都採 Post start receipt 的 `result_read_timeout_seconds`，缺欄才用 5 秒。GUI receipt 和 handler 的 60 秒上限見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。

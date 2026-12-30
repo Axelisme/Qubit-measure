@@ -48,6 +48,7 @@ from .items import (
     ParameterWriteback,
     RecordWriteback,
     WritebackItem,
+    WritebackUnavailableError,
     writeback_kind,
 )
 from .values import destination_path, read_destination_value
@@ -656,10 +657,11 @@ class WritebackService:
     ) -> WritebackDraft:
         """Create a draft with one Form per module item at the creation capture.
 
-        items is consumed once, here. If producing or reading a proposal needs a
-        captured library of another format major, return a draft without items
-        whose unavailable_reasons says so: a Run saved by an older program keeps
-        its analysis. Other failures propagate and create no draft.
+        items is consumed once, here. If producing a proposal raises
+        WritebackUnavailableError, or reading one needs a captured library of
+        another format major, return a draft without items whose
+        unavailable_reasons says so: the Run keeps its analysis. Other failures
+        propagate and create no draft.
 
         The input is a proposal collection, not an adapter or stage. Items are
         deep-copied so draft-local ``session_id``, selection, target and value
@@ -696,7 +698,7 @@ class WritebackService:
         run_source = _RunSource(experiment_name, run_id, device_snapshot)
         try:
             return self._create_draft(list(items), parameters, run_source)
-        except LibraryFormatError as exc:
+        except (LibraryFormatError, WritebackUnavailableError) as exc:
             reasons = (f"Writeback unavailable: {exc}",)
             return self._create_draft(
                 [], parameters, replace(run_source, unavailable_reasons=reasons)

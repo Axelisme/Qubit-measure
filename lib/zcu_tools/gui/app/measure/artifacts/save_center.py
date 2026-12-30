@@ -292,6 +292,7 @@ class ArtifactSaveCenter(QWidget):
         super().__init__(parent)
         self._has_load = capabilities.load_data
         self._snapshots: dict[ArtifactRef, ArtifactSnapshot] = {}
+        self._has_unsaved_data = False
         self._rows: dict[ArtifactRef, _ArtifactRow] = {}
         self._output_rows: dict[tuple[ArtifactKey, int], _OutputRow] = {}
         self._save_handler: Callable[[ArtifactRef], None] | None = None
@@ -436,9 +437,8 @@ class ArtifactSaveCenter(QWidget):
             self.load_button.clicked.connect(lambda _checked=False: handler())
 
     def has_unsaved_data(self) -> bool:
-        """Warn only for a declared run artifact that is not completely Saved."""
-        data = self._snapshots.get(ArtifactRef("run", "measurement_data"))
-        return data is not None and data.status is not SaveStatus.SAVED
+        """Return the latest snapshot's has_unsaved_data; False before any snapshot."""
+        return self._has_unsaved_data
 
     def update_from_snapshot(self, snapshot: TabSnapshot) -> None:
         """Project declared sections and every planned/attempted member output.
@@ -484,6 +484,7 @@ class ArtifactSaveCenter(QWidget):
             )
             self._render_artifact(index, artifact, title, bases)
         self._snapshots = artifacts
+        self._has_unsaved_data = snapshot.has_unsaved_data
 
     def _render_artifact(
         self,

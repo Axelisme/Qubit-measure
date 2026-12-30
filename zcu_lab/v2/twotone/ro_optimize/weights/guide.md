@@ -28,7 +28,7 @@ The SNR panel divides both model SNRs by the same full-window matched SNR and by
 
 Repeat Analyze on the same data to compare candidate windows. If the difference still changes near the end, check a longer ADC window before accepting a short one. Previewing or discarding a candidate publishes nothing.
 
-**Writeback.** The proposal takes the complete readout from the Run or Load snapshot’s `$resonator.module.readout` slot and changes only **Weights** and **RO length (µs)**. Without a matching snapshot and Run configuration, use the preview only.
+**Writeback.** The proposal takes the complete readout from the Run or Load snapshot’s `$resonator.module.readout` slot and changes only **Weights** and **RO length (µs)**. If the measured readout does not match that module or the file has no snapshot, **Writeback** names the reason and you can use the preview only. Without a readable Run configuration there is no proposal either.
 
 Check the active entry and point or global destination. Apply replaces the entire module there, including any changes made since the snapshot. Match the new arb key to `weights.data` and the ADC window to the plot. Keep both rows selected: Apply publishes the asset first, then writes the module. Applying only the module can leave a missing reference. If the module write fails, the asset remains published.
 

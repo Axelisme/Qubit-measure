@@ -17,7 +17,6 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.resources.context.library import LibraryFormatError
 
 from .core import QutritPopulationCfg, QutritPopulationExp, QutritPopulationResult
 from .form import make_form
@@ -52,12 +51,10 @@ def _writeback(
     ],
 ) -> Sequence[WritebackItem]:
     result = req.analyze_result
-    instruction = (
-        "Save and bind the readout library module, then Run again before Analyze/Apply."
-    )
     if req.ctx.parameters is None or req.run_result.cfg is None:
         raise ValueError(
-            f"Qutrit calibration requires a captured readout target. {instruction}"
+            "Qutrit calibration requires a captured readout target. Save and bind "
+            "the readout library module, then Run again before Analyze/Apply."
         )
     classifier = Centroid3Classifier(
         g_center=complex(result.centroids[0]),
@@ -65,21 +62,15 @@ def _writeback(
         f_center=complex(result.centroids[2]),
         confusion_matrix=result.confusion_matrix.tolist(),
     )
-    try:
-        item = calibrated_module_writeback(
+    return [
+        calibrated_module_writeback(
             req.ctx.parameters,
             req.run_result.cfg.readout,
             target="$resonator.module.readout",
             description="Qutrit g/e/f centers and preparation-label training confusion",
             field_updates={"classifier": classifier},
         )
-    except LibraryFormatError:
-        raise  # The GUI keeps the analysis and shows why writeback is unavailable.
-    except ValueError as error:
-        raise ValueError(
-            f"Qutrit calibration cannot update the captured readout: {error}. {instruction}"
-        ) from error
-    return [item]
+    ]
 
 
 DEFINITION = Adapter(

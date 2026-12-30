@@ -66,4 +66,4 @@ WIRE_VERSION = 167
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 199
+GUI_VERSION = 200

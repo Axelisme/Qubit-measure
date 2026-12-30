@@ -6,10 +6,14 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from zcu_tools.cfg_model import CfgInputValue, module_spec_from_raw
+from zcu_tools.gui.session.context_types import ContextSourceUnavailableError
+from zcu_tools.gui.session.parameters import ModuleSlotError
 from zcu_tools.program.v2.modules import ModuleCfgFactory
+from zcu_tools.resources.context.library import LibraryFormatError
+from zcu_tools.resources.entry import RoleResolutionError
 from zcu_tools.resources.parameter_fields import set_model_value
 
-from .items import ModuleWriteback
+from .items import ModuleWriteback, WritebackUnavailableError
 
 if TYPE_CHECKING:
     from zcu_tools.gui.session.parameters import DocumentSetCapture
@@ -31,20 +35,31 @@ def calibrated_module_writeback(
     native Run cfg. field_updates maps exact dotted Spec paths to new values.
     A path beginning with metadata. sets the literal key after that prefix to
     a finite JSON value, keeping the other captured keys. The tested cfg may
-    differ at updated paths or in module metadata. A mismatch or invalid value
-    raises ValueError. Resolution propagates ModuleSlotError for an unset or
-    dangling slot, ContextSourceUnavailableError for missing capture sources,
-    and ValueError for invalid aliases or materialization. Missing keys may
+    differ at updated paths or in module metadata.
+
+    WritebackUnavailableError means this Run has no captured module to update:
+    the tested settings differ elsewhere, the alias or slot in target is unbound
+    or dangling, or the captured documents are unreadable or of another format
+    major. Let it propagate, so the analysis stays and the pane shows the reason.
+    An invalid update value or materialization raises ValueError. Missing keys may
     raise KeyError, native asset I/O may raise OSError, and non-metadata update
     paths can also raise the field owner's AttributeError.
     The proposal retains untouched child keys and starts from captured metadata.
     No files, live selection, provenance, draft or apply state are modified.
     """
-    key = parameters.library_key(target)
-    library_module = ModuleCfgFactory.from_core(
-        parameters.library.get_module(key),
-        context=parameters.library.validation_context(),
-    )
+    try:
+        key = parameters.library_key(target)
+        library_module = ModuleCfgFactory.from_core(
+            parameters.library.get_module(key),
+            context=parameters.library.validation_context(),
+        )
+    except (
+        ContextSourceUnavailableError,
+        LibraryFormatError,
+        ModuleSlotError,
+        RoleResolutionError,
+    ) as exc:
+        raise WritebackUnavailableError(str(exc)) from exc
     differences = _differing_fields(
         library_module.to_dict(),
         tested_module.to_dict(),
@@ -52,7 +67,11 @@ def calibrated_module_writeback(
         {tuple(path.split(".")) for path in field_updates},
     )
     if differences:
-        raise ValueError(f"Tested module differs from {key}: {', '.join(differences)}")
+        raise WritebackUnavailableError(
+            f"this Run used other settings than library module {key!r} "
+            f"({', '.join(differences)}). To write back, save the settings to that "
+            "module and Run again."
+        )
     candidate = parameters.library.module_spec(key)
     metadata_updates: dict[str, CfgInputValue] = {}
     for path, value in field_updates.items():

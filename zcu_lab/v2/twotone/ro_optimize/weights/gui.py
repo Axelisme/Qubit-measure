@@ -20,10 +20,7 @@ from zcu_tools.gui.app.measure.writeback import (
     calibrated_module_writeback,
 )
 from zcu_tools.gui.expected_error import InvalidInputError
-from zcu_tools.gui.session.context_types import ContextSourceUnavailableError
-from zcu_tools.gui.session.parameters import ModuleSlotError
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.resources.context.library import LibraryFormatError
 
 from zcu_lab.v2.twotone.ro_optimize.weights.core import (
     GELookbackAnalysis,
@@ -87,12 +84,10 @@ def _writeback(
                 "ro_length": fit.ro_length,
             },
         )
-    except LibraryFormatError:
-        raise  # The draft owner keeps the analysis and displays the format error.
-    except (OSError, ContextSourceUnavailableError):
+    except OSError:
         logger.exception("GE Lookback writeback failed to read the captured readout")
         return []
-    except (ModuleSlotError, InvalidInputError, ValueError, KeyError) as exc:
+    except (InvalidInputError, ValueError, KeyError) as exc:
         logger.info("GE Lookback writeback skipped: %s", exc)
         return []
 

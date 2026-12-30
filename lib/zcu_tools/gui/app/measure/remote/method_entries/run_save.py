@@ -23,7 +23,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "returns an operation_id, which MCP exposes as {handle}; starting "
             "is not completion. Run completion does not save raw data; call "
             "tab.save_data explicitly to save it. tab.snapshot.raw_data reports "
-            "the acquisition run_id and whether measurement_data is fully saved. "
+            "the acquisition run_id and whether measurement_data is fully saved "
+            "or was loaded from a file. "
             "After completion, read result state with "
             "rpc_call on tab.snapshot, or the run figure with rpc_call on "
             "tab.get_figure using subtab_id=run.",

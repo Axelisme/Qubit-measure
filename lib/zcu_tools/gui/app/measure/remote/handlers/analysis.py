@@ -115,10 +115,7 @@ def h_tab_analyze(
         if invalidated
     ]
     follow_tab(adapter, tab_id, "analysis")
-    raw_data = project_raw_data_state(
-        snap.artifacts,
-        run_id=None if snap.run is None else snap.run.acquisition_run_id,
-    )
+    raw_data = project_raw_data_state(snap)
     operation_id = control.analyze(tab_id, updated, run_operation_id=run_operation_id)
     return {
         "raw_data": raw_data.model_dump(mode="json"),

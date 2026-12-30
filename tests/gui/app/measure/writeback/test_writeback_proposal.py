@@ -145,7 +145,9 @@ def test_calibration_proposal_rejects_changed_tested_fields(readout_source):
     captured, tested = readout_source
     tested.gain = 0.2
     tested.waveform.length = 2.0
-    with pytest.raises(ValueError, match=r"gain.*waveform.length"):
+    with pytest.raises(
+        writeback.WritebackUnavailableError, match=r"gain.*waveform.length"
+    ):
         writeback.calibrated_module_writeback(
             captured,
             tested,
@@ -155,6 +157,55 @@ def test_calibration_proposal_rejects_changed_tested_fields(readout_source):
                 "classifier": CircleClassifier(g_center=0j, e_center=1 + 0j)
             },
         )
+
+
+@pytest.mark.parametrize(
+    ("target", "reason"),
+    [
+        pytest.param("Q1.module.readout", "Unset module slot", id="unset-slot"),
+        pytest.param("$unknown.module.readout", r"\$unknown", id="unknown-alias"),
+    ],
+)
+def test_calibration_proposal_names_a_target_the_run_did_not_bind(
+    readout_source, target, reason
+):
+    captured, tested = readout_source
+    with pytest.raises(writeback.WritebackUnavailableError, match=reason):
+        writeback.calibrated_module_writeback(
+            captured,
+            tested,
+            target=target,
+            description="Centers",
+            field_updates={
+                "classifier": CircleClassifier(g_center=0j, e_center=1 + 0j)
+            },
+        )
+
+
+def test_draft_without_a_matching_module_explains_instead_of_failing(
+    session, readout_source
+):
+    _entry, _control, service = session
+    captured, tested = readout_source
+    tested.gain = 0.2
+
+    def proposals():
+        yield writeback.calibrated_module_writeback(
+            captured,
+            tested,
+            target="Q1.main",
+            description="Centers",
+            field_updates={
+                "classifier": CircleClassifier(g_center=0j, e_center=1 + 0j)
+            },
+        )
+
+    draft = service.create_draft(
+        proposals(), parameters=captured, experiment_name="synthetic"
+    )
+    assert draft.preview_values() == {}
+    (reason,) = draft.unavailable_reasons
+    assert "Q1.main" in reason and "gain" in reason
 
 
 @pytest.mark.parametrize("mode", ["batch", "primary-post", "post-primary"])
@@ -234,7 +285,7 @@ def test_indexed_proposal_changes_only_selected_element_and_checks_its_siblings(
     assert isinstance(item.proposal, MuxReadoutSpec)
     assert [tone.classifier for tone in item.proposal.tones] == [updated, original]
     tested.tones[0].freq += 1.0
-    with pytest.raises(ValueError, match=r"tones.0.freq"):
+    with pytest.raises(writeback.WritebackUnavailableError, match=r"tones.0.freq"):
         writeback.calibrated_module_writeback(
             capture,
             tested,

@@ -20,10 +20,7 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
 from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.gui.session.context_types import ContextSourceUnavailableError
-from zcu_tools.gui.session.parameters import ModuleSlotError
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.resources.context.library import LibraryFormatError
 
 from zcu_lab.v2.twotone.rb.core import RB_Exp, RB_Result, RBAnalysis, RBCfg
 
@@ -82,15 +79,7 @@ def _writeback(
                 ],
             },
         )
-    except LibraryFormatError:
-        raise  # The GUI keeps the analysis and shows why writeback is unavailable.
-    except (
-        ModuleSlotError,
-        ContextSourceUnavailableError,
-        ValueError,
-        KeyError,
-        OSError,
-    ) as exc:
+    except (ValueError, KeyError, OSError) as exc:
         logger.info("RB fidelity writeback skipped for %s: %s", slot, exc)
         return []
     return [proposal]
