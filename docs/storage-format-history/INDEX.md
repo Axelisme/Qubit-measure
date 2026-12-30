@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-31 | `a5e47e3a8` | [Entry 的目錄依用途重排](2026-12-31-entry-layout.md) | 資料夾 `records/components/`、`predictors/`、`dispersive/`、`t1_curve/`、`fast_drag_designs/`、`image/`；新位置 `samples/`、`analysis/`、`records/import/` | 內容不變。[搬移工具](../../migrations/README.md#move-old-entries-to-the-current-layout)先預覽再搬。 |
 | 2026-12-30 | `f093074f1`（`b5d14c51d`、`b2eb06314`） | [分析步驟改用各自的結果檔](2026-12-30-analysis-files.md) | `params.json` 的 `fluxdep_fit`、`dispersive`、`t1_curve_fit`；`zcu.t1-curve` 的 `version` 由 1 改 2；工作流樣本的 `t1.us`、`t2ramsey.us`、`t2echo.us`、`frequency.freq_mhz`；`zcu.dispersive` 的 `plot_transitions` | [轉換工具](../../migrations/README.md#convert-old-analysis-files)先預覽再寫。Dispersive 舊檔照讀，不必轉。 |
 | 2026-12-30 | `eee5d096d` | [凍結場景的 metadata 只留兩個欄位](2026-12-30-scene-metadata.md) | 場景檔 metadata 只有 `category`、`default`；舊檔另有 `reason`、`manifest`、`expected_families`、`companions` 等 | 入庫的 30 個場景已重發，物理與參考解識別碼不變。舊檔不轉換，用發布命令重建。已刪的場景不能再量。 |
 | 2026-12-30 | `7a5ffe2cc` | [完整 Run 計時的批次改為第 5 版](2026-12-30-wall-time-batch.md) | `batch.json` 的 `format_version` 由 4 改 5，多 `workers`、`row_timeout_s`；`report.json` 不再有 `extrapolated_*`、`reused` | 第 4 版以前的批次不轉換，用批次裡記的 commit 執行 `--report-only`。已產生的報表照讀。 |
