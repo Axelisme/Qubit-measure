@@ -100,7 +100,7 @@ def _set_upper_frequency(driver: ComponentDriver) -> None:
     )
 
 
-def test_show_settings_survive_edits_and_apply_only_on_request(
+def test_unapplied_show_settings_follow_search_only_after_its_inputs_change(
     fit_window: FitWindow,
 ) -> None:
     host = fit_window
@@ -136,7 +136,18 @@ def test_show_settings_survive_edits_and_apply_only_on_request(
     host.stage(SHOW_STAGE)
     assert driver.text_input(object_name=_TRANSITIONS).text == "(0,1)"
     assert not driver.observe(_REFERENCE).checked
+
+
+def test_apply_draws_limits_and_reference_lines_then_navigation_returns_home(
+    fit_window: FitWindow,
+) -> None:
+    host = fit_window
+    driver = host.driver
+    _show_first_fit(host)
+    initial = driver.plots().axes[0]
     _set_upper_frequency(driver)
+    driver.click(_REFERENCE)
+    assert not driver.observe(_REFERENCE).checked
     driver.click(object_name=_APPLY)
     applied = driver.plots().axes[0]
     assert applied.ylim == pytest.approx((4.0, 5.1))
