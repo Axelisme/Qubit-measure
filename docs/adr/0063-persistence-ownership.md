@@ -54,7 +54,7 @@ Native writer 驗後寫 caller 指定的 exact path，不把格式錯誤降成 d
 
 Native 與 Labber 分開宣告所需變數及匯出選集。Labber 可以選用 Native 變數，也可以由實驗從同一個 Result 推導匯出通道，兩者互斥。推導只在匯出時執行，失敗不阻擋有效的 Native 保存。通用容器不解讀實驗統計量。實驗層驗所有要保存的 native 變數，未選入 Labber 的也不略過；Labber 預設要求 common grid；異質 grid 必須由實驗明示，不能為修正一個匯出個案而放寬其他實驗的檢查。除已裁定的整體換版外，要更改結果格式而不支援舊檔，須先確認該家族只有模擬測試資料。無法確認時先問使用者。原檔不動。完整驗證、缺 cfg 時的可用入口與選集宣告，見 [experiment 資料介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
 
-**規則。** [Native 3 離線讀取](../../migrations/iq_native.py)遇到同時保存平均 IQ 與選填六矩的舊資料時，逐點判定來源。有實收發數和總和時，[平均 IQ](../../zcu_lab/v2/support/iq_mean.py)從總和重算，不以差值大小決定是否採用。零發的平均是 NaN。沒有總和的點保留原有平均，不補矩。分析和 Labber 匯出使用同一份平均。
+**規則。** [Native 3 轉檔](../../migrations/iq_native.py)遇到同時保存平均 IQ 與選填六矩的舊資料時，逐點判定來源。有實收發數和總和時，[平均 IQ](../../zcu_lab/v2/support/iq_mean.py)從總和重算，不以差值大小決定是否採用。零發的平均是 NaN。沒有總和的點保留原有平均，不補矩。分析和 Labber 匯出使用同一份平均。
 
 **依據。** 使用者 2026-12-29 裁定新舊檔用同一份總和計算平均與矩，不因原存平均的差異切換來源。
 

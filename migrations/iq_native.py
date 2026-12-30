@@ -262,15 +262,35 @@ FLUX_LENGTH = _trace(
         *_flux_switches(),
     ),
 )
-RABI_CHECK = _trace(
-    "twotone/reset/rabi_check",
-    rabi_check_core.RabiCheckCfg,
-    rabi_check_core.RabiCheckResult,
-    ResetStats,
-    _signal(
-        VariableAxisSpec(label="Amplitude", unit="a.u.", field_name="gains"),
-        VariableAxisSpec(label="Reset", unit="None", values=(0, 1, 2), dtype=np.int64),
-    ),
+
+
+def _restore_rabi_check(
+    data: GroupedLoadData[rabi_check_core.RabiCheckCfg],
+) -> rabi_check_core.RabiCheckResult:
+    mean = data.variable("data")
+    average, stats = restore_iq(
+        mean, data.variables.get(DataVariable("iq_moments")), ResetStats
+    )
+    gains = mean.axes[0]
+    # Older runs measured [without reset, with reset] and had no third branch.
+    if stats is None and mean.z.shape == (2, len(gains)):
+        average = np.full((3, len(gains)), np.nan + 1j * np.nan)
+        average[:2] = mean.z
+    return rabi_check_core.RabiCheckResult(gains, stats=stats, average=average)
+
+
+RESET_RABI_SIGNAL = _signal(
+    VariableAxisSpec(label="Amplitude", unit="a.u.", field_name="gains"),
+    VariableAxisSpec.generated_arange(label="Reset", unit="None"),
+)
+RABI_CHECK = GroupedAxesSpec(
+    variables=(RESET_RABI_SIGNAL, moments_variable(RESET_RABI_SIGNAL.axes)),
+    result_type=rabi_check_core.RabiCheckResult,
+    cfg_type=rabi_check_core.RabiCheckCfg,
+    cfg_schema_version="3.0",
+    tag="twotone/reset/rabi_check",
+    result_builder=_restore_rabi_check,
+    result_validator=rabi_check_core.RabiCheckResult.validate,
 )
 SINGLE_TONE_LENGTH = _trace(
     "twotone/reset/single_tone/length",

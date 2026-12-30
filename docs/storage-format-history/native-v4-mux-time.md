@@ -22,7 +22,7 @@ GE 的 complex128 `Signal` 保留 ADC 積分長度正規化後的 raw IQ。兩�
 
 ## 歷史 Load
 
-[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。以下是 major 3 的離線判讀規則。舊 Rabi 以 `coordinates`、`signals` 保存量測格點和平均；舊 T1 與 GE 的變數為 `data`，舊 Echo/Ramsey 為 `signals`。Echo/Ramsey 的已存 detune 由 `/docs/run_values` 還原。若舊檔有合法 `iq_moments`，各點依實收發數還原平均與 SEM。發數缺測但已有平均的點保留原值，重存時只把這些點的平均寫進 `Signal`，其餘位置填 NaN。發數為零的點不以舊平均替代。cfg 不相容按共用 Load 規則處置，不讀目前表單補值。原檔不改寫。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。以下是 major 3 的離線判讀規則。舊 Rabi 以 `coordinates`、`signals` 保存量測格點和平均；舊 T1 與 GE 的變數為 `data`，舊 Echo/Ramsey 為 `signals`。Echo/Ramsey 的已存 detune 由 `/docs/run_values` 還原。若舊檔有合法 `iq_moments`，各點依實收發數還原平均與 SEM。發數缺測但已有平均的點保留原值，重存時只把這些點的平均寫進 `Signal`，其餘位置填 NaN。發數為零的點不以舊平均替代。cfg 不相容按共用 Load 規則處置，不讀目前表單補值。
 
 ## Labber 與 overnight mux
 

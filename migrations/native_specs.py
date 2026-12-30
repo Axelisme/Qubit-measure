@@ -1,4 +1,4 @@
-"""Offline declarations for reading Native major 3 runs, one per experiment tag."""
+"""Native major 3 declarations, one per experiment tag."""
 
 import numpy as np
 from zcu_tools.cfg_model import ConfigBase
@@ -6,7 +6,16 @@ from zcu_tools.experiment import BaseResult
 
 from migrations import iq_native, mux_native
 from migrations.amp_rabi_native import AMP_RABI_V3
-from migrations.counts_native import AC_STARK, PAIR_EXPERIMENTS, SINGLESHOT_COUNTS
+from migrations.chain_native import CHAIN_SWEEPS, READOUT_SEARCHES
+from migrations.counts_native import (
+    AC_STARK,
+    FLUX_AND_HERALDED_PAIRS,
+    PAIR_EXPERIMENTS,
+    RAMAN_GF,
+    SINGLESHOT_COUNTS,
+    STIRAP,
+    T1_TONE_SWEEPS,
+)
 from migrations.grouped_native import CPMG, JPA_AUTO, POWER_QND
 from migrations.native import (
     GroupedAxesSpec,
@@ -16,6 +25,10 @@ from migrations.native import (
     VariableZSpec,
 )
 from migrations.onetone_native import ONETONE_FREQ
+from zcu_lab.v2.chain.ro_optimize.freq import core as chain_freq
+from zcu_lab.v2.chain.ro_optimize.freq_gain import core as chain_freq_gain
+from zcu_lab.v2.chain.ro_optimize.length import core as chain_length
+from zcu_lab.v2.chain.ro_optimize.power import core as chain_power
 from zcu_lab.v2.fastflux.distortion.acc_phase import (
     core as fastflux_distortion_acc_phase,
 )
@@ -36,10 +49,13 @@ from zcu_lab.v2.mux.onetone import core as mux_onetone
 from zcu_lab.v2.mux.singleshot_ge import core as mux_singleshot_ge
 from zcu_lab.v2.onetone.flux_dep import core as onetone_flux_dep
 from zcu_lab.v2.onetone.power_dep import core as onetone_power_dep
+from zcu_lab.v2.onetone.range_find import core as onetone_range_find
 from zcu_lab.v2.singleshot.amp_rabi import core as singleshot_amp_rabi
 from zcu_lab.v2.singleshot.check import core as singleshot_check
 from zcu_lab.v2.singleshot.ge import core as singleshot_ge
 from zcu_lab.v2.singleshot.len_rabi import core as singleshot_len_rabi
+from zcu_lab.v2.singleshot.qutrit_population import core as singleshot_qutrit
+from zcu_lab.v2.two_qubit.singleshot_ge import core as two_qubit_singleshot_ge
 from zcu_lab.v2.twotone.ac_stark import core as twotone_ac_stark
 from zcu_lab.v2.twotone.ac_stark_ramsey import core as twotone_ac_stark_ramsey
 from zcu_lab.v2.twotone.ckp import core as twotone_ckp
@@ -47,6 +63,7 @@ from zcu_lab.v2.twotone.dispersive import core as twotone_dispersive
 from zcu_lab.v2.twotone.flux_dep import core as twotone_fluxdep
 from zcu_lab.v2.twotone.freq import core as twotone_freq
 from zcu_lab.v2.twotone.power_dep import core as twotone_power_dep
+from zcu_lab.v2.twotone.rb import core as twotone_rb
 from zcu_lab.v2.twotone.reset.bath.freq_gain import core as twotone_reset_bath_freq_gain
 from zcu_lab.v2.twotone.reset.dual_tone.freq import core as twotone_reset_dual_tone_freq
 from zcu_lab.v2.twotone.reset.dual_tone.power import (
@@ -60,6 +77,7 @@ from zcu_lab.v2.twotone.ro_optimize.freq_gain import (
     core as twotone_ro_optimize_freq_gain,
 )
 from zcu_lab.v2.twotone.ro_optimize.length import core as twotone_ro_optimize_length
+from zcu_lab.v2.twotone.ro_optimize.weights import core as twotone_weights
 from zcu_lab.v2.twotone.time_domain.t1 import core as twotone_time_domain_t1
 from zcu_lab.v2.twotone.time_domain.t1 import (
     scan_t1_with_tone as twotone_time_domain_scan_t1_with_tone,
@@ -67,6 +85,8 @@ from zcu_lab.v2.twotone.time_domain.t1 import (
 from zcu_lab.v2.twotone.time_domain.t1 import (
     t1_with_tone as twotone_time_domain_t1_with_tone,
 )
+from zcu_lab.v2.twotone.zigzag_scan import freq as zigzag_scan_freq
+from zcu_lab.v2.twotone.zigzag_scan import gain as zigzag_scan_gain
 
 
 def _single[R: BaseResult, C: ConfigBase](
@@ -76,8 +96,9 @@ def _single[R: BaseResult, C: ConfigBase](
     result_type: type[R],
     *axes: VariableAxisSpec,
     z: VariableZSpec | None = None,
+    variable: str = "data",
 ) -> GroupedAxesSpec[R, C]:
-    """Declare a run stored as one variable named data, with inner-first axes."""
+    """Declare a run stored as one named variable, with inner-first axes."""
     channel = (
         VariableZSpec("signals", "Signal", "a.u.", dtype=np.complex128)
         if z is None
@@ -85,7 +106,7 @@ def _single[R: BaseResult, C: ConfigBase](
     )
 
     def restore(data: GroupedLoadData[C]) -> R:
-        saved = data.variable("data")
+        saved = data.variable(variable)
         fields = {
             axis.field_name: values
             for axis, values in zip(axes, saved.axes, strict=True)
@@ -95,7 +116,7 @@ def _single[R: BaseResult, C: ConfigBase](
         return result_type(**fields)
 
     return GroupedAxesSpec(
-        variables=(VariableSpec("data", axes, channel),),
+        variables=(VariableSpec(variable, axes, channel),),
         result_builder=restore,
         result_validator=result_type.validate,
         result_type=result_type,
@@ -105,7 +126,25 @@ def _single[R: BaseResult, C: ConfigBase](
     )
 
 
-# Pass the entry whose tag matches the file's recorded experiment to native.load_run.
+def _readout_tune[R: BaseResult, C: ConfigBase](
+    tag: str,
+    cfg_type: type[C],
+    version: str,
+    result_type: type[R],
+    *axes: VariableAxisSpec,
+) -> GroupedAxesSpec[R, C]:
+    return _single(
+        tag,
+        cfg_type,
+        version,
+        result_type,
+        VariableAxisSpec("Statistic", "", values=tuple(range(56))),
+        *axes,
+        z=VariableZSpec("sums", "Five-read sums", ""),
+        variable="sums",
+    )
+
+
 NATIVE_3_SPECS = (
     _single(
         "fastflux/distortion/acc_phase",
@@ -446,4 +485,106 @@ NATIVE_3_SPECS = (
     iq_native.ECHO,
     iq_native.RAMSEY,
     iq_native.ZIGZAG,
+    *CHAIN_SWEEPS,
+    *READOUT_SEARCHES,
+    _readout_tune(
+        "readout_tune_freq",
+        chain_freq.ReadoutTuneFreqCfg,
+        "4.0",
+        chain_freq.ReadoutTuneFreqResult,
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+    ),
+    _readout_tune(
+        "readout_tune_freq_gain",
+        chain_freq_gain.ReadoutTuneFreqGainCfg,
+        "3.1",
+        chain_freq_gain.ReadoutTuneFreqGainResult,
+        VariableAxisSpec("Gain", "a.u.", field_name="gains"),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+    ),
+    _readout_tune(
+        "readout_tune_length",
+        chain_length.ReadoutTuneLengthCfg,
+        "4.1",
+        chain_length.ReadoutTuneLengthResult,
+        VariableAxisSpec("Length", "µs", field_name="lengths"),
+    ),
+    _readout_tune(
+        "readout_tune_power",
+        chain_power.ReadoutTunePowerCfg,
+        "4.1",
+        chain_power.ReadoutTunePowerResult,
+        VariableAxisSpec("Gain", "a.u.", field_name="gains"),
+    ),
+    *mux_native.FLUX_MAPS,
+    _single(
+        "onetone/range_find",
+        onetone_range_find.RangeFindCfg,
+        "3.0",
+        onetone_range_find.RangeFindResult,
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+    ),
+    _single(
+        "singleshot/qutrit_population",
+        singleshot_qutrit.QutritPopulationCfg,
+        "4.0",
+        singleshot_qutrit.QutritPopulationResult,
+        VariableAxisSpec.generated_arange(label="Shot Index", unit="None"),
+        VariableAxisSpec("Prepared State", "None", values=(0, 1, 2), dtype=np.int64),
+    ),
+    *T1_TONE_SWEEPS,
+    *FLUX_AND_HERALDED_PAIRS,
+    _single(
+        "two_qubit/singleshot_ge",
+        two_qubit_singleshot_ge.SingleshotGECfg,
+        "1.0",
+        two_qubit_singleshot_ge.SingleshotGEResult,
+        VariableAxisSpec.generated_arange(label="Shot Index", unit=""),
+        VariableAxisSpec(
+            "Preparation (0=gg, 1=ge, 2=eg, 3=ee)",
+            "",
+            values=(0, 1, 2, 3),
+            dtype=np.int64,
+        ),
+        VariableAxisSpec("Qubit", "", values=(1, 2), dtype=np.int64),
+    ),
+    _single(
+        "twotone/ge/rb",
+        twotone_rb.RBCfg,
+        "5.0",
+        twotone_rb.RB_Result,
+        VariableAxisSpec("Depth", "a.u.", field_name="depths", dtype=np.int64),
+        VariableAxisSpec(
+            "Arm (0=reference, 1=interleaved)", "", field_name="arms", dtype=np.int64
+        ),
+        VariableAxisSpec("Seed", "", field_name="sub_seeds", dtype=np.int64),
+    ),
+    _single(
+        "twotone/ge/ro_optimize/weights",
+        twotone_weights.GELookbackCfg,
+        "3.0",
+        twotone_weights.GELookbackResult,
+        VariableAxisSpec("Time", "s", field_name="times", scale=1e-6),
+        VariableAxisSpec("Prepared State", "", values=(0, 1), dtype=np.int64),
+    ),
+    RAMAN_GF,
+    iq_native.FLUX_GAIN,
+    iq_native.FLUX_LENGTH,
+    *STIRAP,
+    _single(
+        "twotone/zigzag_scan/freq",
+        zigzag_scan_freq.ZigZagScanFreqCfg,
+        "4.0",
+        zigzag_scan_freq.ZigZagScanFreqResult,
+        VariableAxisSpec("Sweep value", "Hz", field_name="values", scale=1e6),
+        VariableAxisSpec("Times", "a.u.", field_name="times", dtype=np.int64),
+    ),
+    _single(
+        "twotone/zigzag_scan/gain",
+        zigzag_scan_gain.ZigZagScanGainCfg,
+        "4.0",
+        zigzag_scan_gain.ZigZagScanGainResult,
+        VariableAxisSpec("Sweep value", "a.u.", field_name="values"),
+        VariableAxisSpec("Times", "a.u.", field_name="times", dtype=np.int64),
+    ),
 )

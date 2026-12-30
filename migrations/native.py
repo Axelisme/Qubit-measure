@@ -1,10 +1,9 @@
-"""Read Native 3 runs offline, with attached axes restored in memory units."""
+"""Decode Native 3 runs, with attached axes restored in memory units."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Generic, Literal, TypeVar
 
 import numpy as np
@@ -17,11 +16,8 @@ from zcu_tools.datafile import (
 )
 from zcu_tools.datafile.container_models import Container
 from zcu_tools.datafile.container_nodes import version_minor
-from zcu_tools.experiment.metadata import RunMetadataContent, RunSnapshot
-from zcu_tools.experiment.native_persistence import RestoredRun, restore_record
-from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.metadata import RunMetadataContent
 
-from migrations.container_v3 import load
 from migrations.run_values import (
     LoadedRunValues,
     RunValueDeclaration,
@@ -37,8 +33,8 @@ class VariableAxisSpec:
     """Inner-first disk label/unit and conversion to the memory dtype.
 
     Divide by scale on read. field_name supplies a constructor argument for
-    single logs. Fixed values identify historical positions, while generated
-    indices must equal arange(N).
+    single logs. An axis with fixed values must hold exactly those values, and
+    generated indices must equal arange(N), because the Result drops both.
     """
 
     label: str
@@ -163,6 +159,12 @@ class VariableSpec:
                 values, np.arange(len(values), dtype=values.dtype)
             ):
                 raise ValueError(f"{context}: axis must equal arange(N)")
+            if expected.values is not None and not np.array_equal(
+                values, np.asarray(expected.values)
+            ):
+                raise ValueError(
+                    f"{context}: axis {expected.label!r} must equal {expected.values}"
+                )
             loaded_axes.append(values)
         self._validate_shape(
             variable.values, [axis.values for axis in reversed(variable.axes)], context
@@ -208,6 +210,52 @@ class GroupedAxesSpec(Generic[T_Result, T_Config]):
     cfg_schema_version: str = "1.0"  # declaration-owned cfg major.minor
     run_values: tuple[RunValueDeclaration, ...] = field(default=(), kw_only=True)
 
+    def restore(self, stored: Container) -> T_Result:
+        """Decode the measured arrays of a Native 3 container in memory units.
+
+        Reject mismatched versions, experiments and malformed data with ValueError.
+        Missing optional variables stay absent. The cfg document is not examined.
+        """
+        version_minor(stored.attrs.format_version, 3)
+        try:
+            recorded = RunMetadataContent(stored.docs["metadata"]).experiment
+        except KeyError as error:
+            raise ValueError(f"/docs/metadata: {error}") from error
+        if recorded != self.tag:
+            raise ValueError(
+                f"/docs/metadata: experiment {recorded!r} does not match {self.tag!r}"
+            )
+        missing = {
+            str(variable.data_variable)
+            for variable in self.variables
+            if variable.required
+        } - stored.vars.keys()
+        if missing:
+            raise ValueError(
+                f"/vars: missing variables {sorted(missing)}; "
+                "see docs/storage-format-history/INDEX.md"
+            )
+        loaded = {
+            variable.data_variable: variable.loaded_from_variable(
+                stored.vars[str(variable.data_variable)],
+                context=f"{self.tag}: /vars/{variable.data_variable}",
+            )
+            for variable in self.variables
+            if str(variable.data_variable) in stored.vars
+        }
+
+        run_values = decode_run_values(stored.docs, self.run_values, stored.vars)
+        result = self.result_builder(
+            GroupedLoadData(variables=loaded, run_values=run_values)
+        )
+        if not isinstance(result, self.result_type):
+            raise TypeError(
+                f"GroupedAxesSpec builder must return {self.result_type.__name__}"
+            )
+        if self.result_validator is not None:
+            self.result_validator(result)
+        return result
+
 
 def _cast_memory_values(values: ArrayLike, dtype: type, *, context: str) -> np.ndarray:
     target_dtype = np.dtype(dtype)
@@ -219,74 +267,3 @@ def _cast_memory_values(values: ArrayLike, dtype: type, *, context: str) -> np.n
             raise ValueError(f"{context} values must be integers")
         return rounded.astype(target_dtype)
     return cast_labber_values(values, target_dtype, context=context)
-
-
-def restore_run(
-    stored: Container, *, spec: GroupedAxesSpec[T_Result, T_Config]
-) -> RestoredRun[RunRecord[T_Config, T_Result]]:
-    """Decode a Native 3 container without changing its documents.
-
-    Reject mismatched versions, experiments, malformed data or envelopes with
-    ValueError. Missing optional variables stay absent. A concrete cfg failure
-    emits CfgUnavailableWarning and preserves the result with cfg=None.
-    """
-    version_minor(stored.attrs.format_version, 3)
-    try:
-        recorded = RunMetadataContent(stored.docs["metadata"]).experiment
-    except KeyError as error:
-        raise ValueError(f"/docs/metadata: {error}") from error
-    if recorded != spec.tag:
-        raise ValueError(
-            f"/docs/metadata: experiment {recorded!r} does not match {spec.tag!r}"
-        )
-    variables = spec.variables
-    missing = {
-        str(variable.data_variable) for variable in variables if variable.required
-    } - stored.vars.keys()
-    if missing:
-        raise ValueError(
-            f"/vars: missing variables {sorted(missing)}; "
-            "see docs/storage-format-history/INDEX.md"
-        )
-    loaded = {
-        variable.data_variable: variable.loaded_from_variable(
-            stored.vars[str(variable.data_variable)],
-            context=f"{spec.tag}: /vars/{variable.data_variable}",
-        )
-        for variable in variables
-        if str(variable.data_variable) in stored.vars
-    }
-
-    run_values = decode_run_values(stored.docs, spec.run_values, stored.vars)
-    result = spec.result_builder(
-        GroupedLoadData(variables=loaded, run_values=run_values)
-    )
-    if not isinstance(result, spec.result_type):
-        raise TypeError(
-            f"GroupedAxesSpec builder must return {spec.result_type.__name__}"
-        )
-    if spec.result_validator is not None:
-        spec.result_validator(result)
-    return restore_record(
-        stored.docs,
-        result,
-        cfg_type=spec.cfg_type,
-        cfg_schema_version=spec.cfg_schema_version,
-    )
-
-
-def load_run(
-    source: Path, *, spec: GroupedAxesSpec[T_Result, T_Config]
-) -> tuple[RunRecord[T_Config, T_Result], RunSnapshot]:
-    """Read an exact Native 3 path for offline validation or reanalysis.
-
-    Return the decoded record and original snapshot. Propagate I/O errors and
-    reject malformed snapshots or data with ValueError. See restore_run for
-    the distinction between invalid documents and an unavailable typed cfg.
-    """
-    stored = load(source)
-    try:
-        record = restore_run(stored, spec=spec).record
-    except ValueError as error:
-        raise ValueError(f"{source}: {error}") from error
-    return record, RunMetadataContent(record.metadata).snapshot

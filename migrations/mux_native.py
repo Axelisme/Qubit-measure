@@ -16,9 +16,13 @@ from migrations.run_values import RunValueAxis, RunValueSpec
 from zcu_lab.v2.mux._moments import MuxIQStats
 from zcu_lab.v2.mux.amp_rabi.core import MuxAmpRabiCfg
 from zcu_lab.v2.mux.len_rabi.core import MuxLenRabiCfg
+from zcu_lab.v2.mux.onetone_flux_global.core import OnetoneFluxGlobalCfg
+from zcu_lab.v2.mux.onetone_flux_local.core import OnetoneFluxLocalCfg
 from zcu_lab.v2.mux.t1.core import MuxT1Cfg, MuxT1Result
 from zcu_lab.v2.mux.t2echo.core import MuxT2EchoCfg
 from zcu_lab.v2.mux.t2ramsey.core import MuxT2RamseyCfg
+from zcu_lab.v2.mux.twotone_flux_global.core import TwotoneFluxGlobalCfg
+from zcu_lab.v2.mux.twotone_flux_local.core import TwotoneFluxLocalCfg
 from zcu_lab.v2.mux.twotone_spectrum.core import MuxFreqCfg
 from zcu_lab.v2.support.mux import (
     MuxAmpRabiResult,
@@ -31,6 +35,7 @@ from zcu_lab.v2.support.mux_coherence import (
     MuxCoherenceResult,
     validate_coherence_result,
 )
+from zcu_lab.v2.support.mux_flux import MuxFluxResult
 from zcu_lab.v2.support.mux_persistence import MuxFreqResult
 
 
@@ -202,3 +207,52 @@ def _coherence[C: ConfigBase](
 
 ECHO = _coherence("mux/time_domain/t2echo", MuxT2EchoCfg)
 RAMSEY = _coherence("mux/time_domain/t2ramsey", MuxT2RamseyCfg)
+
+
+def _flux_map[C: ConfigBase](
+    tag: str, cfg_type: type[C]
+) -> GroupedAxesSpec[MuxFluxResult, C]:
+    point = VariableAxisSpec.generated_arange(label="Point", unit="")
+    flux = VariableAxisSpec.generated_arange(label="Flux point", unit="")
+
+    def restore(data: GroupedLoadData[C]) -> MuxFluxResult:
+        flux_values = data.variable("flux_values")
+        frequencies = data.variable("frequencies")
+        signals = data.variable("signals")
+        tones = signals.axes[-1]
+        if any(
+            not np.array_equal(saved.axes[-1], tones)
+            for saved in (flux_values, frequencies)
+        ):
+            raise ValueError("Mux flux variables must share the original tone indices")
+        return MuxFluxResult(tones, flux_values.z, frequencies.z, signals.z)
+
+    return GroupedAxesSpec(
+        variables=(
+            VariableSpec(
+                "flux_values",
+                (flux, _tone()),
+                VariableZSpec("flux_values", label="DC value", unit="native"),
+            ),
+            VariableSpec(
+                "frequencies",
+                (point, _tone()),
+                VariableZSpec("frequencies", label="Frequency", unit="Hz", scale=1e6),
+            ),
+            _mean("signals", (point, flux, _tone()), "signals"),
+        ),
+        result_type=MuxFluxResult,
+        cfg_type=cfg_type,
+        cfg_schema_version="6.0",
+        tag=tag,
+        result_builder=restore,
+        result_validator=MuxFluxResult.validate,
+    )
+
+
+FLUX_MAPS = (
+    _flux_map("mux/onetone_flux_global", OnetoneFluxGlobalCfg),
+    _flux_map("mux/onetone_flux_local", OnetoneFluxLocalCfg),
+    _flux_map("mux/twotone_flux_global", TwotoneFluxGlobalCfg),
+    _flux_map("mux/twotone_flux_local", TwotoneFluxLocalCfg),
+)
