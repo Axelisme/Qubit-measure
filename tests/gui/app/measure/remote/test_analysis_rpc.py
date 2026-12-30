@@ -381,7 +381,7 @@ def test_a_saved_summary_reads_the_same_everywhere(
     index = scan_results(tmp_path)
     [run] = [run for run in index.runs if run.analysis_paths]
     table = build_comparison(index, (run.key,))
-    cells = dict(zip(table.columns, table.rows[0].cells, strict=True))
+    cells = dict(zip(table.columns, table.rows[0], strict=True))
     shown = {key: cells[key] for key in ("threshold", "errors", "center.imag")}
     assert shown == {"threshold": "0.5", "errors": "[0.0, null]", "center.imag": "2.0"}
 

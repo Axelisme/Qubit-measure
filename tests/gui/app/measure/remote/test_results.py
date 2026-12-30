@@ -364,7 +364,7 @@ def test_results_figure_reads_only_the_entry_that_holds_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rows = results_rpc.runs()
-    row = next(row for row in rows if row["figures"])
+    row = next(row for row in rows if row["figures"] == ["overview.png"])
     assert len({run["entry"] for run in rows}) > 1
     opened: list[Path] = []
     open_file = h5py.File
@@ -375,7 +375,7 @@ def test_results_figure_reads_only_the_entry_that_holds_it(
 
     monkeypatch.setattr(h5py, "File", record)
     results_rpc.result(
-        "results.figure", {"run_key": row["key"], "figure": row["figures"][0]}
+        "results.figure", {"run_key": row["key"], "figure": "overview.png"}
     )
     database = results_rpc.controller.get_project_root()
     entries = {

@@ -4,12 +4,10 @@ import logging
 from collections.abc import Callable
 from threading import Event, Thread
 from time import monotonic
+from typing import Any
 
 from zcu_tools.device import DeviceManager, FakeDevice
-from zcu_tools.gui.app.measure.services.workflow_control import (
-    WorkflowControlFacet,
-    WorkflowTabSnapshot,
-)
+from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.form import FormErrors
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
@@ -36,8 +34,8 @@ def start_run(control: WorkflowControlFacet, tab: str) -> tuple[str, int]:
     return run_id, token
 
 
-def run_tab(control: WorkflowControlFacet, run_id: str) -> WorkflowTabSnapshot:
-    """Read the tab that holds run_id; StopIteration if none does."""
+def run_tab(control: WorkflowControlFacet, run_id: str) -> Any:
+    """Read the WorkflowTabSnapshot that holds run_id; StopIteration if none does."""
     return next(tab for tab in control.tabs() if tab.run_id == run_id)
 
 

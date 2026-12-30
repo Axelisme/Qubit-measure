@@ -230,7 +230,7 @@ def test_prepare_forms_recaptures_after_terminal_without_losing_authored_draft(
 ):
     control, harness = make_control(tmp_path)
     tab = control.open("synthetic")
-    run_id, _ = start_run(control, tab)
+    start_run(control, tab)
     harness.complete_segment()
     control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
     old = control.form_env(tab, "tunables")
@@ -355,7 +355,6 @@ def test_refused_start_keeps_the_last_run_and_newer_drafts(tmp_path, refusal):
 
 @pytest.mark.parametrize("after_run", [False, True])
 def test_reset_forms_rebuilds_both_drafts_without_touching_run(tmp_path, after_run):
-    run_id = ""
     control, harness = make_control(tmp_path, knobs_model=DeviceDefaults)
     device = _connect_bias(harness)
     if not after_run:
@@ -365,7 +364,7 @@ def test_reset_forms_rebuilds_both_drafts_without_touching_run(tmp_path, after_r
     control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
     if after_run:
         reads_before_start = device.events.count("read")
-        run_id, _ = start_run(control, tab)
+        start_run(control, tab)
         assert device.events.count("read") == reads_before_start
         harness.complete_segment()
         harness.complete_segment()  # Terminal device readback.

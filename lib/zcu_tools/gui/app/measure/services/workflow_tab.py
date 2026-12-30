@@ -58,8 +58,6 @@ class WorkflowRunPort(Protocol):
     def operation_id(self) -> int | None: ...
     @property
     def last_exchange(self) -> QuestionExchange | None: ...
-    @property
-    def has_pending_segment(self) -> bool: ...
     def status(self) -> RunStatus | None: ...
     def records(self, since: int) -> tuple[CommittedRecord, ...]: ...
     def stop(self) -> RunStatus | None: ...
@@ -214,12 +212,7 @@ class WorkflowTab[C]:
         capture in place. No active context is needed.
         """
         env = self._read_form_sources("refresh sources")
-        tunables = FormState(self.form_state("tunables").input)
-        self._env = env
-        self._tunables = tunables
-        self._forms_from_run = False
-        # The historical binding stays available to explicit run-id queries.
-        self._changed()
+        self._install(env, self._plan, FormState(self.form_state("tunables").input))
 
     def reset_forms(self) -> None:
         """Read devices and replace both idle drafts with fresh captured defaults.
@@ -229,10 +222,14 @@ class WorkflowTab[C]:
         """
         env = self._read_form_sources("reset defaults")
         plan = FormState(self._attachment.plan_model.default_input(env))
-        tunables = FormState(self._attachment.knobs_model.default_input(env))
-        self._env = env
-        self._plan = plan
-        self._tunables = tunables
+        knobs = FormState(self._attachment.knobs_model.default_input(env))
+        self._install(env, plan, knobs)
+
+    def _install(
+        self, env: FormEnv, plan: FormState[FormModel], tunables: FormState[FormModel]
+    ) -> None:
+        self._env, self._plan, self._tunables = env, plan, tunables
+        # The last run's binding stays available to its run-id queries.
         self._forms_from_run = False
         self._changed()
 
