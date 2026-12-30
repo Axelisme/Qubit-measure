@@ -315,8 +315,8 @@ def cheap_sampled_case(*, nearby: bool) -> AccuracyCase:
 
     nearby=True uses 0.6/0.6001 GHz carriers; False uses 0.6/0.73 GHz.
     Each case has two 384 ns points, complex coherence and a secular bath.
-    Nonflat samples prevent constant-plateau extraction. The nearby pair
-    passes measured admission; the separated pair falls back to direct.
+    Nonflat samples prevent constant-plateau extraction. Both pairs pass
+    measured admission; the drive left on at the row ends needs its correction.
     """
     name = "cheap_sampled_nearby" if nearby else "cheap_sampled_separated"
     # Circular adjacent transitions retain one three-state component (real
@@ -350,7 +350,7 @@ def cheap_sampled_case(*, nearby: bool) -> AccuracyCase:
             ),
         ),
     )
-    families = ("multitone_rwa", "common_frame") if nearby else ("dop853",)
+    families = ("multitone_rwa", "common_frame" if nearby else "dop853")
     return AccuracyCase(name, coherent_source(model), batch, families)
 
 
@@ -401,9 +401,10 @@ def joint_case(*, constant: bool) -> AccuracyCase:
 def sampled_multitone_risk_case() -> AccuracyCase:
     """Build a phase-varied dual-tone sequence with an excited-state omission risk.
 
-    The weak point and strong point both pass omission proxies. Abrupt nonzero
-    pulse endpoints and different phases make omitted off-resonant coherences
-    survive across pulses. The isolated ground state cannot expose this error.
+    The weak point and strong point both pass omission proxies, but the strong
+    one fails the spot check even with the row ends corrected. Different phases
+    make omitted off-resonant coherences survive across pulses. The isolated
+    ground state cannot expose this error.
     """
     energies = np.array([0.0, 0.2, 0.8, 1.1])
     a, b = np.zeros((4, 4), complex), np.zeros((4, 4), complex)

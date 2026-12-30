@@ -273,8 +273,18 @@ def test_inspection_reports_price_skipped_gate_only_with_allowlist() -> None:
 
 def test_sampled_rwa_refusal_falls_through_to_gate_and_original_by_key() -> None:
     case = _resonant_pair(65, detuned=True)
+    # RWA corrects the drive left on at row ends, not this steep rise inside the row.
+    steep = EnvelopeSpec(
+        "sampled",
+        np.array([0.0, 0.1, 1.0, 0.9], dtype=complex),
+        np.array([0.0, 50.0, 50.5, 100.0]),
+    )
     tracks = tuple(
-        replace(track, amplitude=np.r_[track.amplitude[:-1], 0.081])
+        replace(
+            track,
+            amplitude=np.r_[track.amplitude[:-1], 0.081],
+            envelopes=(steep,),
+        )
         for track in case.batch.tracks
     )
     case = replace(case, batch=replace(case.batch, tracks=tracks))

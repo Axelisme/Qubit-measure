@@ -163,7 +163,7 @@ def kick_coefficients(
     amplitude: float,
     retained: NDArray[np.bool_],
 ) -> NDArray[np.complex128]:
-    """Prepare omitted c/d for one constant tone, with signs (+1,-1).
+    """Prepare omitted c/d for one tone at unit envelope, with signs (+1,-1).
 
     energies is (M,) GHz, x/y are (M,M) GHz/gain quadratures, frequency
     is signed GHz and amplitude is signed gain. retained is the resolved
@@ -241,10 +241,11 @@ def secular_accumulation(
 def endpoint_kick(
     coefficients: NDArray[np.complex128], phase: float
 ) -> NDArray[np.complex128]:
-    """Evaluate Hermitian K in the lab energy basis at a carrier phase.
+    """Evaluate Hermitian K per unit envelope, in the lab energy basis.
 
     coefficients is the prepared (2,M,M) c/d array; phase is radians.
-    At local t, phase=theta+2*pi*f*t. Conjugating the interaction-picture
+    At local t, phase=theta+2*pi*f*t plus the angle of the envelope there;
+    the caller multiplies K by the envelope magnitude. Conjugating the interaction-picture
     K(t)=-i sum(c*exp(i*2*pi*d*t)/d) back to the lab basis cancels the
     energy-gap phase, leaving only these signed carrier phases.
     Return a new caller-owned (M,M) dimensionless matrix.

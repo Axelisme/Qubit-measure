@@ -573,7 +573,7 @@ def test_sampled_multitone_spot_edge_density(request: pytest.FixtureRequest) -> 
             batch,
             envelope,
             frequency=float(track.frequency_ghz[0]),
-            gain=0.43,
+            gain=0.59,
             port=track.port,
         )
         for track in case.batch.tracks
@@ -648,22 +648,13 @@ def test_default_first_and_warm_density(
             assert error <= 2e-3, f"{name}/{state}: density error {error:.9g} > 2e-3"
 
 
-# Against CPU DP5(4), funding the same DOP853 probes takes three copies
-# of each isolated 384 ns phase and two copies of the two-amplitude sequence.
-@pytest.mark.parametrize(
-    "name, expected_spots, copies",
-    [("cheap_sampled_separated", 2, 3), ("sampled_multitone_phase_sequence", 6, 2)],
-)
 def test_sampled_multitone_rejects_each_failed_group(
-    name: str,
-    expected_spots: int,
-    copies: int,
     request: pytest.FixtureRequest,
     matrix_reference: Callable[[AccuracyCase], ReferenceResult],
 ) -> None:
-    case = accuracy_case(name)
+    case = accuracy_case("sampled_multitone_phase_sequence")
     # Keep the piecewise-linear drive but add knot restarts to direct playback.
-    # These cases must pay for and fail the probe, not fall back on price alone.
+    # The case must pay for and fail the probe, not fall back on price alone.
     tracks = []
     for track in case.batch.tracks:
         (envelope,) = track.envelopes
@@ -676,8 +667,9 @@ def test_sampled_multitone_rejects_each_failed_group(
         dense = replace(envelope, sample_ns=knots, samples=envelope.values(knots))
         tracks.append(replace(track, envelopes=(dense,)))
     batch = replace(case.batch, tracks=tuple(tracks))
-    # One consumer cannot repay its own DOP853 probe. Duplicate each isolated
-    # phase where needed without changing its drive or independent reference.
+    # One consumer cannot repay its own DOP853 probe. A second copy of the
+    # sequence does, without changing its drive or independent reference.
+    copies = 2
     stride = int(batch.points.max()) + 1
     batches = tuple(
         replace(batch, points=batch.points + index * stride) for index in range(copies)
@@ -703,14 +695,17 @@ def test_sampled_multitone_rejects_each_failed_group(
         )
     assert result.paths.segments_by_kernel == {"dop853": expected_rows}
     routing = result.paths.routing["multitone_rwa"]
-    assert routing.admission_rows == expected_spots
+    assert routing.admission_rows == 6  # one per pulse phase
     assert routing.rejected_rows == expected_rows
     reference = matrix_reference(case)
     error = density_error(result.densities, np.tile(reference.density, (copies, 1, 1)))
     request.node.user_properties.append(
         measurement_property(
             AccuracyMeasurement(
-                name + "/spot_fallback", "dop853", error, reference.convergence_error
+                case.name + "/spot_fallback",
+                "dop853",
+                error,
+                reference.convergence_error,
             )
         )
     )

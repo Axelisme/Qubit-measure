@@ -26,7 +26,7 @@ The tables use SHA-256 prefixes. All three blocks used FTF settings `127360cb65e
 | Scene | Core s/cell | Largest stage | Families | Block · commit / manifest | Scope | Status | Task or attempt |
 | --- | ---: | --- | --- | --- | --- | --- | --- |
 | `chain/len_rabi` | 13.6952 | readout | `t4`, `floquet_period` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | [ADC readout](#adc-readout) 106.060 → 93.163 core s; [Projective cell phase reuse](#projective-cell-phase-reuse) fewer source solves, no established core speedup |
-| `two_qubit/conditional_spectroscopy_heralded` | 8.2706 | evolve | `t4`, `shaped_sambe`, `single_tone_rwa`, `floquet_period`, `dop853` | 2 · `addd6c8fb` / `c2b6b9e0522e` | 11 cells, 1 Run, cold | `ok` | [Shaped Sambe cutoff reuse](#2026-11-24-shaped-sambe-cutoff-reuse) 9.46859 → 9.04786 core s/cell |
+| `two_qubit/conditional_spectroscopy_heralded` | 8.2706 | evolve | `t4`, `shaped_sambe`, `single_tone_rwa`, `floquet_period`, `dop853` | 2 · `addd6c8fb` / `c2b6b9e0522e` | 11 cells, 1 Run, cold | `ok` | [Shaped Sambe cutoff reuse](#2026-11-24-shaped-sambe-cutoff-reuse) 9.46859 → 9.04786 core s/cell; [Shaped pair endpoint kick](#shaped-pair-endpoint-kick) 49.0 → 17.3 core s/cell |
 | `twotone/ro_optimize/chain_power` | 7.0092 | materialize | `t4` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | [ADC flat jump](#adc-flat-jump) 67.333 → 54.952 core s; [ADC chain CDF reuse](#adc-chain-cdf-reuse) 145.716 → 124.472 core s (31 cells) |
 | `twotone/ro_optimize/chain_freq` | 6.9663 | materialize | `t4` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | [ADC flat jump](#adc-flat-jump) 67.716 → 55.282 core s; [ADC chain CDF reuse](#adc-chain-cdf-reuse) 154.649 → 128.696 core s (31 cells) |
 | `chain/amp_rabi` | 6.6886 | evolve | `t4`, `shaped_sambe` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, cold | `ok` | [ADC readout](#adc-readout) 67.767 → 66.059 core s; [Banded Sambe](#banded-sambe) 6.294 → 8.912 core s/cell |
@@ -138,6 +138,12 @@ A stage or family on a timeout row describes only the recorded work. A dash in t
 ## Paired measurements
 
 The pairs show a change tested on fixed inputs. They do not overwrite the historical survey column. The before/after commits are measurement revisions, not necessarily the landing merge commits.
+
+### Shaped pair endpoint kick
+
+The [endpoint kick for shaped pairs](2026-12-31-shaped-pair-endpoint-kick.md#實測) compares `b073a9ad3` → `01dfaf8f9` on `two_qubit/conditional_spectroscopy_heralded` from the unmodified [FTF manifest](../../tools/data/experiment_wall_time/case-inputs.json), SHA-256 `e9c2d21c6cf633ba0e26c0df885831ee5215255b33f6adae368fc408946f6366`. Both sides ran 11 frequencies × 10 rounds with one worker and seed 123, exclusively on CPU 2 of an Intel Core Ultra 7 258V. Each side ran once in a fresh process with empty caches.
+
+Core fell from 539.4 to 190.0 s, or 49.0 to 17.3 s/cell. Direct integration after the probe pulse fell from 356.7 to 1.7 CPU s. The largest remaining stage is evolve at 175.2 s, of which the RWA spot checks take 105 CPU s. With 21 frequencies the new version took 260.5 s, or 12.4 s/cell. The survey row above came from older code and another manifest, so do not compare its seconds with these.
 
 ### FTF readout chain T1
 

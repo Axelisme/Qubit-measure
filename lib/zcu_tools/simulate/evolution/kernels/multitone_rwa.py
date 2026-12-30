@@ -180,8 +180,8 @@ class RWAPrepared:
         respectively, after the omission-resolved Fourier-edge selection.
     diagonal: (keys,max_active_tones,M) GHz/gain² diagonal terms from
         RWACoefficients, independent of carrier phase.
-    endpoint_maps: (keys,2,M,M) initial/final kick unitaries for constant
-        dual-tone rows; identity maps for sampled rows, which do not use them.
+    endpoint_maps: (keys,2,M,M) initial/final kick unitaries for the drive
+        left on at each row end; identity where every envelope is zero.
     """
 
     models: Models
@@ -201,13 +201,17 @@ class RWAPrepared:
         )
 
 
-def _constant_endpoint_maps(
+def _endpoint_maps(
     model: SecularModel,
     table: SegmentTable,
     row: int,
     retention: RWARetention,
 ) -> NDArray[np.complex128]:
-    """Sum all omitted-tone K at each row-local endpoint before exponentiating."""
+    """Sum all omitted-tone K at each row-local endpoint before exponentiating.
+
+    K follows the instantaneous drive, so each tone is scaled and rotated by its
+    complex envelope value at that end.
+    """
     count = int(table.tones[row])
     frequencies = tuple(float(f) for f in table.tone_frequency_ghz[row, :count])
     mask = retained_mask(model, frequencies, retention)
@@ -223,12 +227,15 @@ def _constant_endpoint_maps(
             float(table.tone_amplitude[row, tone]),
             mask[tone],
         )
+        envelope = table.envelopes[table.tone_envelope[row, tone]]
+        offset = float(table.tone_envelope_offset_ns[row, tone])
         theta = float(table.tone_theta_rad[row, tone])
-        kicks[0] += endpoint_kick(coefficients, theta)
         # theta already includes the absolute row start. Idle after drive ends
         # belongs to another row, so kick and integration use the same duration.
-        phase = theta + 2 * np.pi * frequency * table.duration_ns[row]
-        kicks[1] += endpoint_kick(coefficients, phase)
+        for end, time in enumerate((0.0, float(table.duration_ns[row]))):
+            value = sample_value(time + offset, envelope.sample_ns, envelope.samples)
+            phase = theta + 2 * np.pi * frequency * time + float(np.angle(value))
+            kicks[end] += abs(value) * endpoint_kick(coefficients, phase)
     return np.stack((expm(1j * kicks[0]), expm(-1j * kicks[1])), dtype=np.complex128)
 
 
@@ -410,9 +417,8 @@ def _run(data, row_models, states, controls):
                 constant
                 and segments.sample_offsets[env] == segments.sample_offsets[env + 1]
             )
-        if constant:
-            initial_kick = endpoint_maps[model, 0]
-            states[index] = initial_kick @ states[index] @ initial_kick.conj().T
+        initial_kick = endpoint_maps[model, 0]
+        states[index] = initial_kick @ states[index] @ initial_kick.conj().T
         support = _density_support(
             positive[model], negative[model], states[index], models, model
         )
@@ -444,9 +450,8 @@ def _run(data, row_models, states, controls):
         for entry in range(len(result)):
             i, j = support.coordinates[entry]
             states[index, i, j] = result[entry] * phases[i] * phases[j].conjugate()
-        if constant:
-            final_kick = endpoint_maps[model, 1]
-            states[index] = final_kick @ states[index] @ final_kick.conj().T
+        final_kick = endpoint_maps[model, 1]
+        states[index] = final_kick @ states[index] @ final_kick.conj().T
 
 
 class MultitoneRWAKernel:
@@ -502,7 +507,8 @@ class MultitoneRWAKernel:
     is faster than same-budget DOP853 in all four envelope/duration probes.
     These are empirical admission rules, not arbitrary-input or sequence error
     certificates. Admitted constant rows use a 16 ns ceiling. Sampled rows
-    use a 4 ns ceiling and no endpoint kick.
+    use a 4 ns ceiling. Both kinds receive the same endpoint kick, scaled by the
+    envelope left on at each row end; the sampled spot check tests that result.
     Dispatch may prefer full-drive DOP853 even after numerical admission when
     restoring fast edges makes cold prepare/guard/apply more expensive. That
     choice does not change these omission bounds or the retained-dimension cap.
@@ -511,7 +517,7 @@ class MultitoneRWAKernel:
     """
 
     name = "multitone_rwa"
-    revision = (MULTITONE_GUARD_POLICY, "constant-dual-endpoint-kick-v1", SPOT_POLICY)
+    revision = (MULTITONE_GUARD_POLICY, "dual-endpoint-kick-v2", SPOT_POLICY)
     guard_builds = False
 
     def guard(
@@ -780,13 +786,8 @@ class MultitoneRWAKernel:
             positive[index, :count] = coefficients.positive
             negative[index, :count] = coefficients.negative
             diagonal[index, :count] = coefficients.diagonal
-            if count == 2 and all(
-                table.envelopes[e].kind == "constant"
-                for e in table.tone_envelope[row, :count]
-            ):
-                endpoint_maps[index] = _constant_endpoint_maps(
-                    model, table, int(row), retention
-                )
+            if count == 2:
+                endpoint_maps[index] = _endpoint_maps(model, table, int(row), retention)
         endpoint_maps.setflags(write=False)
         positive.setflags(write=False)
         negative.setflags(write=False)
@@ -831,10 +832,11 @@ class MultitoneRWAKernel:
         adaptive controls. It integrates all retained tones and envelope-squared
         omitted-edge shifts through interaction_hamiltonian
         in a row-local interaction picture, then restores Schrödinger coordinates.
-        Constant dual-tone rows receive the summed first-order omitted-edge
-        kick before support selection and after returning to the lab frame.
+        Every pair receives the summed first-order omitted-edge kick for the
+        drive left on at each row end, before support selection and after
+        returning to the lab frame.
         The kick uses the complement of resolved retention, including diagonal
-        +/-carrier terms, not phase-graph pruning. Sampled rows receive no kick.
+        +/-carrier terms, not phase-graph pruning.
         theta is the phase at row start; offsets preserve pulse-local envelopes.
         The final kick and propagation share the exact row duration.
         Adaptive integration uses the ordinary budget tolerance and 0.1 ns seed,
