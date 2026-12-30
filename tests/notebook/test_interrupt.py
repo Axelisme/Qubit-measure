@@ -210,7 +210,11 @@ def blocking_deadline(
             signal.raise_signal(signal.SIGINT)
             armed.set()
             # Only the controlled deadline can end this wait; 30s guards deadlock.
-            condition.wait(30)
+            # A signal that lands just before the wait blocks does not wake it, so
+            # wait in short slices: Python then raises when the slice ends.
+            for _ in range(300):
+                if condition.wait(0.1):
+                    break
         pytest.fail("The deadline must interrupt the blocking wait")
 
     worker = threading.Thread(target=expire_when_waiting)

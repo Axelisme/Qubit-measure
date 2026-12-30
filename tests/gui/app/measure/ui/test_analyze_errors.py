@@ -1,6 +1,5 @@
 """Analyze terminal feedback through real owners and visible component input."""
 
-import os
 from pathlib import Path
 
 import pytest
@@ -89,23 +88,12 @@ def test_analyze_shows_errors_and_publishes_returns(
     window.show()
     qapp.processEvents()
     ui = ComponentDriver(window)
-    scenario = (
-        error_type
-        if isinstance(error_type, str)
-        else error_type.__name__
-        if error_type
-        else "success"
-    )
-    evidence = Path(os.environ.get("ANALYZE_ERROR_EVIDENCE", str(tmp_path))) / scenario
     try:
-        ui.screenshot(evidence / "01-ready.png")
         ui.click("Run")
-        ui.screenshot(evidence / "02-run-requested.png")
         ui.select_tab("Analysis")
         qt_until(
             lambda: ui.observe("Analyze").enabled, label="Run publishes analysis input"
         )
-        ui.screenshot(evidence / "03-run-published.png")
         ui.click("Analyze")
         if error_type is not None:
             qt_until(lambda: bool(ui.dialogs()), label="Analyze error displayed")
@@ -114,13 +102,11 @@ def test_analyze_shows_errors_and_publishes_returns(
                 dialog.title == "Analyze failed" and message in dialog.texts
                 for dialog in dialogs
             ), dialogs
-            ui.screenshot(evidence / "04-error-visible.png")
         else:
             qt_until(
                 lambda: "Synthetic fit" in ui.legends().texts,
                 label="Analyze return published",
             )
-            ui.screenshot(evidence / "04-analysis-published.png")
     finally:
         ctrl.close()
         window.dispose()

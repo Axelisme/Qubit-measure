@@ -61,7 +61,6 @@ def test_browser_load_keeps_factory_failure_in_form_and_run(
             ui.select_tab("Data")
             assert ui.observe(object_name="dataFigurePreviewGallery").visible
             assert ui.status().text == "History browser ready"
-            ui.screenshot(tmp_path / "history-form-diagnostic.png")
         finally:
             ctrl.close()
             window.dispose()

@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import gc
-import os
 import threading
 from collections.abc import Callable, Iterator
 from io import BytesIO
-from pathlib import Path
 from weakref import ref
 
 import numpy as np
@@ -222,44 +220,35 @@ def explicit_show_driver(qapp) -> Iterator[ComponentDriver]:
 
 
 def test_component_driver_explicit_show_worker_update_and_release(
-    explicit_show_driver: ComponentDriver, tmp_path: Path
+    explicit_show_driver: ComponentDriver,
 ) -> None:
     driver = explicit_show_driver
     driver.resize_window(800, 650)
-    evidence = Path(os.environ.get("PLOT_SHOW_EVIDENCE", str(tmp_path)))
     assert driver.plots().axes == ()
-    driver.screenshot(evidence / "01-unshown.png")
     driver.click("Prime before show")
     assert driver.observe("Worker complete").visible
     assert driver.plots().axes == ()
-    driver.screenshot(evidence / "01b-updated-before-show.png")
     driver.click("Show figure")
     assert driver.observe("Shown").visible
     assert driver.plots().axes[0].xlabel == "Frequency (MHz)"
     assert driver.plots().axes[0].visible_curves == 1
     assert "Worker peak 3 mV" in driver.plots().axes[0].annotations
-    driver.screenshot(evidence / "02-shown.png")
     driver.click("Update from worker")
     assert driver.observe("Worker complete").visible
     assert driver.plots().axes[0].visible_curves == 1
     assert "Worker peak 5 mV" in driver.plots().axes[0].annotations
-    driver.screenshot(evidence / "04-worker-update.png")
     driver.click("Finish and clear")
     assert driver.observe("Finished and cleared").visible
     assert driver.plots().axes == ()
-    driver.screenshot(evidence / "06-cleared.png")
     driver.click("Try finished show")
     assert driver.observe("Plot operation has finished").visible
     assert driver.plots().axes == ()
-    driver.screenshot(evidence / "07-finished-show-rejected.png")
     driver.click("Finish and release")
     assert driver.observe("Released").visible
     assert driver.plots().axes == ()
-    driver.screenshot(evidence / "08-released.png")
     driver.click("Try finished show")
     assert driver.observe("Plot operation has finished").visible
     assert driver.plots().axes == ()
-    driver.screenshot(evidence / "09-released-show-rejected.png")
 
 
 def test_worker_live_artists_run_on_owner_and_regular_figures_wait(

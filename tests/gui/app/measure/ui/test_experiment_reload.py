@@ -105,7 +105,6 @@ def test_reload_button_cancellation_and_successful_restore(
 
 def test_restored_valid_tab_reenables_run_without_an_extra_form_action(
     window_app: WindowApp,
-    tmp_path: Path,
 ) -> None:
     app = window_app
     app.ctrl.entry_control.new_entry(EntryRequest("reload"))
@@ -117,10 +116,8 @@ def test_restored_valid_tab_reenables_run_without_an_extra_form_action(
     driver.select_menu("New Tab ▾", ("demo",))
     driver.enter_text(object_name="form.input.knob", value="11")
     assert driver.observe("Run").enabled
-    driver.screenshot(tmp_path / "before-reload.png")
     app.dialogs.queue_destructive_confirm(True)
     driver.select_menu("More ▾", ("Reload experiments",))
-    driver.screenshot(tmp_path / "after-reload.png")
     assert driver.status().text == "Restored 1 experiment tabs"
     assert driver.observe(object_name="form.input.knob").text == "11"
     assert driver.observe("Run").enabled, driver.observe("Run").tooltip

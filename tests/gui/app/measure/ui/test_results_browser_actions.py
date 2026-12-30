@@ -25,7 +25,7 @@ from tests.gui.app.measure.ui._results_browser_support import (
 
 
 def test_tree_run_menu_pins_clicked_run_deduplicates_and_excludes_groups(
-    populated_browser: ComponentDriver, tmp_path: Path
+    populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
     ui.click(object_name="results.figure.0")
@@ -38,7 +38,6 @@ def test_tree_run_menu_pins_clicked_run_deduplicates_and_excludes_groups(
         action="Add to comparison",
         object_name="results.navigation",
         tree_path=run,
-        evidence=tmp_path / "tree-run-menu.png",
     )
     ui.select_tab("Comparison (1)")
     assert "bbbbbb" in ui.observe(object_name="results.compare.header.0").text
@@ -51,7 +50,6 @@ def test_tree_run_menu_pins_clicked_run_deduplicates_and_excludes_groups(
     ui.select_tab("Gallery")
     ui.invoke_context_action(action="Add to comparison", object_name="results.figure.0")
     assert ui.tabs("Gallery").captions == ("Gallery", "Comparison (2)")
-    ui.screenshot(tmp_path / "count-two.png")
     ui.click(object_name="results.compare.remove.1")
     assert ui.tabs("Gallery").captions == ("Gallery", "Comparison (1)")
     ui.click("Clear comparison")
@@ -64,7 +62,6 @@ def test_tree_run_menu_pins_clicked_run_deduplicates_and_excludes_groups(
                     object_name="results.navigation",
                     tree_path=navigation_path(ui, path),
                 )
-    ui.screenshot(tmp_path / "count-cleared.png")
 
 
 def test_tree_load_targets_clicked_run_and_uses_the_button_load_boundary(
@@ -100,7 +97,6 @@ def test_tree_load_targets_clicked_run_and_uses_the_button_load_boundary(
             action="Load into analysis tab",
             object_name="results.navigation",
             tree_path=navigation_path(ui, (*group, "bbbbbb  ·  00:30:00")),
-            evidence=tmp_path / "tree-load-menu.png",
         )
         second = tmp_path / "Database/alpha/runs/20261022T010000Z-bbbbbb/data.h5"
         assert calls == [("synthetic/readout", str(second))]
@@ -118,7 +114,6 @@ def test_tree_load_targets_clicked_run_and_uses_the_button_load_boundary(
             ("synthetic/readout", str(first)),
         ]
         assert resolutions == ["mux/readout", "mux/readout"]
-        ui.screenshot(tmp_path / "tree-load-complete.png")
         browser.set_writable(writable=False)
         ui.invoke_context_action(
             action="Load into analysis tab",
@@ -180,11 +175,9 @@ def test_linked_browser_opens_bound_path_and_refuses_retargeted_database(
     wait_for_results(ui)
     assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
     assert ui.observe(object_name="results.figure.0").visible
-    ui.screenshot(tmp_path / "linked-01-gallery.png")
 
     ui.click(object_name="results.figure.0")
     assert ui.observe("Load into analysis tab").enabled
-    ui.screenshot(tmp_path / "linked-02-selected.png")
     ui.click("Load into analysis tab")
     assert (
         ui.observe(object_name="results.feedback").text
@@ -192,7 +185,6 @@ def test_linked_browser_opens_bound_path_and_refuses_retargeted_database(
     )
     loaded = ui.tabs("saving")
     assert len(loaded.captions) == 2 and loaded.current == loaded.captions[-1]
-    ui.screenshot(tmp_path / "linked-03-loaded.png")
 
     configured = tmp_path / "Database"
     unlink_directory_link(configured)
@@ -204,7 +196,6 @@ def test_linked_browser_opens_bound_path_and_refuses_retargeted_database(
         "Restart Measure GUI to browse the current source."
     )
     assert ui.tabs("saving") == loaded
-    ui.screenshot(tmp_path / "linked-04-open-refused.png")
 
 
 def test_browser_load_handoff_refuses_database_replaced_with_file(
@@ -262,7 +253,6 @@ def test_gallery_rechecks_cached_figure_source_before_showing_it_again(
     ui.click("Results browser…")
     wait_for_results(ui)
     ui.click(object_name="results.figure.0")
-    ui.screenshot(tmp_path / "gallery-01-cached.png")
 
     if redirect == "database":
         configured = tmp_path / "Database"
@@ -281,4 +271,3 @@ def test_gallery_rechecks_cached_figure_source_before_showing_it_again(
     assert not any(w.object_name == "results.figure.0" for w in visible)
     assert not any(w.object_name == "results.lightbox" for w in visible)
     assert any(w.text.startswith("saved.png:") and reason in w.text for w in visible)
-    ui.screenshot(tmp_path / "gallery-02-read-refused.png")

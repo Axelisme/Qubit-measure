@@ -698,14 +698,12 @@ def test_add_button_opens_a_modal_dialog_naming_the_destination(qapp, component_
 
 
 def test_dialog_fields_follow_the_kind_schema_and_rebuild_on_kind_change(
-    qapp, component_widget, tmp_path
+    qapp, component_widget
 ):
     widget, _control = component_widget
     driver = ComponentDriver(widget)
     driver.click("Add component…")
-    driver.screenshot(tmp_path / "opened.png")
     driver.select_combo("test/form", object_name="add_kind")
-    driver.screenshot(tmp_path / "required-form.png")
     fields = {
         field.object_name
         for field in driver.visible().widgets
@@ -737,7 +735,6 @@ def test_dialog_fields_follow_the_kind_schema_and_rebuild_on_kind_change(
     assert driver.observe(object_name="unit:rate").text == "MHz"
 
     driver.select_combo("test/required", object_name="add_kind")
-    driver.screenshot(tmp_path / "changed-kind.png")
     assert driver.observe(object_name="field:reference").visible
     assert (
         driver.observe(object_name="add_submit").tooltip == "Missing: name, reference"
@@ -750,14 +747,12 @@ def test_dialog_fields_follow_the_kind_schema_and_rebuild_on_kind_change(
 
 
 def test_dialog_without_required_fields_shows_hint_and_adds_name_and_kind(
-    qapp, component_widget, tmp_path
+    qapp, component_widget
 ):
     widget, _control = component_widget
     driver = ComponentDriver(widget)
     driver.click("Add component…")
-    driver.screenshot(tmp_path / "opened.png")
     driver.select_combo("test/open", object_name="add_kind")
-    driver.screenshot(tmp_path / "no-required-fields.png")
     assert "No required fields. Edit the others in Inspect after adding." in {
         item.text for item in driver.visible().widgets
     }
@@ -765,7 +760,6 @@ def test_dialog_without_required_fields_shows_hint_and_adds_name_and_kind(
     assert not submit.enabled
     assert submit.tooltip == "Missing: name"
     driver.enter_text(object_name="add_name", value="O1")
-    driver.screenshot(tmp_path / "added.png")
     assert driver.dialogs() == ()
     assert any(row.path == ("O1",) for row in driver.visible().tree_rows)
 
@@ -897,13 +891,11 @@ def near_bottom_dialog(qapp, component_widget) -> ComponentDriver:
 
 
 def test_dialog_height_stays_within_the_screen_and_fields_scroll(
-    near_bottom_dialog: ComponentDriver, tmp_path
+    near_bottom_dialog: ComponentDriver,
 ):
     driver = near_bottom_dialog
-    driver.screenshot(tmp_path / "short-kind.png")
     assert driver.dialogs()[0].frame_within_screen
     driver.select_combo("test/tall", object_name="add_kind")
-    driver.screenshot(tmp_path / "tall-kind.png")
     placement = driver.dialogs()[0]
     assert placement.frame_within_screen
     assert placement.height_fraction <= 0.9
@@ -911,7 +903,6 @@ def test_dialog_height_stays_within_the_screen_and_fields_scroll(
     for name in ("add_submit", "add_cancel"):
         assert driver.observe(object_name=name).fully_visible
     driver.click("Cancel")
-    driver.screenshot(tmp_path / "cancelled.png")
     assert driver.dialogs() == ()
 
 

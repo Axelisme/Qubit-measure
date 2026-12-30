@@ -1,7 +1,6 @@
 """First expansion builds rows; shape changes leave other rows alone."""
 
 from collections.abc import Iterator, Mapping
-from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
@@ -341,7 +340,7 @@ def test_replacing_a_focused_branch_does_not_commit_retired_text(
 
 
 def test_replacing_a_new_branch_in_one_ui_turn_keeps_only_the_active_rows_visible(
-    qapp: QApplication, tmp_path: Path
+    qapp: QApplication,
 ) -> None:
     env = FormEnv()
     state = FormState(LazyForm.default_input(env))
@@ -365,10 +364,8 @@ def test_replacing_a_new_branch_in_one_ui_turn_keeps_only_the_active_rows_visibl
         host.show()
         qapp.processEvents()
         driver = ComponentDriver(host)
-        driver.screenshot(tmp_path / "01-collapsed.png")
         driver.expand_section("form.fold.branch")
         assert driver.observe(object_name="form.input.branch.one").text == "1.0"
-        driver.screenshot(tmp_path / "02-expanded.png")
         driver.click("Replace branch twice")
         assert driver.observe(object_name="form.input.branch.one").text == "1.0"
         assert not any(
@@ -381,7 +378,6 @@ def test_replacing_a_new_branch_in_one_ui_turn_keeps_only_the_active_rows_visibl
             for window in qapp.topLevelWidgets()
             for widget in ComponentDriver(window).visible().widgets
         )
-        driver.screenshot(tmp_path / "03-replaced.png")
     finally:
         scope.close()
         editor.detach()

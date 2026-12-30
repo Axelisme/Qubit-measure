@@ -133,7 +133,6 @@ def test_measure_terminal_reads_back_on_worker_and_commits_on_owner(
             next(row.text for row in ui.list_rows() if "flux (" in row.text)
         )
         assert any(w.text == "0.75" for w in ui.visible().widgets)
-        ui.screenshot(tmp_path / f"measure-{fail_run}-readback.png")
         ui.click("Close")
     finally:
         services.background.stop_accepting()

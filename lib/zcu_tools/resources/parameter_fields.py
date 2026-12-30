@@ -15,7 +15,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic_core import SchemaValidator, core_schema
 
 from zcu_tools.core.complex_codec import decode_complex, encode_complex
-from zcu_tools.format_version import YamlValue
+from zcu_tools.format_version import YamlValue, yaml_value_adapter
 
 from .parameter_metadata import parameter_path
 
@@ -292,7 +292,7 @@ class FieldView:
                 f"{self._path}.{name}",
             )
         serialized = TypeAdapter(object).dump_python(value, serialize_as_any=True)
-        return deepcopy(TypeAdapter(YamlValue).validate_python(serialized))
+        return deepcopy(yaml_value_adapter().validate_python(serialized))
 
     @contextmanager
     def _edit_child(self, name: str, field: str) -> Generator[FieldNode]:

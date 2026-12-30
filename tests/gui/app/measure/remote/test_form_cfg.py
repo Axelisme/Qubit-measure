@@ -514,7 +514,7 @@ def test_step_sweep_reads_the_scanned_end_and_reset_restores_the_default(form_rp
     ],
 )
 def test_sweep_switch_gives_the_same_draft_from_rpc_menu_and_python(
-    form_rpc, tmp_path, raw, label
+    form_rpc, raw, label
 ):
     fixture, tab, rpc = form_rpc
     owner = fixture.ctrl.cfg_resources.lookup(tab)
@@ -532,7 +532,6 @@ def test_sweep_switch_gives_the_same_draft_from_rpc_menu_and_python(
         ComponentDriver(editor).invoke_context_action(
             object_name="form.fold.sweep",
             action=label,
-            evidence=tmp_path / "menu.png",
         )
     finally:
         editor.close()

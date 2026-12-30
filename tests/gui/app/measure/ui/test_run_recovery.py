@@ -111,22 +111,18 @@ def preview_failure_window(
 
 
 def test_failed_final_draw_clears_preview_but_keeps_analyze_and_save_available(
-    preview_failure_window: tuple[MainWindow, Event], tmp_path: Path
+    preview_failure_window: tuple[MainWindow, Event],
 ) -> None:
     window, complete = preview_failure_window
     driver = ComponentDriver(window)
     driver.select_menu("New Tab ▾", ("synthetic-recovery",))
-    driver.screenshot(tmp_path / "01-ready.png")
     driver.click("Run")
     qt_until(lambda: driver.legends().texts == ("Signal",), label="live Run figure")
-    driver.screenshot(tmp_path / "02-running.png")
     driver.select_tab("Data")
     assert driver.observe(object_name="dataFigureView/run/measurement").visible
-    driver.screenshot(tmp_path / "03-live-data-preview.png")
 
     complete.set()
     qt_until(lambda: bool(driver.dialogs()), label="failed terminal dialog")
-    driver.screenshot(tmp_path / "04-failed-data-preview.png")
     (notice,) = driver.dialogs()
     assert notice.title == "Run failed"
     assert (
@@ -136,11 +132,9 @@ def test_failed_final_draw_clears_preview_but_keeps_analyze_and_save_available(
     assert driver.observe(object_name="previewEmpty_run").visible
     assert driver.observe("Save All").enabled
     driver.dialog("Run failed").click("OK")
-    driver.screenshot(tmp_path / "05-ready-to-save.png")
 
     driver.select_tab("Analysis")
     assert driver.observe("Analyze").enabled
-    driver.screenshot(tmp_path / "06-analysis-ready.png")
     assert any(widget.text.lower() == "gain:" for widget in driver.visible().widgets)
     driver.click("Analyze")
     qt_until(
@@ -151,9 +145,6 @@ def test_failed_final_draw_clears_preview_but_keeps_analyze_and_save_available(
         label="recovered analysis terminal",
     )
     assert not driver.dialogs()
-    driver.screenshot(tmp_path / "07-analyzed.png")
     driver.select_tab("Data")
-    driver.screenshot(tmp_path / "08-ready-to-save-analysis.png")
     driver.click("Save All")
     assert driver.status().text.startswith("Saved ")
-    driver.screenshot(tmp_path / "09-saved.png")

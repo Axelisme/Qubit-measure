@@ -1,9 +1,7 @@
 """Writeback editing feedback through the ledger's public Qt surface."""
 
-import os
 import sys
 from collections.abc import Iterator
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -299,24 +297,19 @@ def module_editor(qapp, monkeypatch):
 
 
 @pytest.fixture
-def module_driver(module_editor, tmp_path):
+def module_driver(module_editor):
     widget, dialog, *_ = module_editor
     driver = ComponentDriver(dialog)
     driver.resize_window(700, 700)
-    evidence = Path(os.environ.get("WRITEBACK_UI_EVIDENCE", str(tmp_path)))
-    return driver, ComponentDriver(widget), evidence
+    return driver, ComponentDriver(widget)
 
 
 @pytest.mark.parametrize("finish", ["cancel", "escape", "close", "detach"])
 def test_module_cancel_discards_content_and_name(module_editor, module_driver, finish):
     widget, _, item, _, form, _, messages = module_editor
-    driver, ledger, evidence = module_driver
-    prefix = evidence / f"cancel-{finish}"
-    driver.screenshot(prefix / "01-open.png")
+    driver, ledger = module_driver
     driver.enter_text(object_name="form.input.freq", value="6002.0")
-    driver.screenshot(prefix / "02-frequency.png")
     driver.enter_text(object_name="writebackApplyAs", value="tuned")
-    driver.screenshot(prefix / "03-name.png")
     assert form.spec().freq == 6001.0
     assert item.target_name == "pulse"
     assert (
@@ -331,7 +324,6 @@ def test_module_cancel_discards_content_and_name(module_editor, module_driver, f
         driver.close_window()
     else:
         widget.detach()
-    ledger.screenshot(prefix / "04-finished.png")
     assert not ledger.dialogs()
     assert form.spec().freq == 6001.0
     assert item.target_name == "pulse"
@@ -340,11 +332,9 @@ def test_module_cancel_discards_content_and_name(module_editor, module_driver, f
 
 def test_module_save_installs_content_then_name(module_editor, module_driver):
     _, _, item, ctrl, form, _, _ = module_editor
-    driver, ledger, evidence = module_driver
+    driver, ledger = module_driver
     driver.enter_text(object_name="form.input.freq", value="6002.0")
-    driver.screenshot(evidence / "save/01-frequency.png")
     driver.enter_text(object_name="writebackApplyAs", value="tuned")
-    driver.screenshot(evidence / "save/02-name.png")
     assert form.spec().freq == 6001.0
     assert item.target_name == "pulse"
 
@@ -354,7 +344,6 @@ def test_module_save_installs_content_then_name(module_editor, module_driver):
 
     ctrl.writeback_control.set_writeback_item_for_pane.side_effect = retarget
     driver.click("Save")
-    ledger.screenshot(evidence / "save/03-saved.png")
     assert not ledger.dialogs()
     assert form.spec().freq == 6002.0
     assert item.target_name == "tuned"
@@ -363,14 +352,12 @@ def test_module_save_installs_content_then_name(module_editor, module_driver):
 @pytest.mark.parametrize("invalid", ["abc", "nan"])
 def test_module_invalid_copy_disables_save(module_editor, module_driver, invalid):
     _, _, _, _, form, _, _ = module_editor
-    driver, _, evidence = module_driver
+    driver, _ = module_driver
     driver.enter_text(object_name="form.input.freq", value=invalid)
-    driver.screenshot(evidence / f"invalid-{invalid}/01-error.png")
     assert not driver.observe("Save").enabled
     assert "freq:" in driver.observe(object_name="writebackEditError").text
     assert form.spec().freq == 6001.0
     driver.enter_text(object_name="form.input.freq", value="6002.0")
-    driver.screenshot(evidence / f"invalid-{invalid}/02-repaired.png")
     assert driver.observe("Save").enabled
 
 
@@ -382,11 +369,9 @@ def test_module_install_refusal_keeps_original_draft(
     from zcu_tools.gui.form import FormInputRejected
 
     _, _, item, ctrl, form, _, _ = module_editor
-    driver, ledger, evidence = module_driver
+    driver, ledger = module_driver
     driver.enter_text(object_name="form.input.freq", value="6002.0")
-    driver.screenshot(evidence / f"refusal-{refusal}/01-frequency.png")
     driver.enter_text(object_name="writebackApplyAs", value="tuned")
-    driver.screenshot(evidence / f"refusal-{refusal}/02-name.png")
     if refusal == "admission":
         ctrl.writeback_control.get_writeback_item_form_for_pane.side_effect = (
             FailedPreconditionError("Tab is busy")
@@ -398,7 +383,6 @@ def test_module_install_refusal_keeps_original_draft(
 
         monkeypatch.setattr(form.state, "install_input", reject_input)
     driver.click("Save")
-    driver.screenshot(evidence / f"refusal-{refusal}/03-refused.png")
     assert ledger.dialogs()
     assert driver.observe(object_name="writebackEditError").text
     assert form.spec().freq == 6001.0

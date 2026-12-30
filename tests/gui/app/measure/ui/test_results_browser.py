@@ -40,14 +40,12 @@ from tests.gui.app.measure.ui._results_browser_support import (
 
 def test_menu_opens_independent_results_window(
     browser_host: MainWindow,
-    tmp_path: Path,
 ) -> None:
     ui = ComponentDriver(browser_host)
     assert "More ▾" in tuple(w.text for w in ui.visible().widgets)
     ui.click("Results browser…")
     assert ui.observe(object_name="results.browser").visible
     assert ui.observe(object_name="results.focus").text == "All results · 0 runs"
-    ui.screenshot(tmp_path / "empty-browser.png")
 
 
 def test_browser_shows_item_read_issues_alongside_healthy_results(
@@ -71,11 +69,9 @@ def test_browser_shows_item_read_issues_alongside_healthy_results(
     )
     assert "broken" in issue.text and str(source) in issue.tooltip
     assert "escapes" in issue.tooltip
-    ui.screenshot(tmp_path / "item-issues.png")
     ui.enter_text(value="healthy", object_name="results.search")
     assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
     assert ui.observe(object_name="results.issues").visible
-    ui.screenshot(tmp_path / "item-issues-filtered.png")
 
 
 @pytest.mark.parametrize("run_focus", [False, True])
@@ -83,7 +79,6 @@ def test_grouping_reuses_visible_cards_and_decoded_images(
     populated_browser: ComponentDriver,
     browser_host: MainWindow,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
     run_focus: bool,
 ) -> None:
     ui = populated_browser
@@ -142,11 +137,10 @@ def test_grouping_reuses_visible_cards_and_decoded_images(
         )
         ui.click("Forward")
         assert ui.observe(object_name="results.current_figure").text == current
-    ui.screenshot(tmp_path / "grouping-reused.png")
 
 
 def test_gallery_comparison_and_analysis_have_independent_tabs(
-    populated_browser: ComponentDriver, tmp_path: Path
+    populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
     assert ui.tabs("Gallery").captions == ("Gallery", "Comparison")
@@ -158,17 +152,15 @@ def test_gallery_comparison_and_analysis_have_independent_tabs(
         for row in ui.visible().tree_rows
         if row.tree_name == "results.analysis"
     )
-    ui.screenshot(tmp_path / "analysis-tab.png")
     ui.select_tab("Comparison (1)")
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 1"
     assert ui.table_rows(object_name="results.comparison_table")
-    ui.screenshot(tmp_path / "comparison-tab.png")
     ui.select_tab("Gallery")
     assert ui.observe(object_name="results.figure.0").visible
 
 
 def test_cached_gallery_cards_share_available_width_after_history(
-    populated_browser: ComponentDriver, tmp_path: Path
+    populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
     ui.resize_window(1920, 1200)
@@ -176,14 +168,12 @@ def test_cached_gallery_cards_share_available_width_after_history(
     ui.click("Back")
     ui.resize_window(1400, 850)
     ui.click("Forward")
-    ui.screenshot(tmp_path / "cached-gallery-columns.png")
     first = ui.observe(object_name="results.figure.0").bounds
     second = ui.observe(object_name="results.figure.1").bounds
     assert first is not None and second is not None
     assert abs(first[2] - second[2]) <= 1
     ui.click("All results")
     ui.enter_text(value="bbbbbb", object_name="results.search")
-    ui.screenshot(tmp_path / "cached-gallery-single-column.png")
     single = ui.observe(object_name="results.figure.0").bounds
     gallery = ui.observe(object_name="results.gallery").bounds
     assert single is not None and gallery is not None
@@ -191,19 +181,17 @@ def test_cached_gallery_cards_share_available_width_after_history(
 
 
 def test_preview_height_tracks_available_card_width(
-    populated_browser: ComponentDriver, tmp_path: Path
+    populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
     ui.resize_window(1280, 800)
     small = ui.observe(object_name="results.figure.0").bounds
-    ui.screenshot(tmp_path / "gallery-1280.png")
     ui.resize_window(1920, 1200)
     large = ui.observe(object_name="results.figure.0").bounds
     assert small is not None and large is not None
     assert large[2] > small[2]
     assert large[3] > small[3]
     assert abs(large[3] / large[2] - 220 / 400) < 0.02
-    ui.screenshot(tmp_path / "gallery-1920.png")
     for number in range(2):
         ui.select_tab("Gallery")
         ui.invoke_context_action(
@@ -212,31 +200,26 @@ def test_preview_height_tracks_available_card_width(
     ui.select_tab("Comparison (2)")
     ui.resize_window(1280, 800)
     small_compare = ui.observe(object_name="results.compare.image.0.0").bounds
-    ui.screenshot(tmp_path / "comparison-1280.png")
     ui.resize_window(1920, 1200)
     large_compare = ui.observe(object_name="results.compare.image.0.0").bounds
     assert small_compare is not None and large_compare is not None
     assert large_compare[2] > small_compare[2]
     assert large_compare[3] > small_compare[3]
     assert abs(large_compare[3] / large_compare[2] - 220 / 400) < 0.02
-    ui.screenshot(tmp_path / "comparison-1920.png")
 
 
 def test_date_range_can_be_enabled_edited_and_disabled(
-    populated_browser: ComponentDriver, tmp_path: Path
+    populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
     assert not ui.observe(object_name="results.date_from").enabled
     assert not ui.observe(object_name="results.date_to").enabled
-    ui.screenshot(tmp_path / "date-initial-disabled.png")
     ui.click(object_name="results.dates_enabled")
     assert ui.observe(object_name="results.date_from").enabled
     assert ui.observe(object_name="results.date_to").enabled
-    ui.screenshot(tmp_path / "date-enabled.png")
     ui.click(object_name="results.date_from")
     popup = QApplication.activePopupWidget()
     assert popup is not None and popup.isVisible()
-    ComponentDriver(popup).screenshot(tmp_path / "date-from-calendar.png")
     ui.choose_calendar_day(22)
     assert ui.observe(object_name="results.date_from").text == "2026-10-22"
     assert ui.observe(object_name="results.visible_count").text == "2 / 3 runs"
@@ -254,14 +237,12 @@ def test_date_range_can_be_enabled_edited_and_disabled(
     )
     run_rows = [path for path in navigation_paths(ui) if len(path) == 4]
     assert [path[-1] for path in run_rows] == ["bbbbbb  ·  00:30:00"]
-    ui.screenshot(tmp_path / "date-from-filter.png")
     ui.open_calendar(object_name="results.date_from")
     ui.choose_calendar_day(21)
     assert ui.observe(object_name="results.visible_count").text == "3 / 3 runs"
     ui.open_calendar(object_name="results.date_to")
     ui.choose_calendar_day(21)
     assert ui.observe(object_name="results.visible_count").text == "1 / 3 runs"
-    ui.screenshot(tmp_path / "date-valid-range.png")
     ui.open_calendar(object_name="results.date_from")
     ui.choose_calendar_day(22)
     assert (
@@ -269,14 +250,12 @@ def test_date_range_can_be_enabled_edited_and_disabled(
         in ui.observe(object_name="results.feedback").text
     )
     assert ui.observe(object_name="results.visible_count").text == "0 / 3 runs"
-    ui.screenshot(tmp_path / "date-invalid-range.png")
     ui.click("Filter by date")
     assert ui.observe(object_name="results.visible_count").text == "3 / 3 runs"
-    ui.screenshot(tmp_path / "date-disabled.png")
 
 
 def test_comparison_double_click_joins_focus_history(
-    populated_browser: ComponentDriver, tmp_path: Path
+    populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
     ui.invoke_context_action(action="Add to comparison", object_name="results.figure.0")
@@ -292,13 +271,11 @@ def test_comparison_double_click_joins_focus_history(
     assert "aaaaaa · 1 runs" in ui.observe(object_name="results.focus").text
     ui.select_tab("Comparison (1)")
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 1"
-    ui.screenshot(tmp_path / "comparison-return-history.png")
 
 
 def test_detail_trees_bound_values_copy_full_json_and_allow_column_drag(
     populated_browser: ComponentDriver,
     browser_host: MainWindow,
-    tmp_path: Path,
     saved_cfg: JsonObject,
 ) -> None:
     ui = populated_browser
@@ -310,7 +287,6 @@ def test_detail_trees_bound_values_copy_full_json_and_allow_column_drag(
     ]
     assert ("branch", '{"leaf": "bounded"}') in rows
     assert ("long", f"{'x' * 200} …") in rows
-    ui.screenshot(tmp_path / "bounded-cfg.png")
     ui.select_tree_row(("Cfg values",), object_name="results.details")
     ui.invoke_context_action(action="Copy JSON", object_name="results.details")
     clipboard = QApplication.clipboard()
@@ -326,11 +302,10 @@ def test_detail_trees_bound_values_copy_full_json_and_allow_column_drag(
         width = tree.columnWidth(0)
         ui.drag_column(0, -30, object_name=name)
         assert tree.columnWidth(0) == width - 30
-        ui.screenshot(tmp_path / f"{name}-resized.png")
 
 
 def test_initial_navigation_exposes_point_groups(
-    populated_browser: ComponentDriver, tmp_path: Path
+    populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
     assert ui.observe(object_name="results.group").text == "Point → experiment"
@@ -340,7 +315,6 @@ def test_initial_navigation_exposes_point_groups(
         ("alpha  (2)", "p2  (1)", "mux/readout  (1)"),
         ("beta  (1)", "p1  (1)", "mux/readout  (1)"),
     }
-    ui.screenshot(tmp_path / "initial-point-groups.png")
 
 
 def navigation_paths(ui: ComponentDriver) -> set[tuple[str, ...]]:
@@ -354,7 +328,7 @@ def navigation_paths(ui: ComponentDriver) -> set[tuple[str, ...]]:
 
 @pytest.mark.parametrize("point_first", [False, True])
 def test_entry_tree_paths_keep_entries_isolated(
-    populated_browser: ComponentDriver, tmp_path: Path, point_first: bool
+    populated_browser: ComponentDriver, point_first: bool
 ) -> None:
     ui = populated_browser
     ui.select_combo(
@@ -385,11 +359,10 @@ def test_entry_tree_paths_keep_entries_isolated(
         assert (
             f"{entry} / {point}" in ui.observe(object_name="results.figure.0").tooltip
         )
-    ui.screenshot(tmp_path / f"entry-tree-{point_first}.png")
 
 
 def test_group_gallery_has_one_representative_per_run(
-    populated_browser: ComponentDriver, tmp_path: Path
+    populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
     assert {
@@ -398,7 +371,6 @@ def test_group_gallery_has_one_representative_per_run(
         if w.object_name.startswith("results.figure.")
     } == {"results.figure.0", "results.figure.1", "results.figure.2"}
     assert not ui.scroll_area(object_name="results.gallery").vertical_scrollable
-    ui.screenshot(tmp_path / "group-one-card-per-run.png")
     for path, count in (
         (("alpha",), 2),
         (("alpha", "p1"), 1),
@@ -414,7 +386,7 @@ def test_group_gallery_has_one_representative_per_run(
 
 
 def test_group_image_click_opens_run_and_current_figure_in_one_step(
-    populated_browser: ComponentDriver, tmp_path: Path
+    populated_browser: ComponentDriver,
 ) -> None:
     ui = populated_browser
     ui.click(object_name="results.figure.0")
@@ -445,26 +417,21 @@ def test_group_image_click_opens_run_and_current_figure_in_one_step(
         ui.observe(object_name="results.focus").text
         == "20261021T010000Z-aaaaaa · 1 runs"
     )
-    ui.screenshot(tmp_path / "direct-run-current-figure.png")
 
 
 def test_history_reuses_images_and_restores_the_matching_gallery(
     populated_browser: ComponentDriver,
     browser_host: MainWindow,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
 ) -> None:
     ui = populated_browser
     ui.enter_text(value="Q2", object_name="results.search")
     ui.click("Filter by date")
     ui.select_combo("Experiment → point", object_name="results.group")
-    ui.screenshot(tmp_path / "history-00-all.png")
     ui.click(object_name="results.figure.0")
-    ui.screenshot(tmp_path / "history-01-run.png")
     ui.invoke_context_action(action="Add to comparison", object_name="results.figure.0")
     ui.select_tab("Gallery")
     ui.click(object_name="results.figure.1")
-    ui.screenshot(tmp_path / "history-02-second.png")
     ui.press_key(Qt.Key.Key_Escape)
     reads: list[str] = []
     decodes: list[int] = []
@@ -481,12 +448,12 @@ def test_history_reuses_images_and_restores_the_matching_gallery(
 
     monkeypatch.setattr(ResultsIndex, "read_figure", read)
     monkeypatch.setattr(QPixmap, "loadFromData", decode)
-    for step, command, focus, current, cards in (
-        (3, "Back", "20261021T010000Z-aaaaaa · 1 runs", "plot-0.png", 8),
-        (4, "Forward", "20261021T010000Z-aaaaaa · 1 runs", "plot-1.png", 8),
-        (5, "Back", "20261021T010000Z-aaaaaa · 1 runs", "plot-0.png", 8),
-        (6, "Back", "All results · 3 runs", "none", 3),
-        (7, "Forward", "20261021T010000Z-aaaaaa · 1 runs", "plot-0.png", 8),
+    for command, focus, current, cards in (
+        ("Back", "20261021T010000Z-aaaaaa · 1 runs", "plot-0.png", 8),
+        ("Forward", "20261021T010000Z-aaaaaa · 1 runs", "plot-1.png", 8),
+        ("Back", "20261021T010000Z-aaaaaa · 1 runs", "plot-0.png", 8),
+        ("Back", "All results · 3 runs", "none", 3),
+        ("Forward", "20261021T010000Z-aaaaaa · 1 runs", "plot-0.png", 8),
     ):
         ui.click(command)
         assert ui.observe(object_name="results.focus").text == focus
@@ -505,7 +472,6 @@ def test_history_reuses_images_and_restores_the_matching_gallery(
             )
             == cards
         )
-        ui.screenshot(tmp_path / f"history-{step:02d}.png")
         assert reads == []
         assert decodes == []
     assert ui.observe(object_name="results.search").text == "Q2"
@@ -521,7 +487,6 @@ def test_history_reuses_images_and_restores_the_matching_gallery(
     )
     ui.enter_text(value="Q2", object_name="results.search")
     assert "plot-0.png" in ui.observe(object_name="results.figure.0").tooltip
-    ui.screenshot(tmp_path / "history-08-filter-restored.png")
     assert reads == []
     assert decodes == []
 
@@ -542,12 +507,9 @@ def test_history_invalidates_a_changed_png_instead_of_showing_stale_pixels(
     assert image is not None
     raster = image.pixmap()
     assert raster is not None and raster.toImage().pixelColor(0, 0).name() == "#ff00ff"
-    ui.screenshot(tmp_path / "history-changed-png.png")
 
 
-def test_filters_grouping_and_focus_history(
-    populated_browser: ComponentDriver, tmp_path: Path
-) -> None:
+def test_filters_grouping_and_focus_history(populated_browser: ComponentDriver) -> None:
     ui = populated_browser
     assert ui.observe(object_name="results.focus").text == "All results · 3 runs"
     ui.select_combo("Experiment → point", object_name="results.group")
@@ -585,16 +547,14 @@ def test_filters_grouping_and_focus_history(
     )
     ui.enter_text(value="Q2", object_name="results.search")
     assert "alpha / p2" in ui.observe(object_name="results.figure.0").tooltip
-    ui.screenshot(tmp_path / "filtered-focus.png")
 
 
 def test_figure_drilldown_details_scroll_and_pins(
-    populated_browser: ComponentDriver, tmp_path: Path, saved_cfg: JsonObject
+    populated_browser: ComponentDriver, saved_cfg: JsonObject
 ) -> None:
     ui = populated_browser
     assert "results.gallery" in {w.object_name for w in ui.visible().widgets}
     ui.click(object_name="results.figure.0")
-    ui.screenshot(tmp_path / "run-first-details.png")
     assert ui.scroll_area(object_name="results.gallery").vertical_scrollable
     assert "20261021T010000Z-aaaaaa" in ui.observe(object_name="results.focus").text
     ui.click(object_name="results.figure.1")
@@ -602,7 +562,6 @@ def test_figure_drilldown_details_scroll_and_pins(
         ui.observe(object_name="results.current_figure").text
         == "Current figure: plot-1.png"
     )
-    ui.screenshot(tmp_path / "run-current-details.png")
     ui.press_key(Qt.Key.Key_Escape)
     details = {
         row.columns
@@ -623,7 +582,6 @@ def test_figure_drilldown_details_scroll_and_pins(
     ui.select_tab("Metadata / cfg")
     ui.click(object_name="results.details")
     ui.press_key(Qt.Key.Key_PageDown, object_name="results.details")
-    ui.screenshot(tmp_path / "run-values-details.png")
     assert "alpha / p1" in ui.observe(object_name="results.figure.0").tooltip
     ui.invoke_context_action(action="Add to comparison", object_name="results.figure.1")
     ui.select_tab("Comparison (1)")
@@ -634,14 +592,11 @@ def test_figure_drilldown_details_scroll_and_pins(
     assert "Copied path:" in ui.observe(object_name="results.feedback").text
     ui.invoke_context_action(action="Copy image", object_name="results.figure.1")
     assert ui.observe(object_name="results.feedback").text == "Copied image: plot-1.png"
-    ui.screenshot(tmp_path / "run-details-pinned.png")
     ui.press_key(Qt.Key.Key_PageDown, object_name="results.gallery")
     assert ui.observe(object_name="results.figure.7").fully_visible
-    ui.screenshot(tmp_path / "gallery-bottom.png")
     ui.select_tab("Comparison (1)")
     for _ in range(8):
         ui.press_key(Qt.Key.Key_PageUp, object_name="results.compare.images")
-    ui.screenshot(tmp_path / "comparison-before-unpin.png")
     ui.click(object_name="results.compare.remove.0")
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 0"
 
@@ -668,7 +623,6 @@ def test_run_without_images_is_reachable_from_tree(
     assert not any(
         w.object_name.startswith("results.figure.") for w in ui.visible().widgets
     )
-    ui.screenshot(tmp_path / "no-images-tree-details.png")
 
 
 def test_figure_only_run_explains_open_refusal(
@@ -683,12 +637,10 @@ def test_figure_only_run_explains_open_refusal(
     ui.click("Results browser…")
     assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
     assert "results.figure.0" in {w.object_name for w in ui.visible().widgets}
-    ui.screenshot(tmp_path / "figure-only-gallery.png")
     ui.click(object_name="results.figure.0")
     button = ui.observe("Load into analysis tab")
     assert not button.enabled
     assert "No data.h5" in button.tooltip
-    ui.screenshot(tmp_path / "figure-only.png")
     assert [
         row.columns
         for row in ui.visible().tree_rows
@@ -710,7 +662,7 @@ def load_browser(
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     request: pytest.FixtureRequest,
     qapp: QApplication,
-) -> Iterator[tuple[ComponentDriver, str]]:
+) -> Iterator[ComponentDriver]:
     session, ctrl, window, _tab_id = live_ui
     variant = request.param
     if variant in {"missing", "pointless"}:
@@ -753,7 +705,7 @@ def load_browser(
     window.show()
     qapp.processEvents()
     before = set(ctrl.tab_control.list_tab_ids())
-    yield ComponentDriver(window), variant
+    yield ComponentDriver(window)
     for tab_id in set(ctrl.tab_control.list_tab_ids()) - before:
         ctrl.tab_control.close_tab(tab_id)
 
@@ -764,12 +716,11 @@ def load_browser(
     indirect=True,
 )
 def test_new_analysis_tab_loads_without_requiring_live_entry_or_point(
-    load_browser: tuple[ComponentDriver, str],
+    load_browser: ComponentDriver,
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     qapp: QApplication,
-    tmp_path: Path,
 ) -> None:
-    ui, variant = load_browser
+    ui = load_browser
     ui.click("Results browser…")
     wait_for_results(ui)
     ui.click(object_name="results.figure.0")
@@ -782,7 +733,6 @@ def test_new_analysis_tab_loads_without_requiring_live_entry_or_point(
     assert "history.analysis_source" not in {
         w.object_name for w in ui.visible().widgets
     }
-    ui.screenshot(tmp_path / f"load-{variant}.png")
 
 
 @pytest.fixture
@@ -821,7 +771,7 @@ def identity_browser(
 
 
 def test_saved_experiment_names_stay_separate_from_registry_aliases(
-    identity_browser: ComponentDriver, tmp_path: Path
+    identity_browser: ComponentDriver,
 ) -> None:
     ui = identity_browser
     ui.select_combo("Experiment → point", object_name="results.group")
@@ -833,7 +783,6 @@ def test_saved_experiment_names_stay_separate_from_registry_aliases(
     }
     ui.select_combo("saving", object_name="results.experiment")
     assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
-    ui.screenshot(tmp_path / "saved-identity-groups.png")
 
 
 def test_browsing_only_resolves_the_experiment_when_open_is_clicked(
@@ -872,7 +821,6 @@ def test_browsing_only_resolves_the_experiment_when_open_is_clicked(
         assert (
             "No load-capable adapter" in ui.observe(object_name="results.feedback").text
         )
-        ui.screenshot(tmp_path / "open-only-resolution.png")
     finally:
         browser.dispose()
         browser.close()
@@ -882,7 +830,6 @@ def test_browsing_only_resolves_the_experiment_when_open_is_clicked(
 
 def test_unresolved_identity_remains_browsable_and_refuses_new_tab(
     identity_browser: ComponentDriver,
-    tmp_path: Path,
 ) -> None:
     ui = identity_browser
     ui.select_combo("Experiment → point", object_name="results.group")
@@ -900,14 +847,12 @@ def test_unresolved_identity_remains_browsable_and_refuses_new_tab(
     feedback = ui.observe(object_name="results.feedback").text
     assert "old_tag" in feedback and "No load-capable adapter" in feedback
     assert ui.tabs("saving").captions == ("saving",)
-    ui.screenshot(tmp_path / "unknown-identity.png")
 
 
 def test_ambiguous_tag_is_browsable_but_does_not_choose_an_adapter(
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     live_registry: Registry,
     qapp: QApplication,
-    tmp_path: Path,
 ) -> None:
     session, ctrl, window, _tab_id = live_ui
     live_registry.register("alternative", AnalysisSavingAdapter)
@@ -934,19 +879,17 @@ def test_ambiguous_tag_is_browsable_but_does_not_choose_an_adapter(
     assert "Multiple load-capable adapters" in feedback
     assert all(name in feedback for name in ("saving", "alternative", "test/saving"))
     assert ui.tabs("saving").captions == ("saving",)
-    ui.screenshot(tmp_path / "ambiguous-identity.png")
 
 
 @pytest.mark.parametrize("load_browser", ["available"], indirect=True)
 @pytest.mark.parametrize("rejection", ["tag", "format"])
 def test_browser_keeps_existing_load_admission_and_failed_tab_cleanup(
-    load_browser: tuple[ComponentDriver, str],
+    load_browser: ComponentDriver,
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     live_registry: Registry,
     rejection: str,
-    tmp_path: Path,
 ) -> None:
-    ui, _variant = load_browser
+    ui = load_browser
     session, _ctrl, _window, _tab_id = live_ui
     if rejection == "tag":
         live_registry.register("test/saving", WrongTagAdapter)
@@ -964,7 +907,6 @@ def test_browser_keeps_existing_load_admission_and_failed_tab_cleanup(
     }[rejection]
     assert "Cannot open analysis tab:" in feedback and expected in feedback
     assert ui.tabs("saving").captions == ("saving",)
-    ui.screenshot(tmp_path / f"load-rejected-{rejection}.png")
 
 
 WrongTagAdapter = Adapter(

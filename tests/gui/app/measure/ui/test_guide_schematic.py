@@ -72,7 +72,6 @@ def test_declared_schematic_fits_right_side_and_keeps_aspect_ratio(
 ) -> None:
     window = open_tab(_write_png(tmp_path / "wide.png", 2400, 1200))
     flow = ComponentDriver(window)
-    shots = tmp_path / "shots"
     flow.click("Close")
     flow.select_tab("Guide")
     assert flow.image_center_colour(object_name="guideSchematic") == _COLOUR
@@ -81,7 +80,6 @@ def test_declared_schematic_fits_right_side_and_keeps_aspect_ratio(
     _, _, width, height = flow.colour_bounds(_COLOUR, object_name="guideSchematic")
     assert width <= view.bounds[2] and height <= view.bounds[3]
     assert width == pytest.approx(2 * height, abs=2)
-    flow.screenshot(shots / "01-guide-wide.png")
 
     flow.resize_window(900, 600)
     narrower = flow.observe(object_name="guideSchematic")
@@ -89,11 +87,9 @@ def test_declared_schematic_fits_right_side_and_keeps_aspect_ratio(
     _, _, width, height = flow.colour_bounds(_COLOUR, object_name="guideSchematic")
     assert width <= narrower.bounds[2] and height <= narrower.bounds[3]
     assert width == pytest.approx(2 * height, abs=2)
-    flow.screenshot(shots / "02-guide-narrow.png")
 
     flow.select_tab("Run")
     assert not flow.observe(object_name="guideSchematic").visible
-    flow.screenshot(shots / "03-run.png")
 
 
 def test_small_schematic_keeps_its_own_size(
@@ -105,17 +101,15 @@ def test_small_schematic_keeps_its_own_size(
     flow.select_tab("Guide")
     _, _, width, height = flow.colour_bounds(_COLOUR, object_name="guideSchematic")
     assert (width, height) == (120, 60)
-    flow.screenshot(tmp_path / "shots" / "01-guide-small.png")
 
 
 def test_undeclared_schematic_shows_notice(
-    open_tab: Callable[[Path | None], QWidget], tmp_path: Path
+    open_tab: Callable[[Path | None], QWidget],
 ) -> None:
     flow = ComponentDriver(open_tab(None))
     flow.click("Close")
     flow.select_tab("Guide")
     assert flow.observe("(no schematic)").visible
-    flow.screenshot(tmp_path / "shots" / "01-guide-none.png")
 
 
 def test_unreadable_schematic_warns_and_shows_path(
@@ -135,4 +129,3 @@ def test_unreadable_schematic_warns_and_shows_path(
     view = flow.observe(object_name="guideSchematic")
     assert view.visible
     assert view.text == f"Schematic not loaded:\n{missing}"
-    flow.screenshot(tmp_path / "shots" / "01-guide-missing.png")

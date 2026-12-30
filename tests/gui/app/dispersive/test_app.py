@@ -28,7 +28,6 @@ def test_native_load_and_output_browse_defaults(
     qapp, tmp_path: Path, predictor_path: Path, monkeypatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    evidence = Path(os.environ.get("DISPERSIVE_DEFAULTS_EVIDENCE", str(tmp_path)))
     periods = {"bias": 1.0, "coil": 2.0, "local": 3.0}
     save_predictor_file(
         predictor_path,
@@ -61,13 +60,13 @@ def test_native_load_and_output_browse_defaults(
         driver.click("Load one-tone…")
         load_dialog = driver.dialog("Load one-tone spectrum")
         try:
-            _assert_device_choices(load_dialog, path, evidence)
+            _assert_device_choices(load_dialog, path)
         except Exception:
             load_dialog.click("Cancel")
             raise
         load_dialog.click("OK")
         qt_until(lambda: driver.observe("Load one-tone…").enabled, label="load settled")
-        _assert_output_names(driver, evidence)
+        _assert_output_names(driver)
     finally:
         window.close()
         behavior.close(assembly)
@@ -75,26 +74,22 @@ def test_native_load_and_output_browse_defaults(
         qapp.processEvents()
 
 
-def _assert_device_choices(dialog: ComponentDriver, path: Path, evidence: Path) -> None:
+def _assert_device_choices(dialog: ComponentDriver, path: Path) -> None:
     dialog.enter_text(object_name="load.file", value=str(path))
-    dialog.screenshot(evidence / "01-recorded.png")
     assert dialog.observe(object_name="native_device").text == "local"
     with pytest.raises(LookupError):
         dialog.choose_option(value="bias", object_name="native_device")
     dialog.choose_option(value="coil", object_name="native_device")
-    dialog.screenshot(evidence / "02-snapshot-choice.png")
     dialog.enter_text(object_name="load.device.text", value="bias", commit=False)
     assert dialog.observe("OK").enabled
-    dialog.screenshot(evidence / "03-typed-predictor-device.png")
 
 
-def _assert_output_names(driver: ComponentDriver, evidence: Path) -> None:
+def _assert_output_names(driver: ComponentDriver) -> None:
     field = "dispersive.output_path"
     assert driver.text_input(object_name=field).text == ""
     driver.click(object_name="dispersive.output_browse")
     chooser = driver.dialog("Save dispersive output")
     try:
-        chooser.screenshot(evidence / "04-first-output.png")
         assert (
             chooser.text_input(object_name="fileNameEdit").text
             == "onetone_dispersive.json"
@@ -106,7 +101,6 @@ def _assert_output_names(driver: ComponentDriver, evidence: Path) -> None:
     driver.click(object_name="dispersive.output_browse")
     chooser = driver.dialog("Save dispersive output")
     try:
-        chooser.screenshot(evidence / "05-typed-output.png")
         assert chooser.text_input(object_name="fileNameEdit").text == "different.json"
     finally:
         chooser.click("Cancel")

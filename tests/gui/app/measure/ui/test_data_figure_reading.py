@@ -273,26 +273,21 @@ def failing_live_run(
 
 
 def test_failed_live_run_clears_its_reading_without_leaving_data(
-    failing_live_run: tuple[MainWindow, Callable[[], None]], tmp_path: Path
+    failing_live_run: tuple[MainWindow, Callable[[], None]],
 ) -> None:
     window, release_run = failing_live_run
     flow = ComponentDriver(window)
-    shots = tmp_path / "failed-live-run"
     flow.click("Run")
     qt_until(lambda: flow.legends().texts == ("Mean I", "Mean Q"), label="live figure")
-    flow.screenshot(shots / "00-live-run.png")
     flow.select_tab("Data")
-    flow.screenshot(shots / "01-live-preview.png")
     flow.click(object_name="dataFigureView/run/signal")
     assert flow.observe("Run — signal").visible
     assert flow.image_center_colour(object_name="dataFigureReadingImage") == "#eff9ff"
-    flow.screenshot(shots / "02-live-reading.png")
     release_run()
     qt_until(
         lambda: any(d.title == "Run failed" for d in flow.dialogs()),
         label="failure delivered on the owner loop",
     )
-    flow.screenshot(shots / "03-run-failed.png")
     assert flow.tabs("Data").current == "Data"
     assert not any(w.text == "Back to previews" for w in flow.visible().widgets)
     assert flow.observe("No figure yet").visible
@@ -312,24 +307,19 @@ def _run_to_completion(flow: ComponentDriver) -> None:
 
 
 def test_data_reads_run_figure_in_place_and_returns_focus(
-    reading_window: MainWindow, tmp_path: Path
+    reading_window: MainWindow,
 ) -> None:
     flow = ComponentDriver(reading_window)
-    shots = tmp_path / "run-reading"
     flow.select_tab("Data")
     assert flow.observe("No figure yet").visible
-    flow.screenshot(shots / "00-empty.png")
     _run_to_completion(flow)
-    flow.screenshot(shots / "01-run.png")
     flow.select_tab("Data")
-    flow.screenshot(shots / "02-overview.png")
     control = "dataFigureView/run/signal"
     with rc_context({"savefig.bbox": "tight", "savefig.pad_inches": 0}):
         flow.click(object_name=control)
     assert flow.observe("Run — signal").visible
     assert flow.observe("Save All").enabled
     assert flow.image_center_colour(object_name="dataFigureReadingImage") == "#eff9ff"
-    flow.screenshot(shots / "03-reading.png")
     default_view = _reading_viewport(flow)
     _assert_run_reading_fits(flow)
     left, top, _, height = flow.colour_bounds("#e1f6e8", object_name=_READING_IMAGE)
@@ -341,31 +331,23 @@ def test_data_reads_run_figure_in_place_and_returns_focus(
     flow.press_key(Qt.Key.Key_Space)
     assert flow.focused_input().object_name == control
     assert flow.observe(object_name="previewGalleryHeader").visible
-    flow.screenshot(shots / "04-overview-return.png")
     flow.resize_window(860, 675)
-    flow.screenshot(shots / "05-narrow-overview.png")
     flow.press_key(Qt.Key.Key_Space)
     assert flow.observe("Back to previews").visible
-    flow.screenshot(shots / "06-narrow-reading.png")
     narrow_view = _reading_viewport(flow)
-    _record_viewports(shots, default_view, narrow_view)
+    _assert_narrower(default_view, narrow_view)
     _assert_run_reading_fits(flow)
     flow.resize_window(1480, 650)
-    flow.screenshot(shots / "07-wide-reading.png")
     _assert_run_reading_fits(flow)
     flow.press_key(Qt.Key.Key_Escape)
     assert flow.focused_input().object_name == control
-    flow.screenshot(shots / "11-narrow-return.png")
     assert flow.observe("○ NOT SAVED").visible
     flow.click("Save All")
     assert _save_completed(flow)
     assert flow.observe("✓ SAVED").visible
-    flow.screenshot(shots / "12-saved.png")
     flow.click(object_name=control)
-    flow.screenshot(shots / "13-before-tab-close.png")
     flow.click_tooltip("Close Tab")
     assert flow.observe("Use New Tab to start an experiment.").visible
-    flow.screenshot(shots / "14-tab-closed.png")
 
 
 def _save_completed(flow: ComponentDriver) -> bool:
@@ -399,36 +381,26 @@ def _reading_viewport(flow: ComponentDriver) -> tuple[int, int]:
     return width, height
 
 
-def _record_viewports(
-    shots: Path, default_view: tuple[int, int], narrow_view: tuple[int, int]
+def _assert_narrower(
+    default_view: tuple[int, int], narrow_view: tuple[int, int]
 ) -> None:
     assert narrow_view[0] < default_view[0]
-    (shots / "viewports.txt").write_text(
-        f"reading viewport (width, height)\ndefault={default_view}\nnarrow={narrow_view}\n",
-        encoding="utf-8",
-    )
 
 
 def test_switching_experiment_tabs_dismisses_data_reading(
-    reading_app: tuple[Controller, MainWindow], tmp_path: Path
+    reading_app: tuple[Controller, MainWindow],
 ) -> None:
     ctrl, window = reading_app
     ctrl.tab_control.new_tab("Other tab")
     ctrl.tab_control.new_tab("Figure reading")
     QApplication.processEvents()
     flow = ComponentDriver(window)
-    shots = tmp_path / "tab-switch"
     _run_to_completion(flow)
-    flow.screenshot(shots / "00-run.png")
     flow.select_tab("Data")
-    flow.screenshot(shots / "01-data.png")
     flow.click(object_name="dataFigureView/run/signal")
     assert flow.observe("Run — signal").visible
-    flow.screenshot(shots / "02-reading.png")
     flow.select_tab("Other tab")
-    flow.screenshot(shots / "03-other-tab.png")
     flow.select_tab("Figure reading")
-    flow.screenshot(shots / "04-returned.png")
     assert any(w.object_name == "previewGalleryHeader" for w in flow.visible().widgets)
 
 
@@ -444,12 +416,10 @@ def named_window(reading_app: tuple[Controller, MainWindow]) -> MainWindow:
 def test_reentrant_draw_cannot_present_after_its_reading_is_invalidated(
     named_window: MainWindow,
     reading_draw_hook: _ReadingDrawHook,
-    tmp_path: Path,
     *,
     reopen: bool,
 ) -> None:
     flow = ComponentDriver(named_window)
-    shots = tmp_path / "reentrant-reading"
     _run_to_completion(flow)
     if reopen:
         _analyze_to_completion(flow)
@@ -457,7 +427,6 @@ def test_reentrant_draw_cannot_present_after_its_reading_is_invalidated(
     if reopen:
         flow.click("Next page")
     control = "dataFigureView/run/signal"
-    flow.screenshot(shots / "00-before-draw.png")
 
     focus_during = None
 
@@ -468,16 +437,12 @@ def test_reentrant_draw_cannot_present_after_its_reading_is_invalidated(
             flow.press_key(Qt.Key.Key_Tab)
             focus_during = flow.focused_input()
             assert focus_during.text != "Back to previews"
-            flow.screenshot(shots / "01-reopened-during-draw.png")
             _fail_draw()
         flow.select_tab("Guide")
-        flow.screenshot(shots / "01-left-during-draw.png")
         flow.select_tab("Data")
-        flow.screenshot(shots / "02-returned-during-draw.png")
 
     reading_draw_hook.callback = during_draw
     flow.click(object_name=control)
-    flow.screenshot(shots / "03-original-draw-returned.png")
     if reopen:
         assert flow.observe("Analysis — signal").visible
         assert not any(
@@ -506,40 +471,29 @@ def _analyze_to_completion(flow: ComponentDriver) -> None:
 
 
 def test_data_reads_selected_stage_and_member_and_restores_gallery_page(
-    named_window: MainWindow, tmp_path: Path
+    named_window: MainWindow,
 ) -> None:
     flow = ComponentDriver(named_window)
-    shots = tmp_path / "named-reading"
     _run_to_completion(flow)
     _analyze_to_completion(flow)
     flow.select_tab("Data")
-    flow.screenshot(shots / "00-grouped.png")
     flow.click("Next page")
-    flow.screenshot(shots / "01-page-two.png")
     control = "dataFigureView/analysis/signal"
     flow.click(object_name=control)
     assert flow.observe("Analysis — signal").visible
     assert flow.image_center_colour(object_name="dataFigureReadingImage") == "#fff2cf"
-    flow.screenshot(shots / "02-analysis-signal.png")
     flow.resize_window(860, 675)
-    flow.screenshot(shots / "03b-narrow-analysis.png")
     flow.resize_window(1280, 750)
-    flow.screenshot(shots / "03c-default-width-restored.png")
     flow.click("Back to previews")
     assert flow.observe("2 / 2").visible
     assert flow.focused_input().object_name == control
-    flow.screenshot(shots / "04-page-two-restored.png")
     flow.press_key(Qt.Key.Key_Space)
-    flow.screenshot(shots / "05-keyboard-open.png")
     flow.select_tab("Guide")
-    flow.screenshot(shots / "06-guide.png")
     flow.select_tab("Data")
     assert flow.observe("2 / 2").visible
-    flow.screenshot(shots / "07-data-restored.png")
     flow.click(object_name="dataFigureView/run/signal")
     assert flow.observe("Run — signal").visible
     assert flow.image_center_colour(object_name="dataFigureReadingImage") == "#eff9ff"
-    flow.screenshot(shots / "08-same-name-run.png")
     flow.select_tab("Post-Analysis")
     flow.click("Run Post-Analysis")
     qt_until(
@@ -552,50 +506,38 @@ def test_data_reads_selected_stage_and_member_and_restores_gallery_page(
         ),
         label="synthetic Post-Analysis idle with figure",
     )
-    flow.screenshot(shots / "09-post-analysis.png")
     flow.select_tab("Data")
-    flow.screenshot(shots / "10-three-stages.png")
     flow.press_key(Qt.Key.Key_PageDown, object_name="previewGalleryScroll")
-    flow.screenshot(shots / "11-post-stage.png")
     flow.click(object_name="dataFigureView/post_analysis/signal")
     assert flow.observe("Post-Analysis — signal").visible
     assert flow.image_center_colour(object_name="dataFigureReadingImage") == "#f4eafa"
-    flow.screenshot(shots / "12-same-name-post.png")
 
 
 def test_long_member_names_fit_in_gallery_and_reading_at_narrow_width(
-    named_window: MainWindow, tmp_path: Path
+    named_window: MainWindow,
 ) -> None:
     flow = ComponentDriver(named_window)
-    shots = tmp_path / "long-member-reading"
     _run_to_completion(flow)
     _analyze_to_completion(flow)
     flow.select_tab("Data")
     flow.resize_window(860, 675)
-    flow.screenshot(shots / "00-narrow-overview.png")
     flow.press_key(Qt.Key.Key_PageDown, object_name="previewGalleryScroll")
     for _ in range(3):
         flow.press_key(Qt.Key.Key_Down, object_name="previewGalleryScroll")
-    flow.screenshot(shots / "01-analysis-group.png")
     captions = {w.text.replace("\n", ""): w for w in flow.visible().widgets}
     for name in _LONG_MEMBERS:
         assert captions[name].caption_fits and captions[name].fully_visible
 
     first, second = (f"dataFigureView/analysis/{name}" for name in _LONG_MEMBERS)
     flow.click(object_name="dataFigureView/analysis/peak")
-    flow.screenshot(shots / "02-peak-open.png")
     short_caption_width, _ = _reading_viewport(flow)
     flow.press_key(Qt.Key.Key_Escape)
     assert flow.focused_input().object_name == "dataFigureView/analysis/peak"
-    flow.screenshot(shots / "03-back-to-peak.png")
     flow.press_key(Qt.Key.Key_Tab)
     assert flow.focused_input().object_name == first
-    flow.screenshot(shots / "04-first-member-focused.png")
     flow.press_key(Qt.Key.Key_Tab)
     assert flow.focused_input().object_name == second
-    flow.screenshot(shots / "05-second-member-focused.png")
     flow.press_key(Qt.Key.Key_Space)
-    flow.screenshot(shots / "06-quadrature-open.png")
     long_caption_width, _ = _reading_viewport(flow)
     assert long_caption_width == short_caption_width
     heading = f"Analysis — {_LONG_MEMBERS[1]}"
@@ -605,42 +547,34 @@ def test_long_member_names_fit_in_gallery_and_reading_at_narrow_width(
     assert caption.caption_fits and caption.fully_visible
     flow.press_key(Qt.Key.Key_Escape)
     assert flow.focused_input().object_name == second
-    flow.screenshot(shots / "07-preview-restored.png")
 
 
 def test_data_render_error_does_not_block_save_and_load_clears_reading(
-    named_window: MainWindow, tmp_path: Path, qapp: QApplication
+    named_window: MainWindow, qapp: QApplication
 ) -> None:
     flow = ComponentDriver(named_window)
-    shots = tmp_path / "failure-and-load"
     _run_to_completion(flow)
     _analyze_to_completion(flow)
     flow.select_tab("Data")
-    flow.screenshot(shots / "00-overview.png")
     assert flow.observe("broken").caption_fits
     flow.click(object_name="dataFigureView/analysis/broken")
     assert flow.observe("Analysis — broken").visible
     assert flow.observe("Unable to render this figure.").visible
     assert flow.observe("Save All").enabled
-    flow.screenshot(shots / "01-reading-error.png")
     flow.click("Save All")
     assert _save_completed(flow)
-    flow.screenshot(shots / "02-saved-after-error.png")
     if any(w.text == "Back to previews" for w in flow.visible().widgets):
         flow.click("Back to previews")
     flow.click(object_name="dataFigureView/analysis/peak")
     assert flow.observe("Analysis — peak").visible
-    flow.screenshot(shots / "03-other-member.png")
     default_view = _reading_viewport(flow)
     flow.resize_window(860, 675)
-    flow.screenshot(shots / "05-narrow-heatmap.png")
     narrow_view = _reading_viewport(flow)
-    _record_viewports(shots, default_view, narrow_view)
+    _assert_narrower(default_view, narrow_view)
 
     def choose(dialog: RunLoadDialog) -> None:
         chooser = ComponentDriver(dialog)
         (row,) = chooser.table_rows(object_name="load_runs")
-        chooser.screenshot(shots / "10-load-picker.png")
         chooser.select_table_row(
             row.columns[0], object_name="load_runs", double_click=True
         )
@@ -650,4 +584,3 @@ def test_data_render_error_does_not_block_save_and_load_clears_reading(
     assert flow.observe(object_name="previewGalleryHeader").visible
     assert not any(w.text == "Back to previews" for w in flow.visible().widgets)
     assert not any(w.text == "View figure" for w in flow.visible().widgets)
-    flow.screenshot(shots / "11-loaded-figures-cleared.png")

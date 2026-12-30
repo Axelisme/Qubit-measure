@@ -255,12 +255,10 @@ def blocked_writeback_window(
 
 
 def test_apply_failure_preserves_edited_draft_and_selection_without_closing_window(
-    blocked_writeback_window: tuple[MainWindow, str], tmp_path: Path
+    blocked_writeback_window: tuple[MainWindow, str],
 ) -> None:
     window, tab_id = blocked_writeback_window
     driver = ComponentDriver(window)
-    images = tmp_path / "apply-failure"
-    driver.screenshot(images / "01-ready.png")
     driver.click("Run")
     driver.select_tab("Analysis")
     qt_until(
@@ -272,16 +270,17 @@ def test_apply_failure_preserves_edited_draft_and_selection_without_closing_wind
         lambda: driver.observe(object_name="writebackApply").enabled,
         label="analysis writeback ready",
     )
-    driver.screenshot(images / "02-proposal.png")
+    qt_until(
+        lambda: any(widget.text == "Edit" for widget in driver.visible().widgets),
+        label="writeback row laid out",
+    )
     driver.click("Edit")
     driver.enter_text(object_name="writebackValue", value="7.25", commit=False)
-    driver.screenshot(images / "03-edited.png")
     driver.click("Save")
     proposed = driver.observe(object_name="writebackProposed")
     selected = driver.observe("general.ext.blocked.sigma*")
     assert proposed.text == "7.25"
     assert selected.checked is True
-    driver.screenshot(images / "04-draft.png")
 
     # Exercise the public Qt boundary directly first: a missing exception
     # barrier fails here without allowing the later real signal to abort pytest.
@@ -290,7 +289,6 @@ def test_apply_failure_preserves_edited_draft_and_selection_without_closing_wind
     error = driver.dialogs()[0]
     assert error.title == "Writeback failed"
     assert any("not a field container" in text for text in error.texts)
-    driver.screenshot(images / "05-boundary-failure.png")
     driver.click("OK")
 
     # This second attempt uses the shipped Apply signal and real mouse input.
@@ -299,7 +297,6 @@ def test_apply_failure_preserves_edited_draft_and_selection_without_closing_wind
     error = driver.dialogs()[0]
     assert error.title == "Writeback failed"
     assert any("not a field container" in text for text in error.texts)
-    driver.screenshot(images / "06-click-failure.png")
     driver.click("OK")
     qt_until(
         lambda: (
@@ -316,7 +313,6 @@ def test_apply_failure_preserves_edited_draft_and_selection_without_closing_wind
     assert driver.observe("Apply Selected").enabled
     assert "Writeback applied" not in driver.status().text
     assert driver.tabs("Analysis").current == "Analysis"
-    driver.screenshot(images / "07-retained.png")
 
 
 def _status_bar_labels(window: MainWindow, text: str) -> list[QLabel]:

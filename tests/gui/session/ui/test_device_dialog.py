@@ -907,7 +907,6 @@ def test_driver_activity_marks_only_operated_rows_and_holds_between_short_writes
         pool,
     ):
         ui.select_list_row("unused (FakeDevice)")
-        ui.screenshot(tmp_path / "01-idle.png")
         future = pool.submit(flux.hold)
         assert entered.wait(30), "submitted fake operation must enter before release"
         for timer in poll_timers:
@@ -922,10 +921,9 @@ def test_driver_activity_marks_only_operated_rows_and_holds_between_short_writes
         assert ui.observe("Apply Changes").enabled, (
             "activity is observation, not admission"
         )
-        ui.screenshot(tmp_path / "02-operation.png")
         release.set()
         future.result(timeout=30)
-        for index, now in enumerate((100.4, 100.8, 101.2)):
+        for now in (100.4, 100.8, 101.2):
             clock[0] = now
             flux.set_value(0.1)
             for timer in poll_timers:
@@ -933,13 +931,11 @@ def test_driver_activity_marks_only_operated_rows_and_holds_between_short_writes
                     timer.tick()
             assert ui.list_rows()[0].text == "● flux (FakeDevice)"
             assert ui.list_rows()[1].selected
-            ui.screenshot(tmp_path / f"03-short-write-{index}.png")
         clock[0] = 102.0
         for timer in poll_timers:
             if timer.interval < 1000:
                 timer.tick()
         assert ui.list_rows()[0].text == "● flux (FakeDevice)"
-        ui.screenshot(tmp_path / "04-hold.png")
         clock[0] = 102.4
         for timer in poll_timers:
             if timer.interval < 1000:
@@ -949,5 +945,4 @@ def test_driver_activity_marks_only_operated_rows_and_holds_between_short_writes
             "unused (FakeDevice)",
         ]
         assert ui.list_rows()[1].selected
-        ui.screenshot(tmp_path / "05-idle-again.png")
         ui.click("Close")

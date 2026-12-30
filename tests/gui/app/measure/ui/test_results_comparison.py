@@ -78,26 +78,21 @@ def comparison(qapp: QApplication, tmp_path: Path) -> Iterator[ResultsComparison
     qapp.processEvents()
 
 
-def test_pins_table_remove_and_clear(
-    comparison: ResultsComparison, tmp_path: Path
-) -> None:
+def test_pins_table_remove_and_clear(comparison: ResultsComparison) -> None:
     ui = ComponentDriver(comparison)
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 6"
     rows = ui.table_rows(object_name="results.comparison_table")
     assert comparison.findChildren(QTableWidget)[0].rowCount() == 6
     assert "0: 21.25\n1: 8" in rows[0].columns
-    ui.screenshot(tmp_path / "comparison-table.png")
     ui.click(object_name="results.compare.remove.2")
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 5"
-    ui.screenshot(tmp_path / "comparison-unpinned.png")
     ui.click("Clear comparison")
     assert ui.observe(object_name="results.pin_count").text == "Pinned runs: 0"
     assert ui.table_rows(object_name="results.comparison_table") == ()
-    ui.screenshot(tmp_path / "comparison-cleared.png")
 
 
 def test_all_run_columns_align_png_rows_and_missing_members(
-    comparison: ResultsComparison, tmp_path: Path
+    comparison: ResultsComparison,
 ) -> None:
     ui = ComponentDriver(comparison)
     ui.resize_window(1000, 850)
@@ -111,7 +106,6 @@ def test_all_run_columns_align_png_rows_and_missing_members(
     bar = scroll.horizontalScrollBar()
     assert bar is not None and bar.maximum() > 0
     assert comparison.findChildren(QTableWidget)[0].rowCount() == 6
-    ui.screenshot(tmp_path / "comparison-all-images.png")
     splitter = comparison.findChild(QSplitter, "results.compare.splitter")
     assert splitter is not None
     sizes = splitter.sizes()
@@ -121,7 +115,6 @@ def test_all_run_columns_align_png_rows_and_missing_members(
     comparison.run_activated.connect(activated.append)
     ui.click(object_name="results.compare.header.0", double_click=True)
     assert activated == [comparison.pinned_runs()[0].key]
-    ui.screenshot(tmp_path / "comparison-splitter-dragged.png")
 
 
 def test_unknown_summary_value_is_visible(qapp: QApplication, tmp_path: Path) -> None:
@@ -136,7 +129,6 @@ def test_unknown_summary_value_is_visible(qapp: QApplication, tmp_path: Path) ->
     qapp.processEvents()
     ui = ComponentDriver(widget)
     try:
-        ui.screenshot(tmp_path / "comparison-neutral-summary.png")
         rows = ui.table_rows(object_name="results.comparison_table")
         assert rows[0].columns == (
             "sample",
@@ -152,7 +144,7 @@ def test_unknown_summary_value_is_visible(qapp: QApplication, tmp_path: Path) ->
 
 
 def test_table_drag_and_horizontal_navigation_reveal_summary_cells(
-    comparison: ResultsComparison, tmp_path: Path
+    comparison: ResultsComparison,
 ) -> None:
     ui = ComponentDriver(comparison)
     ui.resize_window(850, 900)
@@ -160,9 +152,7 @@ def test_table_drag_and_horizontal_navigation_reveal_summary_cells(
     before = ui.table_rows(object_name="results.comparison_table")[0]
     assert before.columns[7] == "0: []\n1: —"
     assert before.columns[-1] == ""
-    ui.screenshot(tmp_path / "comparison-before-column-drag.png")
     ui.drag_column(0, 160, object_name="results.comparison_table")
-    ui.screenshot(tmp_path / "comparison-after-column-drag.png")
     after = ui.table_rows(object_name="results.comparison_table")[0]
     assert after.columns[7] == ""
     ui.press_key(
@@ -173,7 +163,6 @@ def test_table_drag_and_horizontal_navigation_reveal_summary_cells(
     scrolled = ui.table_rows(object_name="results.comparison_table")
     assert scrolled[-1].columns[-1] == "0: —\n1: saved failure"
     assert scrolled[-1].columns[0] == ""
-    ui.screenshot(tmp_path / "comparison-horizontal-end.png")
 
 
 def test_pin_api_is_atomic_and_preserves_insertion_order(

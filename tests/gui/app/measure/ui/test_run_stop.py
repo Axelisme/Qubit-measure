@@ -73,7 +73,7 @@ def stop_window(
         yield window, fails
     finally:
         # close drains; it does not cancel. Release the core's stop wait even
-        # when a driver action or screenshot failed before the Stop click.
+        # when a driver action failed before the Stop click.
         ctrl.run_analyze_control.cancel_run()
         ctrl.close()
         window.dispose()
@@ -81,17 +81,14 @@ def stop_window(
 
 
 def test_run_stop_displays_returned_result_or_original_core_error(
-    stop_window: tuple[MainWindow, bool], tmp_path: Path
+    stop_window: tuple[MainWindow, bool],
 ) -> None:
     window, fails = stop_window
     driver = ComponentDriver(window)
     driver.select_menu("New Tab ▾", ("synthetic-stop",))
-    driver.screenshot(tmp_path / "01-ready.png")
     driver.click("Run")
     qt_until(lambda: driver.observe("Stop").enabled, label="Run admitted")
-    driver.screenshot(tmp_path / "02-running.png")
     driver.click("Stop")
-    driver.screenshot(tmp_path / "03-stop-requested.png")
     qt_until(
         lambda: any(w.text == "Run" and w.enabled for w in driver.visible().widgets),
         label="core terminal delivery",
@@ -111,4 +108,3 @@ def test_run_stop_displays_returned_result_or_original_core_error(
             lambda: driver.observe("Analyze").enabled, label="returned result available"
         )
         assert not driver.dialogs()
-    driver.screenshot(tmp_path / "04-terminal.png")

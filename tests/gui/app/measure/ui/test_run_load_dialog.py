@@ -127,24 +127,20 @@ def history_window(
 
 
 def test_load_data_preselects_current_experiment_and_allows_all(
-    qapp: QApplication, history_window: MainWindow, tmp_path: Path
+    qapp: QApplication, history_window: MainWindow
 ) -> None:
     ui = ComponentDriver(history_window)
     ui.select_tab("scan")
-    ui.screenshot(tmp_path / "01-scan-tab.png")
     ui.select_tab("Data")
-    ui.screenshot(tmp_path / "01-scan-data.png")
 
     def inspect_dialog(dialog: RunLoadDialog) -> None:
         chooser = ComponentDriver(dialog)
-        chooser.screenshot(tmp_path / "02-scan-default.png")
         assert chooser.observe(object_name="load_experiment").text == "scan"
         assert chooser.observe(object_name="load_point").text == "p"
         assert tuple(
             row.columns[:3] for row in chooser.table_rows(object_name="load_runs")
         ) == (("r1", "p", "scan"),)
         chooser.select_combo("All experiments", object_name="load_experiment")
-        chooser.screenshot(tmp_path / "03-all-experiments.png")
         assert chooser.observe(object_name="load_experiment").text == "All experiments"
         assert chooser.observe(object_name="load_point").text == "p"
         assert tuple(
@@ -157,22 +153,19 @@ def test_load_data_preselects_current_experiment_and_allows_all(
         lambda: ui.click("Load Data"),
         [(RunLoadDialog, inspect_dialog)],
     )
-    ui.screenshot(tmp_path / "04-scan-cancelled.png")
     assert ui.dialogs() == ()
 
 
 @pytest.mark.parametrize("history_point", [None])
 def test_load_data_in_global_scope_has_no_point_filter(
-    qapp: QApplication, history_window: MainWindow, tmp_path: Path
+    qapp: QApplication, history_window: MainWindow
 ) -> None:
     ui = ComponentDriver(history_window)
     ui.select_tab("scan")
     ui.select_tab("Data")
-    ui.screenshot(tmp_path / "01-global-data.png")
 
     def inspect_dialog(dialog: RunLoadDialog) -> None:
         chooser = ComponentDriver(dialog)
-        chooser.screenshot(tmp_path / "02-global-load.png")
         assert chooser.observe(object_name="load_point").text == "All points"
         assert tuple(
             row.columns[:3] for row in chooser.table_rows(object_name="load_runs")
@@ -180,22 +173,18 @@ def test_load_data_in_global_scope_has_no_point_filter(
         chooser.click("Cancel")
 
     modal_action(qapp, lambda: ui.click("Load Data"), [(RunLoadDialog, inspect_dialog)])
-    ui.screenshot(tmp_path / "03-global-cancelled.png")
     assert ui.dialogs() == ()
 
 
 def test_load_data_without_current_experiment_keeps_all(
-    qapp: QApplication, history_window: MainWindow, tmp_path: Path
+    qapp: QApplication, history_window: MainWindow
 ) -> None:
     ui = ComponentDriver(history_window)
     ui.select_tab("missing")
-    ui.screenshot(tmp_path / "01-missing-tab.png")
     ui.select_tab("Data")
-    ui.screenshot(tmp_path / "01-missing-data.png")
 
     def inspect_dialog(dialog: RunLoadDialog) -> None:
         chooser = ComponentDriver(dialog)
-        chooser.screenshot(tmp_path / "02-missing-default.png")
         assert chooser.observe(object_name="load_experiment").text == "All experiments"
         assert chooser.observe(object_name="load_point").text == "p"
         assert tuple(
@@ -208,14 +197,12 @@ def test_load_data_without_current_experiment_keeps_all(
         lambda: ui.click("Load Data"),
         [(RunLoadDialog, inspect_dialog)],
     )
-    ui.screenshot(tmp_path / "03-missing-cancelled.png")
     assert ui.dialogs() == ()
 
 
 def test_double_click_loads_the_visible_run(
     qapp: QApplication,
     rows: tuple[SavedRunInfo, ...],
-    tmp_path: Path,
     load_backdrop: QWidget,
 ) -> None:
     dialog = RunLoadDialog(
@@ -224,9 +211,7 @@ def test_double_click_loads_the_visible_run(
     dialog.show()
     ui = ComponentDriver(dialog)
     ui.resize_window(1100, 700)
-    ui.screenshot(tmp_path / "01-runs.png")
     ui.select_table_row("r2", object_name="load_runs", double_click=True)
-    ComponentDriver(load_backdrop).screenshot(tmp_path / "02-loaded.png")
     assert dialog.selected_path() == str(rows[1].data_path)
     dialog.deleteLater()
     qapp.processEvents()
@@ -236,7 +221,6 @@ def test_double_click_loads_the_visible_run(
 def test_enter_in_time_filter_only_loads_selected_run(
     qapp: QApplication,
     rows: tuple[SavedRunInfo, ...],
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     selected: bool,
     load_backdrop: QWidget,
@@ -254,14 +238,10 @@ def test_enter_in_time_filter_only_loads_selected_run(
     dialog.show()
     ui = ComponentDriver(dialog)
     ui.resize_window(1100, 700)
-    ui.screenshot(tmp_path / "01-filter.png")
     if selected:
         ui.select_table_row("r2", object_name="load_runs")
-        ui.screenshot(tmp_path / "02-selected.png")
     ui.click(object_name="load_started_at")
-    ui.screenshot(tmp_path / "03-filter-focus.png")
     ui.press_key(Qt.Key.Key_Return)
-    ComponentDriver(load_backdrop).screenshot(tmp_path / "04-enter.png")
     assert not opened_files
     assert dialog.selected_path() == (str(rows[1].data_path) if selected else None)
     if not selected:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
@@ -142,10 +141,9 @@ def pipeline_panel(qapp):
 
 
 @pytest.fixture
-def pipeline(pipeline_panel, tmp_path):
+def pipeline(pipeline_panel):
     ctrl, panel = pipeline_panel
-    evidence = Path(os.environ.get("DISPERSIVE_PIPELINE_EVIDENCE", str(tmp_path)))
-    return ctrl, ComponentDriver(panel), evidence
+    return ctrl, ComponentDriver(panel)
 
 
 def _choose_predictor(ui: ComponentDriver, path: Path) -> None:
@@ -169,7 +167,7 @@ def _await_preprocess(ui: ComponentDriver) -> None:
 def test_load_and_changed_predictor_preprocess_automatically(
     pipeline, predictor_path, onetone_hdf5, tmp_path
 ):
-    ctrl, ui, evidence = pipeline
+    ctrl, ui = pipeline
     _choose_predictor(ui, predictor_path)
     ui.select_tab("Tune")
     _load_spectrum(ui, onetone_hdf5[0])
@@ -178,11 +176,9 @@ def test_load_and_changed_predictor_preprocess_automatically(
     assert not ui.observe(object_name="dispersive.output_path").enabled
     assert not ui.observe("Use these g / r_f").enabled
     assert any(widget.kind == "QProgressBar" for widget in ui.visible().widgets)
-    ui.screenshot(evidence / "01-preprocessing.png")
 
     ctrl.release.set()
     _await_preprocess(ui)
-    ui.screenshot(evidence / "02-preprocessed.png")
 
     ctrl.release.clear()
     ui.select_tab("Tune")
@@ -193,7 +189,6 @@ def test_load_and_changed_predictor_preprocess_automatically(
     assert ui.text_input(object_name="dispersive.predictor_path").text == str(same)
     assert ui.observe("Use these g / r_f").enabled
     assert ui.tabs("Tune").current == "Tune"
-    ui.screenshot(evidence / "03-same-predictor.png")
 
     changed = tmp_path / "changed.json"
     save_predictor_file(
@@ -201,16 +196,14 @@ def test_load_and_changed_predictor_preprocess_automatically(
     )
     _choose_predictor(ui, changed)
     assert not ui.observe("Load one-tone…").enabled
-    ui.screenshot(evidence / "04-changed-predictor.png")
     ctrl.release.set()
     _await_preprocess(ui)
-    ui.screenshot(evidence / "05-reprocessed.png")
 
 
 def test_failed_preprocess_disables_tuning_and_reload_retries(
     pipeline, predictor_path, onetone_hdf5
 ):
-    ctrl, ui, evidence = pipeline
+    ctrl, ui = pipeline
     _choose_predictor(ui, predictor_path)
     ctrl.failure = "synthetic phase fit failed"
     _load_spectrum(ui, onetone_hdf5[0])
@@ -224,13 +217,11 @@ def test_failed_preprocess_disables_tuning_and_reload_retries(
         "synthetic phase fit failed"
         in ui.observe(object_name="dispersive.preprocess_error").text
     )
-    ui.screenshot(evidence / "06-preprocess-failed.png")
 
     ctrl.failure = None
     _load_spectrum(ui, onetone_hdf5[0])
     _await_preprocess(ui)
     assert not ui.observe(object_name="dispersive.preprocess_error").visible
-    ui.screenshot(evidence / "07-retry-succeeded.png")
 
 
 def test_close_drains_automatic_preprocessing(qapp, predictor_path, onetone_hdf5):
@@ -257,7 +248,7 @@ def test_close_drains_automatic_preprocessing(qapp, predictor_path, onetone_hdf5
 
 @pytest.fixture
 def ready_pipeline(pipeline, pipeline_panel, qapp, predictor_path, onetone_hdf5):
-    ctrl, ui, _ = pipeline
+    ctrl, ui = pipeline
     _choose_predictor(ui, predictor_path)
     ctrl.release.set()
     _load_spectrum(ui, onetone_hdf5[0])
@@ -286,7 +277,7 @@ def _accept_and_export(ui: ComponentDriver, output: Path) -> tuple[float, float 
 def test_typed_frequencies_sync_with_sliders_and_export_without_rounding(
     ready_pipeline, tmp_path
 ):
-    _, ui, evidence = ready_pipeline
+    _, ui = ready_pipeline
     ui.enter_text(object_name=_G_FIELD, value="52.35")
     # Walk the real tab order; driver mouse events do not assign Qt focus.
     for _ in range(20):
@@ -306,7 +297,6 @@ def test_typed_frequencies_sync_with_sliders_and_export_without_rounding(
         (0.05235, 5.43213), rel=1e-13
     )
     assert {"Ground state", "Excited state"} <= set(ui.legends().texts)
-    ui.screenshot(evidence / "08-fractional-export.png")
 
     # A keyboard step starts at the nearest visual tick and commits the next one.
     ui.press_key(Qt.Key.Key_Right, object_name="couplingSlider")
@@ -317,7 +307,6 @@ def test_typed_frequencies_sync_with_sliders_and_export_without_rounding(
     assert _accept_and_export(
         ui, tmp_path / "out-of-slider-range.json"
     ) == pytest.approx((0.25075, 6.50025), rel=1e-13)
-    ui.screenshot(evidence / "09-beyond-slider-range.png")
 
     for field, invalid_values in (
         (_G_FIELD, ("not-a-number", "inf", "-1")),
@@ -329,14 +318,12 @@ def test_typed_frequencies_sync_with_sliders_and_export_without_rounding(
     assert _accept_and_export(ui, tmp_path / "after-rejection.json") == pytest.approx(
         (0.25075, 6.50025), rel=1e-13
     )
-    ui.screenshot(evidence / "10-rejected-inputs.png")
 
     ui.press_key(Qt.Key.Key_Left, object_name="resonatorSlider")
     assert float(ui.text_input(object_name=_RF_FIELD).text) == pytest.approx(
         5996.6666667
     )
     assert "Enter" not in ui.observe(object_name=_RF_FIELD).tooltip
-    ui.screenshot(evidence / "11-slider-corrected.png")
 
 
 def _run_auto_tune(ui: ComponentDriver, g: str, rf: str) -> None:
@@ -354,7 +341,7 @@ def _run_auto_tune(ui: ComponentDriver, g: str, rf: str) -> None:
 def test_auto_tune_passes_a_bounded_start_to_the_optimizer(
     ready_pipeline, g, rf, expected_seed
 ):
-    ctrl, ui, _ = ready_pipeline
+    ctrl, ui = ready_pipeline
     _run_auto_tune(ui, g, rf)
     # The initial guess is not shown by the UI; observe it at the optimizer seam.
     assert ctrl.auto_tune_start == pytest.approx(expected_seed, rel=1e-13)
@@ -363,13 +350,11 @@ def test_auto_tune_passes_a_bounded_start_to_the_optimizer(
 def test_auto_tune_preserves_result_precision_in_fields_and_export(
     ready_pipeline, tmp_path
 ):
-    _, ui, evidence = ready_pipeline
+    _, ui = ready_pipeline
     _run_auto_tune(ui, "250.75", "4250.5")
     assert float(ui.text_input(object_name=_G_FIELD).text) == pytest.approx(53.2712345)
     assert float(ui.text_input(object_name=_RF_FIELD).text) == pytest.approx(5423.45678)
-    ui.screenshot(evidence / "12-auto-tuned.png")
     assert _accept_and_export(ui, tmp_path / "auto-tuned.json") == (
         0.0532712345,
         5.42345678,
     )
-    ui.screenshot(evidence / "13-auto-exported.png")

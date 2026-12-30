@@ -19,7 +19,6 @@ def visible_bounds(ui: ComponentDriver, name: str) -> tuple[int, int, int, int]:
 def test_run_lightbox_fits_blocks_gallery_and_dismisses_with_browser(
     populated_browser: ComponentDriver,
     browser_host: MainWindow,
-    tmp_path: Path,
 ) -> None:
     ui = populated_browser
     ui.click(object_name="results.figure.0")
@@ -41,7 +40,6 @@ def test_run_lightbox_fits_blocks_gallery_and_dismisses_with_browser(
         assert abs(y + h / 2 - (ay + ah / 2)) <= 1
         assert w <= aw and h <= ah
         assert min(aw - w, ah - h) <= 1
-        ui.screenshot(tmp_path / f"lightbox-{width}.png")
     ui.click(object_name="results.lightbox.image")
     assert ui.observe(object_name="results.lightbox").visible
     # Hit the covered Gallery image through Qt hit testing, not its widget.
@@ -75,7 +73,6 @@ def test_run_lightbox_fits_blocks_gallery_and_dismisses_with_browser(
     assert (
         ui.observe(object_name="results.lightbox.caption").text == "aaaaaa / plot-1.png"
     )
-    ui.screenshot(tmp_path / "lightbox-reopened.png")
 
 
 def test_comparison_lightbox_uses_clicked_run_and_exact_png_not_gallery_focus(
@@ -99,21 +96,18 @@ def test_comparison_lightbox_uses_clicked_run_and_exact_png_not_gallery_focus(
         ui.observe(object_name="results.lightbox.caption").text == "aaaaaa / plot-1.png"
     )
     assert ui.image_center_colour(object_name="results.lightbox.image") == "#00ffff"
-    ui.screenshot(tmp_path / "comparison-exact-png-lightbox.png")
     ui.press_key(Qt.Key.Key_Escape)
 
     figures = tmp_path / "Database/alpha/runs/20261021T010000Z-aaaaaa/figures"
     detached = figures.rename(tmp_path / "outside-run")
     link_directory(figures, detached)
     assert ui.observe(object_name="results.compare.image.1.0").visible
-    ui.screenshot(tmp_path / "comparison-retained-cells.png")
     ui.click(object_name="results.compare.image.1.0")
     assert not ui.observe(object_name="results.lightbox").visible
     feedback = ui.observe(object_name="results.feedback").text
     assert feedback.startswith("Cannot open saved figure:")
     assert "plot-1.png" in feedback and "escapes indexed root" in feedback
     assert ui.tabs("Comparison (2)").current == "Comparison (2)"
-    ui.screenshot(tmp_path / "comparison-refused-lightbox.png")
 
     ui.click(object_name="results.compare.missing.1.1")
     assert not ui.observe(object_name="results.lightbox").visible
@@ -122,7 +116,6 @@ def test_comparison_lightbox_uses_clicked_run_and_exact_png_not_gallery_focus(
         ui.observe(object_name="results.lightbox.caption").text == "bbbbbb / plot-0.png"
     )
     assert ui.image_center_colour(object_name="results.lightbox.image") == "#ffff00"
-    ui.screenshot(tmp_path / "comparison-other-cell-lightbox.png")
     ui.click(object_name="results.lightbox.caption")
     ui.select_tab("Gallery")
     assert (

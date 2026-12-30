@@ -1,7 +1,6 @@
 """Form layout stays usable with long labels, selectors and mixed units."""
 
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
@@ -77,12 +76,10 @@ def bounds(observed: WidgetObservation) -> tuple[int, int, int, int]:
 
 
 def test_group_selector_uses_space_beside_its_own_title(
-    layout_driver: ComponentDriver, tmp_path: Path
+    layout_driver: ComponentDriver,
 ) -> None:
     driver = layout_driver
-    driver.screenshot(tmp_path / "01-long-label.png")
     driver.click(object_name="form.fold.readout")
-    driver.screenshot(tmp_path / "02-readout-expanded.png")
     title = bounds(driver.observe(object_name="form.fold.readout"))
     selector = bounds(driver.observe(object_name="form.input.readout"))
     # A section selector starts beside its short title, not the widest leaf label.
@@ -91,10 +88,8 @@ def test_group_selector_uses_space_beside_its_own_title(
     assert selector[0] < long_label_input[0]
     assert selector[2] > driver.window_size().width() / 2
     driver.choose_option(object_name="form.input.readout", value="Library")
-    driver.screenshot(tmp_path / "03-reference.png")
     assert driver.observe(object_name="form.input.readout").text == "Library"
     driver.choose_option(object_name="form.input.readout", value="Inline")
-    driver.screenshot(tmp_path / "04-inline.png")
     assert driver.observe(object_name="form.input.readout.waveform").text == "Constant"
     controls = [
         bounds(driver.observe(object_name=f"form.input.readout.{name}"))
@@ -105,10 +100,9 @@ def test_group_selector_uses_space_beside_its_own_title(
 
 
 def test_value_rows_share_a_unit_column_but_section_titles_have_no_units(
-    layout_driver: ComponentDriver, tmp_path: Path
+    layout_driver: ComponentDriver,
 ) -> None:
     driver = layout_driver
-    driver.screenshot(tmp_path / "01-sweep-units.png")
     # Units belong beside each value, never in the section header band.
     title = bounds(driver.observe(object_name="form.fold.frequency"))
     start = bounds(driver.observe(object_name="form.input.frequency.start"))
@@ -122,10 +116,8 @@ def test_value_rows_share_a_unit_column_but_section_titles_have_no_units(
     count = bounds(driver.observe(object_name="form.input.frequency.n"))
     assert start[0] + start[2] == stop[0] + stop[2] == count[0] + count[2]
     driver.enter_text(object_name="form.input.frequency.n", value="21")
-    driver.screenshot(tmp_path / "02-expts-edited.png")
     assert driver.observe(object_name="form.input.frequency.n").text == "21"
     driver.resize_window(1100, 850)
-    driver.screenshot(tmp_path / "03-wide.png")
     rows = [
         bounds(driver.observe(object_name=f"form.input.frequency.{name}"))
         for name in ("start", "stop", "n")

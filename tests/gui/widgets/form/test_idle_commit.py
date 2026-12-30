@@ -1,13 +1,11 @@
 """Idle text commits share one timer policy across forms and scalar helpers.
 
-UI evidence uses ComponentDriver snapshots. Other tests observe the public host
+UI tests read ComponentDriver snapshots. Other tests observe the public host
 write boundary and FormState. Only the external Qt timer is replaced.
 """
 
-import os
 import sys
 from collections.abc import Iterator, Mapping
-from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -76,20 +74,6 @@ def form(
     qapp.processEvents()
 
 
-@pytest.fixture
-def evidence(tmp_path: Path, request: pytest.FixtureRequest):
-    """Save each UI step to task scratch when requested, otherwise tmp_path."""
-    directory = (
-        Path(os.environ.get("FORM_IDLE_SCREENSHOTS", str(tmp_path))) / request.node.name
-    )
-    directory.mkdir(parents=True, exist_ok=True)
-
-    def capture(driver: ComponentDriver, step: str) -> None:
-        driver.screenshot(directory / f"{step}.png")
-
-    return capture
-
-
 @pytest.mark.parametrize(
     "path,value",
     [
@@ -101,7 +85,7 @@ def evidence(tmp_path: Path, request: pytest.FixtureRequest):
     ],
 )
 def test_idle_validation_and_repair_are_visible(
-    form, clock: Clock, evidence, path: str, value: str
+    form, clock: Clock, path: str, value: str
 ) -> None:
     driver = ComponentDriver(form[0])
     name = f"form.input.{path}"
@@ -114,17 +98,13 @@ def test_idle_validation_and_repair_are_visible(
     elif path == "amplitude":
         invalid = "2+"
     driver.enter_text(value=invalid, object_name=name, commit=False)
-    evidence(driver, "01-typing")
     clock.advance(500)
     failed = driver.observe(object_name=name)
-    evidence(driver, "02-idle-error")
     assert failed.text == invalid
     assert driver.observe(object_name=f"form.row.{path}").tooltip != baseline_help
     driver.enter_text(value=value, object_name=name, commit=False)
-    evidence(driver, "03-repair-typing")
     clock.advance(500)
     repaired = driver.observe(object_name=name)
-    evidence(driver, "04-idle-valid")
     assert driver.observe(object_name=f"form.row.{path}").tooltip == baseline_help
     if path == "expression":
         assert driver.observe(object_name="form.value.expression").text == "= 0.25"

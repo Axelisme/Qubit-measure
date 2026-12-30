@@ -571,7 +571,7 @@ def test_run_started_refreshes_invalidated_content_once(
 
 
 def test_main_window_run_marker_tracks_state_and_clears(
-    qapp, main_window_control_factory, tmp_path
+    qapp, main_window_control_factory
 ) -> None:
     from qtpy.QtWidgets import QTabWidget
 
@@ -605,22 +605,16 @@ def test_main_window_run_marker_tracks_state_and_clears(
         assert driver.tabs("● A").captions == ("● A", "B")
         assert tab_bar.tabTextColor(0).name() == "#286ac7"
         # A terminal Run can publish data before the running marker clears.
-        assert driver.hover_tab(
-            "● A", evidence=tmp_path / "run-marker-active-tooltip.png"
-        ).splitlines() == [
+        assert driver.hover_tab("● A").splitlines() == [
             "A — Run in progress",
             "Source: This Run",
         ]
-        driver.screenshot(tmp_path / "run-marker-active.png")
 
         ctrl.tab_control.get_running_tab_id.return_value = None
         window.refresh_run_lock(None)
         qapp.processEvents()
         assert driver.tabs("A").captions == ("A", "B")
-        assert driver.hover_tab(
-            "A", evidence=tmp_path / "run-marker-cleared-tooltip.png"
-        ).splitlines() == ["A", "Source: This Run"]
-        driver.screenshot(tmp_path / "run-marker-cleared.png")
+        assert driver.hover_tab("A").splitlines() == ["A", "Source: This Run"]
     finally:
         window.remove_tab_widget("tab-a")
         window.remove_tab_widget("tab-b")

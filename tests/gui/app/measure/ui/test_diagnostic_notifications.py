@@ -114,11 +114,9 @@ def test_online_remote_error_expires_and_logs_full_content(
     notice_timers: list[QTimer],
 ) -> None:
     driver = diagnostic_window
-    driver.screenshot(tmp_path / "01-online.png")
     assert driver.observe("Remote · synthetic · online").visible
     with caplog.at_level(logging.ERROR):
         driver.click("Emit error")
-    driver.screenshot(tmp_path / "02-error.png")
     assert _notice_visible(driver), "online Remote errors need a transient notice"
     assert driver.observe(TITLE).visible
     assert driver.observe(MESSAGE.splitlines()[0]).visible
@@ -126,35 +124,29 @@ def test_online_remote_error_expires_and_logs_full_content(
     assert TITLE in caplog.text and MESSAGE in caplog.text
     (tmp_path / "error.log").write_text(caplog.text, encoding="utf-8")
     assert len(notice_timers) == 1
-    driver.screenshot(tmp_path / "03-before-expiry.png")
     assert _notice_visible(driver)
     notice_timers.pop().start(0)
     # The released single-shot timeout must reach the notice on the owner loop.
     qt_until(lambda: not _notice_visible(driver), label="notice auto-dismissed")
-    driver.screenshot(tmp_path / "04-expired.png")
     assert not driver.dialogs()
     driver.click("Emit info")
-    driver.screenshot(tmp_path / "05-info.png")
     assert "Synthetic progress" in driver.status().text
     assert not _notice_visible(driver)
 
 
 @pytest.mark.parametrize("diagnostic_window", ["remote-online"], indirect=True)
 def test_remote_notice_details_remain_until_manually_closed(
-    diagnostic_window: ComponentDriver, tmp_path: Path, notice_timers: list[QTimer]
+    diagnostic_window: ComponentDriver, notice_timers: list[QTimer]
 ) -> None:
     driver = diagnostic_window
     driver.click("Emit error")
-    driver.screenshot(tmp_path / "01-summary.png")
     assert any(w.text == "Details…" for w in driver.visible().widgets), (
         "the transient notice needs a full-content inspection action"
     )
     driver.click("Details…")
-    driver.screenshot(tmp_path / "02-details.png")
     assert driver.dialogs()[0].title == TITLE
     assert MESSAGE in driver.dialogs()[0].texts
     driver.click("Emit info")
-    driver.screenshot(tmp_path / "03-non-modal-details.png")
     assert "Synthetic progress" in driver.status().text
     assert len(notice_timers) == 1
     notice_timers.pop().start(0)
@@ -163,10 +155,8 @@ def test_remote_notice_details_remain_until_manually_closed(
         lambda: not _notice_visible(driver),
         label="summary expires without dismissing inspected details",
     )
-    driver.screenshot(tmp_path / "04-expired-details-retained.png")
     assert MESSAGE in driver.dialogs()[0].texts
     driver.click("OK")
-    driver.screenshot(tmp_path / "05-details-closed.png")
     assert not driver.dialogs()
 
 
@@ -174,26 +164,21 @@ def test_remote_notice_details_remain_until_manually_closed(
     "diagnostic_window", ["local", "remote-offline"], indirect=True
 )
 def test_unattended_error_report_requires_manual_close(
-    diagnostic_window: ComponentDriver, tmp_path: Path, notice_timers: list[QTimer]
+    diagnostic_window: ComponentDriver, notice_timers: list[QTimer]
 ) -> None:
     driver = diagnostic_window
-    driver.screenshot(tmp_path / "01-control.png")
     assert any(
         w.text in ("Local", "Remote · synthetic · offline")
         for w in driver.visible().widgets
     )
     driver.click("Emit error")
-    driver.screenshot(tmp_path / "02-report.png")
     assert driver.dialogs()[0].title == TITLE
     assert MESSAGE in driver.dialogs()[0].texts
     assert not _notice_visible(driver)
     driver.click("Emit info")
-    driver.screenshot(tmp_path / "03-non-modal.png")
     assert "Synthetic progress" in driver.status().text
     # Manual reports do not schedule the online notice's auto-dismiss timer.
     assert not notice_timers
-    driver.screenshot(tmp_path / "04-report-retained.png")
     assert MESSAGE in driver.dialogs()[0].texts
     driver.click("OK")
-    driver.screenshot(tmp_path / "05-closed.png")
     assert not driver.dialogs()

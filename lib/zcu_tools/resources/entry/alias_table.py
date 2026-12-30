@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter, ValidationError
 
-from zcu_tools.format_version import YamlValue
+from zcu_tools.format_version import YamlValue, yaml_value_adapter
 from zcu_tools.resources.entry import RoleResolutionError, document_value
 from zcu_tools.resources.entry.alias_reference import (
     AliasReference,
@@ -50,7 +50,7 @@ class AliasTable:
         """Copy captured authored content without validating unused stored rows."""
         if self._stored is not None:
             return deepcopy(self._stored)
-        return TypeAdapter(YamlValue).validate_python(self._aliases)
+        return yaml_value_adapter().validate_python(self._aliases)
 
     def _stored_table(self, alias: str | None) -> AliasTable:
         raw = self._stored

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Annotated, Literal, Self
 
 import pytest
@@ -40,7 +39,7 @@ class _CoreOptions:
     skip: Annotated[int, FieldMeta(label="Skip points")] = 2
 
 
-def test_core_options_build_the_visible_form(qapp, tmp_path: Path):
+def test_core_options_build_the_visible_form(qapp):
     form = AnalyzeFormWidget()
     form.populate(_CoreOptions())
     form.resize(420, 160)
@@ -48,7 +47,6 @@ def test_core_options_build_the_visible_form(qapp, tmp_path: Path):
     qapp.processEvents()
     driver = ComponentDriver(form)
     try:
-        driver.screenshot(tmp_path / "01-core-defaults.png")
         labels = [
             widget.text
             for widget in driver.visible().widgets
@@ -63,7 +61,6 @@ def test_core_options_build_the_visible_form(qapp, tmp_path: Path):
         assert controls == ["lor", "", "2"]
         driver.choose_option("Model type:", "sinc")
         driver.enter_text("Gain cutoff:", "0.25")
-        driver.screenshot(tmp_path / "02-core-edited.png")
         assert form.read_params() == _CoreOptions(model="sinc", cutoff=0.25)
     finally:
         form.close()
@@ -78,9 +75,7 @@ class _LabelledChoice:
     ] = "iq"
 
 
-def test_choice_labels_name_the_options_without_changing_their_values(
-    qapp, tmp_path: Path
-):
+def test_choice_labels_name_the_options_without_changing_their_values(qapp):
     form = AnalyzeFormWidget()
     form.populate(_LabelledChoice())
     form.resize(420, 80)
@@ -94,7 +89,6 @@ def test_choice_labels_name_the_options_without_changing_their_values(
     try:
         assert shown() == ["Complex IQ"]
         driver.choose_option("Align on:", "Magnitude")
-        driver.screenshot(tmp_path / "choice-labels.png")
         assert form.read_params() == _LabelledChoice(signal="magnitude")
 
         form.populate_values(_LabelledChoice(signal="iq"))
@@ -115,9 +109,7 @@ class _DescribedOptions:
     ] = None
 
 
-def test_unit_follows_the_input_and_description_stays_in_its_tooltip(
-    qapp, tmp_path: Path
-):
+def test_unit_follows_the_input_and_description_stays_in_its_tooltip(qapp):
     form = AnalyzeFormWidget()
     form.populate(_DescribedOptions())
     form.resize(420, 80)
@@ -131,7 +123,6 @@ def test_unit_follows_the_input_and_description_stays_in_its_tooltip(
         assert driver.hover("Gain cutoff:") == "Blank keeps every gain."
 
         driver.enter_text("Gain cutoff:", "-")
-        driver.screenshot(tmp_path / "described-invalid.png")
         invalid = "Gain cutoff: Enter a valid float number.\n\nBlank keeps every gain."
         assert driver.hover("-") == invalid
         assert driver.hover("Gain cutoff:") == invalid
@@ -153,7 +144,7 @@ class _ConstrainedOptions:
     ] = 0
 
 
-def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
+def test_constrained_options_show_error_and_recover(qapp):
     """Constructor constraints share the parse-error UI and block publication."""
     window = QtWidgets.QWidget()
     layout = QtWidgets.QVBoxLayout(window)
@@ -174,9 +165,7 @@ def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
     qapp.processEvents()
     driver = ComponentDriver(window)
     try:
-        driver.screenshot(tmp_path / "01-defaults.png")
         driver.enter_text(object_name="qt_spinbox_lineedit", value="-1")
-        driver.screenshot(tmp_path / "02-constraint-error.png")
         visible = {item.object_name: item for item in driver.visible().widgets}
         assert visible["analysisParameterError"].text == (
             "Skip points: Input should be greater than or equal to 0"
@@ -191,7 +180,6 @@ def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
         ).enabled
 
         driver.enter_text(object_name="qt_spinbox_lineedit", value="2")
-        driver.screenshot(tmp_path / "03-recovered.png")
         visible = {item.object_name: item for item in driver.visible().widgets}
         assert "analysisParameterError" not in visible
         assert visible["publishedParams"].text == "Published skip: 2"
@@ -247,7 +235,7 @@ class _WindowOptions:
     ],
 )
 def test_rejected_options_show_one_reason_per_line(
-    qapp, tmp_path: Path, entries: dict[str, str], reasons: dict[str | None, str]
+    qapp, entries: dict[str, str], reasons: dict[str | None, str]
 ):
     """reasons maps the field whose tooltip repeats the line, or None, to the line."""
     form = AnalyzeFormWidget()
@@ -259,7 +247,6 @@ def test_rejected_options_show_one_reason_per_line(
     try:
         for label, value in entries.items():
             driver.enter_text(label, value)
-        driver.screenshot(tmp_path / "rejected.png")
         shown = driver.observe(object_name="analysisParameterError").text
         assert shown.splitlines() == list(reasons.values())
         for label in ("Integer-flux guess:", "Window start:", "Window end:"):
@@ -408,7 +395,7 @@ def _finish_optional_edit(driver: ComponentDriver, commit: str) -> None:
     [(_OptionalParams, "1.5", 1.5), (_OptionalIntParams, "3", 3)],
 )
 def test_optional_invalid_commit_blocks_params_and_recovers(
-    qapp, tmp_path: Path, commit, params_type, valid_text, valid_value
+    qapp, commit, params_type, valid_text, valid_value
 ):
     """Public params/validity evidence, with keyboard input through the UI driver."""
     window = QtWidgets.QWidget()
@@ -424,11 +411,9 @@ def test_optional_invalid_commit_blocks_params_and_recovers(
     qapp.processEvents()
     driver = ComponentDriver(window)
     try:
-        driver.screenshot(tmp_path / "01-blank.png")
         assert form.read_params() == params_type()
         driver.enter_text("T0:", "-", commit=commit == "enter")
         _finish_optional_edit(driver, commit)
-        driver.screenshot(tmp_path / "02-invalid.png")
         with pytest.raises(ValueError, match="T0"):
             form.read_params()
         assert form.is_valid() is False
@@ -436,7 +421,6 @@ def test_optional_invalid_commit_blocks_params_and_recovers(
 
         driver.enter_text("T0:", valid_text, commit=commit == "enter")
         _finish_optional_edit(driver, commit)
-        driver.screenshot(tmp_path / "03-valid.png")
         assert form.read_params() == params_type(valid_value)
         assert form.is_valid() is True
         assert emitted[-1] == params_type(valid_value)
@@ -445,13 +429,11 @@ def test_optional_invalid_commit_blocks_params_and_recovers(
 
         driver.enter_text("T0:", "-", commit=commit == "enter")
         _finish_optional_edit(driver, commit)
-        driver.screenshot(tmp_path / "04-invalid-after-valid.png")
         assert form.is_valid() is False
         assert emitted == []
 
         driver.enter_text("T0:", "", commit=commit == "enter")
         _finish_optional_edit(driver, commit)
-        driver.screenshot(tmp_path / "05-blank-again.png")
         assert form.read_params() == params_type()
         assert form.is_valid() is True
         assert emitted and all(item == params_type() for item in emitted)

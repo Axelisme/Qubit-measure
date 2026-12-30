@@ -12,12 +12,11 @@ from tests.gui.app.measure._workflow_window import toggle_tab_family
 from tests.gui.app.measure.remote._form_rpc import FormRpc, ImmediateScheduler
 
 
-def test_start_is_disabled_with_the_reason_beside_it(workflow_window, tmp_path):
+def test_start_is_disabled_with_the_reason_beside_it(workflow_window):
     ctrl, window = workflow_window
     driver = ComponentDriver(window)
     toggle_tab_family(driver)
     driver.select_menu("New Tab ▾", ("synthetic",))
-    driver.screenshot(tmp_path / "01-valid.png")
     assert driver.observe("Start").enabled
     startup = ctrl.session_services.runner.open_lease(
         OperationSpec("startup", "startup", ExclusionRequest(), "startup", False, None)
@@ -28,7 +27,6 @@ def test_start_is_disabled_with_the_reason_beside_it(workflow_window, tmp_path):
     driver.enter_text(value="(", object_name="form.input.cycles")
     driver.select_tab("Tunables")
     driver.enter_text(value="(", object_name="form.input.gain")
-    driver.screenshot(tmp_path / "02-invalid.png")
     start = driver.observe("Start")
     assert (start.enabled, start.tooltip) == (
         False,
@@ -49,15 +47,12 @@ def test_start_is_disabled_with_the_reason_beside_it(workflow_window, tmp_path):
 
     ctrl.session_services.soc_connection.uninstall_soc()
     qt_until(lambda: not driver.observe("Start").enabled, label="Start without a SoC")
-    driver.screenshot(tmp_path / "03-no-soc.png")
     assert "requires connected SoC" in driver.observe("Start").tooltip
     driver.enter_text(value="(", object_name="form.input.cycles")
     assert driver.observe("Start").tooltip == "See the configuration form for errors"
 
 
-def test_remote_commands_show_the_form_they_used(
-    workflow_window, tmp_path, monkeypatch
-):
+def test_remote_commands_show_the_form_they_used(workflow_window, monkeypatch):
     ctrl, window = workflow_window
     driver = ComponentDriver(window)
     remote = RemoteControlAdapter(
@@ -84,7 +79,6 @@ def test_remote_commands_show_the_form_they_used(
         call("draft.edit", target=target, ops=[{"path": ["gain"], "value": 0.25}])
         assert shown() is None, "An edit that changes nothing leaves the view alone"
         call("draft.edit", target=target, ops=[{"path": ["gain"], "value": 0.5}])
-        driver.screenshot(tmp_path / "02-edited-tunables.png")
         # The other tab still shows its Plan, so this is the edited one.
         assert shown() == "tunables"
         for method in ("workflow.refresh_sources", "workflow.reset_cfg"):
@@ -102,7 +96,6 @@ def test_remote_commands_show_the_form_they_used(
             assert "error" in rpc.call("workflow.start", {"tab_id": tab})
         assert control.tabs()[0].run_id is None, "A failed switch starts nothing"
         run_id = call("workflow.start", tab_id=tab)["run_id"]
-        driver.screenshot(tmp_path / "03-started.png")
         assert shown() == "plan"
         qt_until(
             lambda: call("workflow.status", run_id=run_id)["status"] is not None,
@@ -116,7 +109,6 @@ def test_remote_commands_show_the_form_they_used(
         toggle_tab_family(driver)
         target = {"kind": "tab", "tab_id": experiment}
         call("draft.edit", target=target, ops=[{"path": ["gain"], "value": 0.2}])
-        driver.screenshot(tmp_path / "04-edited-experiment.png")
         assert shown() is None
     finally:
         remote.on_client_close(rpc.link, on_owner_thread=True)

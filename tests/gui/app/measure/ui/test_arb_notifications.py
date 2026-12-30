@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import socket
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -145,12 +144,6 @@ def notification_ui(qapp: QApplication, tmp_path: Path) -> Iterator[Notification
         qapp.processEvents()
 
 
-def evidence(driver: ComponentDriver, name: str) -> None:
-    """Save opt-in UI evidence without depending on a task-local path."""
-    if directory := os.environ.get("ARB_NOTIFICATION_EVIDENCE"):
-        driver.screenshot(Path(directory) / f"{name}.png")
-
-
 @pytest.mark.parametrize(
     ("operation", "title", "message"),
     [
@@ -177,7 +170,6 @@ def test_named_arb_failure_stays_visible_during_owner_connect(
     dialog = ui.window.findChild(ArbWaveformDialog)
     assert dialog is not None
     driver = ComponentDriver(dialog)
-    evidence(driver, f"{operation}-before")
     # Selection through a visible row is not part of the notification contract.
     from qtpy.QtWidgets import QTableWidget
 
@@ -206,9 +198,7 @@ def test_named_arb_failure_stays_visible_during_owner_connect(
         if boxes:
             box = boxes[0]
             visible.append((box.windowTitle(), box.text()))
-            evidence(driver, f"{operation}-notification")
             replies.append(ui.connect())
-            evidence(driver, f"{operation}-owner")
             # Only unwind the old synchronous modal call, after recording refusal.
             # The green non-modal notification must stay visible for the assertions.
             if box.isModal():

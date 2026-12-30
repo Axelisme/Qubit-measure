@@ -204,16 +204,9 @@ def _host_plan_window(
         window.dispose()
 
 
-def _snapshot(driver: ComponentDriver, root: Path, name: str) -> None:
-    driver.screenshot(root / f"{name}.png")
-    (root / f"{name}.txt").write_text(repr(driver.visible()), encoding="utf-8")
-
-
-def _open(driver: ComponentDriver, root: Path, name: str = "flux-list") -> None:
+def _open(driver: ComponentDriver, name: str = "flux-list") -> None:
     toggle_tab_family(driver)
-    _snapshot(driver, root, "01-workflows")
     driver.select_menu("New Tab ▾", (name,))
-    _snapshot(driver, root, "02-plan")
 
 
 def _refusal(driver: ComponentDriver) -> tuple[bool, str]:
@@ -228,11 +221,9 @@ def _done(driver: ComponentDriver) -> bool:
     )
 
 
-def test_operation_groups_replace_old_set_and_retain_workflow_trend(
-    plan_window, tmp_path
-):
+def test_operation_groups_replace_old_set_and_retain_workflow_trend(plan_window):
     driver = ComponentDriver(plan_window)
-    _open(driver, tmp_path, "operation-plots")
+    _open(driver, "operation-plots")
     driver.click("Start")
     qt_until(
         lambda: (
@@ -241,7 +232,6 @@ def test_operation_groups_replace_old_set_and_retain_workflow_trend(
         ),
         label="first operation question",
     )
-    _snapshot(driver, tmp_path, "03-first-operation")
     assert tuple(axes.ylabel for axes in driver.plots().axes) == (
         "Workflow trend",
         "Attempt 1",
@@ -256,7 +246,6 @@ def test_operation_groups_replace_old_set_and_retain_workflow_trend(
         ),
         label="replacement operation question",
     )
-    _snapshot(driver, tmp_path, "07-replacement-operation")
     assert tuple(axes.ylabel for axes in driver.plots().axes) == (
         "Workflow trend",
         "Attempt 2",
@@ -264,69 +253,56 @@ def test_operation_groups_replace_old_set_and_retain_workflow_trend(
     driver.enter_text(object_name="workflow.answer", value='{"value": 2}')
     driver.click("Answer")
     qt_until(lambda: _done(driver), label="operation workflow terminal delivery")
-    _snapshot(driver, tmp_path, "11-terminal-retained")
     assert tuple(axes.ylabel for axes in driver.plots().axes) == (
         "Workflow trend",
         "Attempt 2",
     )
 
 
-def test_plan_float_list_edit_errors_and_native_lowering(plan_window, tmp_path):
+def test_plan_float_list_edit_errors_and_native_lowering(plan_window):
     driver = ComponentDriver(plan_window)
-    _open(driver, tmp_path)
+    _open(driver)
     driver.enter_text(object_name="form.input.fluxes", value="[invalid]")
-    _snapshot(driver, tmp_path, "03-invalid-json")
     invalid = driver.observe(object_name="form.input.fluxes")
     assert invalid.text == "[invalid]"
     assert "Invalid JSON" in driver.observe(object_name="form.row.fluxes").tooltip
     assert _refusal(driver) == (False, "Config invalid: 1 field")
     driver.enter_text(object_name="form.input.fluxes", value="[0.1, 0.2, 0.3]")
-    _snapshot(driver, tmp_path, "05-three-values")
     edited = driver.observe(object_name="form.input.fluxes")
     assert edited.text == "[0.1, 0.2, 0.3]"
     assert "Invalid JSON" not in driver.observe(object_name="form.row.fluxes").tooltip
     driver.click("Start")
     qt_until(lambda: _done(driver), label="finite float-list run")
-    _snapshot(driver, tmp_path, "06-native-values-plotted")
     axes = driver.plots().axes
     assert len(axes) == 1
     assert axes[0].ylabel == "fluxes=[0.1, 0.2, 0.3]"
     assert axes[0].visible_curves == 1
 
 
-def test_sweep_fluxes_edit_errors_and_lowering_match_experiment(plan_window, tmp_path):
+def test_sweep_fluxes_edit_errors_and_lowering_match_experiment(plan_window):
     driver = ComponentDriver(plan_window)
-    _open(driver, tmp_path, "flux-sweep")
+    _open(driver, "flux-sweep")
     driver.click(object_name="form.fold.fluxes")
-    _snapshot(driver, tmp_path, "03-expanded-fluxes")
     assert any(
         widget.object_name == "form.input.fluxes.start"
         for widget in driver.visible().widgets
     ), "Fluxes must expand into editable sweep coordinates"
     driver.enter_text(object_name="form.input.fluxes.start", value="0.1")
-    _snapshot(driver, tmp_path, "04-start")
     driver.enter_text(object_name="form.input.fluxes.stop", value="0.3")
-    _snapshot(driver, tmp_path, "05-stop")
     driver.enter_text(object_name="form.input.fluxes.n", value="0")
-    _snapshot(driver, tmp_path, "06-invalid-count")
     assert (
         "greater than or equal to 1"
         in driver.observe(object_name="form.row.fluxes.n").tooltip
     )
     driver.click(object_name="form.fold.fluxes")
-    _snapshot(driver, tmp_path, "06a-collapsed-invalid")
     assert _refusal(driver) == (False, "Config invalid: 1 field")
     summary = driver.observe(object_name="form.error.summary").text
     assert "greater than or equal to 1" in summary, "Folding must not hide the reason"
     driver.click(object_name="form.fold.fluxes")
-    _snapshot(driver, tmp_path, "07a-reopened-invalid")
     driver.enter_text(object_name="form.input.fluxes.n", value="3")
-    _snapshot(driver, tmp_path, "08-valid-count")
     driver.click(object_name="form.fold.fluxes")
-    _snapshot(driver, tmp_path, "08a-collapsed-valid")
     driver.click("Start")
     qt_until(lambda: _done(driver), label="finite sweep workflow")
-    _snapshot(driver, tmp_path, "09-lowered-sweep")
     workflow_axes = driver.plots().axes
     assert len(workflow_axes) == 1
     assert (
@@ -335,14 +311,10 @@ def test_sweep_fluxes_edit_errors_and_lowering_match_experiment(plan_window, tmp
         workflow_axes[0].visible_curves,
     ) == ("Flux", "fluxes=[0.1, 0.2, 0.3]", 1)
     toggle_tab_family(driver)
-    _snapshot(driver, tmp_path, "10-experiments")
     driver.select_menu("New Tab ▾", ("sweep-experiment",))
-    _snapshot(driver, tmp_path, "11-experiment-form")
     driver.click(object_name="form.fold.sweep")
-    _snapshot(driver, tmp_path, "12-expanded-experiment-sweep")
     for field, value in (("start", "0.1"), ("stop", "0.3"), ("n", "3")):
         driver.enter_text(object_name=f"form.input.sweep.{field}", value=value)
-        _snapshot(driver, tmp_path, f"13-experiment-{field}")
     driver.click("Run")
     qt_until(
         lambda: (
@@ -351,7 +323,6 @@ def test_sweep_fluxes_edit_errors_and_lowering_match_experiment(plan_window, tmp
         ),
         label="finite experiment run terminal delivery",
     )
-    _snapshot(driver, tmp_path, "14-experiment-lowered-sweep")
     experiment_axes = driver.plots().axes
     assert len(experiment_axes) == 1
     experiment, workflow = experiment_axes[0], workflow_axes[0]
@@ -372,14 +343,12 @@ def test_sweep_fluxes_edit_errors_and_lowering_match_experiment(plan_window, tmp
 
 
 def test_required_sweep_without_default_is_editable_like_experiment(
-    required_plan_window, tmp_path
+    required_plan_window,
 ):
     driver = ComponentDriver(required_plan_window)
     driver.select_menu("New Tab ▾", ("sweep-experiment",))
-    _snapshot(driver, tmp_path, "required-01-experiment")
     if not driver.observe(object_name="form.input.sweep.start").visible:
         driver.click(object_name="form.fold.sweep")
-        _snapshot(driver, tmp_path, "required-01a-expanded-experiment")
     fresh_experiment_values = tuple(
         driver.observe(object_name=f"form.input.sweep.{field}").text
         for field in ("start", "stop", "n")
@@ -393,7 +362,6 @@ def test_required_sweep_without_default_is_editable_like_experiment(
     assert not driver.observe("Run").enabled
     for field, value in (("start", "0.1"), ("stop", "0.3"), ("n", "3")):
         driver.enter_text(object_name=f"form.input.sweep.{field}", value=value)
-        _snapshot(driver, tmp_path, f"required-02-experiment-{field}")
     assert driver.observe("Run").enabled
     driver.click("Run")
     qt_until(
@@ -403,7 +371,6 @@ def test_required_sweep_without_default_is_editable_like_experiment(
         ),
         label="required experiment run terminal delivery",
     )
-    _snapshot(driver, tmp_path, "required-03-experiment-result")
     experiment_axes = driver.plots().axes
     assert len(experiment_axes) == 1
     assert (
@@ -411,8 +378,7 @@ def test_required_sweep_without_default_is_editable_like_experiment(
         experiment_axes[0].ylabel,
         experiment_axes[0].visible_curves,
     ) == ("Flux", "fluxes=[0.1, 0.2, 0.3]", 1)
-    _open(driver, tmp_path, "flux-sweep")
-    _snapshot(driver, tmp_path, "required-04-workflow")
+    _open(driver, "flux-sweep")
     assert any(
         widget.object_name == "form.fold.fluxes" for widget in driver.visible().widgets
     ), "A required Fluxes sweep must offer editable coordinates without a preset"
@@ -421,7 +387,6 @@ def test_required_sweep_without_default_is_editable_like_experiment(
         for widget in driver.visible().widgets
     ):
         driver.click(object_name="form.fold.fluxes")
-        _snapshot(driver, tmp_path, "required-04a-expanded-workflow")
     assert (
         tuple(
             driver.observe(object_name=f"form.input.fluxes.{field}").text
@@ -435,19 +400,14 @@ def test_required_sweep_without_default_is_editable_like_experiment(
             in driver.observe(object_name=f"form.row.fluxes.{field}").tooltip
         )
     driver.click(object_name="form.fold.fluxes")
-    _snapshot(driver, tmp_path, "required-04b-collapsed-missing-workflow")
     assert _refusal(driver) == (False, "Config invalid: 3 fields")
     assert "Field required" in driver.observe(object_name="form.error.summary").text
     driver.click(object_name="form.fold.fluxes")
-    _snapshot(driver, tmp_path, "required-04d-reopened-missing-workflow")
     for field, value in (("start", "0.1"), ("stop", "0.3"), ("n", "3")):
         driver.enter_text(object_name=f"form.input.fluxes.{field}", value=value)
-        _snapshot(driver, tmp_path, f"required-05-workflow-{field}")
     driver.click(object_name="form.fold.fluxes")
-    _snapshot(driver, tmp_path, "required-06-workflow-collapsed")
     driver.click("Start")
     qt_until(lambda: _done(driver), label="required sweep workflow terminal delivery")
-    _snapshot(driver, tmp_path, "required-07-workflow-result")
     workflow_axes = driver.plots().axes
     assert len(workflow_axes) == 1
     experiment, workflow = experiment_axes[0], workflow_axes[0]
@@ -467,18 +427,15 @@ def test_required_sweep_without_default_is_editable_like_experiment(
     assert workflow.ylim == pytest.approx(experiment.ylim)
 
 
-def test_workflow_figures_appear_and_release_on_replacement(plan_window, tmp_path):
+def test_workflow_figures_appear_and_release_on_replacement(plan_window):
     driver = ComponentDriver(plan_window)
-    _open(driver, tmp_path)
+    _open(driver)
     assert driver.plots().axes == ()
     driver.click("Start")
     qt_until(lambda: _done(driver), label="finite figure-producing run")
-    _snapshot(driver, tmp_path, "03-figure-arrived")
     assert len(driver.plots().axes) == 1
     driver.enter_text(object_name="form.input.fluxes", value="[]")
     assert driver.observe(object_name="form.input.fluxes").text == "[]"
-    _snapshot(driver, tmp_path, "04-empty-plan")
     driver.click("Start")
     qt_until(lambda: _done(driver), label="finite plot-free replacement run")
-    _snapshot(driver, tmp_path, "05-figures-released")
     assert driver.plots().axes == ()

@@ -1,7 +1,6 @@
 """Detached energy/frame trials, nullable drafts, cache and calibration displays."""
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -36,19 +35,15 @@ from tests.gui.session.ui._predictor_support import SyntheticCurves
     ids=["fluxonium", "transmon"],
 )
 def test_blank_parameters_can_be_completed_cleared_and_corrected(
-    qapp, tmp_path: Path, trial, name
+    qapp, trial, name
 ) -> None:
     dialog = PredictorDialog(SyntheticCurves(), params=trial)
     dialog.set_flux(PredictorFlux(0.2, {"coil": 1.0}, {"coil": "A"}), {"coil": 0.0})
-    evidence = (
-        Path(os.environ.get("PREDICTOR_BLANK_EVIDENCE", str(tmp_path))) / trial.model
-    )
     field_name = f"predictor_input_{name}"
     try:
         dialog.show()
         qapp.processEvents()
         ui = ComponentDriver(dialog)
-        ui.screenshot(evidence / "01-missing.png")
         field = ui.observe(object_name=field_name)
         assert field.visible and field.enabled and field.text == ""
         assert (
@@ -60,22 +55,19 @@ def test_blank_parameters_can_be_completed_cleared_and_corrected(
             lambda: any(axis.visible_curves > 0 for axis in ui.plots().axes),
             label="completed predictor curves",
         )
-        ui.screenshot(evidence / "02-complete.png")
         assert (
             "Missing parameters" not in ui.observe(object_name="predictor_status").text
         )
         ui.enter_text(object_name=field_name, value="", commit=False)
         ui.click(object_name="predictor_offset")
-        ui.screenshot(evidence / "03-cleared.png")
         assert ui.observe(object_name=field_name).text == ""
         assert (
             f"Missing parameters: {name}"
             in ui.observe(object_name="predictor_status").text
         )
         assert all(axis.visible_curves == 0 for axis in ui.plots().axes)
-        for index, invalid in enumerate(("oops", "1e", "nan", "inf"), start=4):
+        for invalid in ("oops", "1e", "nan", "inf"):
             ui.enter_text(object_name=field_name, value=invalid, commit=False)
-            ui.screenshot(evidence / f"{index:02}-invalid-{invalid}.png")
             field = ui.observe(object_name=field_name)
             assert field.text == invalid
             assert name in field.tooltip and "finite number" in field.tooltip
@@ -90,7 +82,6 @@ def test_blank_parameters_can_be_completed_cleared_and_corrected(
             lambda: any(axis.visible_curves > 0 for axis in ui.plots().axes),
             label="corrected predictor curves",
         )
-        ui.screenshot(evidence / "08-corrected.png")
         assert "finite number" not in ui.observe(object_name=field_name).tooltip
         ui.click("Close")
     finally:
@@ -118,7 +109,6 @@ def test_blank_parameters_can_be_completed_cleared_and_corrected(
 )
 def test_curve_status_prioritizes_coordinates_but_scalar_prioritizes_energy(
     qapp,
-    tmp_path: Path,
     flux: PredictorFlux | None,
     values: dict[str, float],
     status: str,
@@ -129,22 +119,11 @@ def test_curve_status_prioritizes_coordinates_but_scalar_prioritizes_energy(
     )
     if flux is not None:
         dialog.set_flux(flux, values)
-    evidence = Path(os.environ.get("PREDICTOR_PRECEDENCE_EVIDENCE", str(tmp_path)))
-    case = (
-        "missing-frame"
-        if flux is None
-        else "missing-axis"
-        if not flux.period
-        else "missing-axis-value"
-        if not values
-        else "missing-fixed-value"
-    )
     energy_error = "EJ: enter a finite number or leave blank."
     try:
         dialog.show()
         qapp.processEvents()
         ui = ComponentDriver(dialog)
-        ui.screenshot(evidence / case / "01-invalid-energy-and-coordinates.png")
         assert ui.observe(object_name="predictor_status").text == status
         assert ui.observe(object_name="predictor_input_EJ").tooltip == energy_error
         assert all(axis.visible_curves == 0 for axis in ui.plots().axes)
@@ -157,7 +136,6 @@ def test_curve_status_prioritizes_coordinates_but_scalar_prioritizes_energy(
             lambda: ui.observe(object_name="predictor_status").text == status,
             label="coordinate error after energy correction",
         )
-        ui.screenshot(evidence / case / "02-energy-corrected.png")
         assert (
             ui.observe(object_name="predictor_input_EJ").tooltip
             == "Leave blank for unknown."
@@ -258,7 +236,6 @@ def test_invalid_drafts_do_not_overwrite_restored_v2_cache(
         ),
         encoding="utf-8",
     )
-    evidence = Path(os.environ.get("PREDICTOR_CACHE_EVIDENCE", str(tmp_path))) / field
     port = PredictorService()
     dialog = PredictorDialog(port)
     try:
@@ -266,13 +243,11 @@ def test_invalid_drafts_do_not_overwrite_restored_v2_cache(
         dialog.show()
         qapp.processEvents()
         ui = ComponentDriver(dialog)
-        ui.screenshot(evidence / "01-restored-v2.png")
         assert ui.observe(object_name=field).text == valid
         assert ui.observe(object_name="predictor_axis_trim").checked
         assert ui.observe(object_name="predictor_value_trim").text == ""
         previous = cache.read_bytes()
         ui.enter_text(object_name=field, value=invalid, commit=False)
-        ui.screenshot(evidence / "02-invalid-draft.png")
         assert ui.observe(object_name=field).text == invalid
         assert not ui.observe("Calibrate").enabled
         assert cache.read_bytes() == previous
@@ -287,7 +262,6 @@ def test_invalid_drafts_do_not_overwrite_restored_v2_cache(
         reopened.show()
         qapp.processEvents()
         ui = ComponentDriver(reopened)
-        ui.screenshot(evidence / "03-reopened-last-valid.png")
         assert ui.observe(object_name=field).text == valid
         assert ui.observe(object_name="predictor_axis_trim").checked
         assert ui.observe(object_name="predictor_value_trim").text == ""

@@ -20,7 +20,7 @@ from zcu_tools.cfg_model import (
     waveform_spec_from_raw,
 )
 from zcu_tools.core.numeric_scalar import normalize_numpy_scalar
-from zcu_tools.format_version import YamlMap, YamlValue
+from zcu_tools.format_version import YamlMap, YamlValue, yaml_map_adapter
 from zcu_tools.resources.document_names import (
     ARB_WAVEFORMS_DIRNAME,
     LIBRARY_FILENAME,
@@ -177,7 +177,7 @@ def _accepted_write(item: WritebackItem) -> AcceptedWrite:
     if isinstance(item, ArbAssetWriteback):
         return AcceptedWrite(path=item.path, value={**arb_sample_summary(item.samples)})
     if isinstance(item, ParameterWriteback) and item.metadata is not None:
-        TypeAdapter(YamlMap).validate_python(item.metadata, strict=True)
+        yaml_map_adapter().validate_python(item.metadata, strict=True)
     if isinstance(item, ParameterWriteback):
         return AcceptedWrite.model_validate({"path": item.path, "value": item.value})
     if isinstance(item, RecordWriteback):

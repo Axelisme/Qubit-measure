@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -356,14 +355,12 @@ def _visible_card_bounds(driver: ComponentDriver, key: str) -> QRect:
 
 
 def test_gallery_named_groups_follow_viewport(
-    named_gallery: tuple[ComponentDriver, int], tmp_path: Path
+    named_gallery: tuple[ComponentDriver, int],
 ) -> None:
     """Named groups use the same wide mosaic and narrow column after resizing."""
     driver, count = named_gallery
-    evidence = Path(os.environ.get("GALLERY_LAYOUT_EVIDENCE_DIR", str(tmp_path)))
-    for step, width in (("01-wide", 1000), ("02-narrow", 360), ("03-wide-again", 1000)):
+    for width in (1000, 360, 1000):
         driver.resize_window(width, 1000)
-        driver.screenshot(evidence / f"{count}-cards-{step}.png")
         run = _visible_card_bounds(driver, "run")
         analysis = _visible_card_bounds(driver, "analysis")
         assert driver.observe("Run tone 1").visible
@@ -437,13 +434,11 @@ def test_gallery_member_rasters_fit_after_resize(
 ) -> None:
     """Every raster keeps all four perimeter edges inside its member and stage."""
     driver = member_gallery
-    evidence = Path(os.environ.get("GALLERY_MEMBER_EVIDENCE_DIR", str(tmp_path)))
     colours = ("#c02020", "#208020", "#2020c0", "#a020a0", "#208080", "#a06020")
-    measurements = {}
     all_rows: list[_RasterObservation] = []
     for step, width in (("01-wide", 1000), ("02-narrow", 360), ("03-wide-again", 1000)):
         driver.resize_window(width, 1000)
-        png = driver.screenshot(evidence / f"member-{step}.png")
+        png = driver.screenshot(tmp_path / f"member-{step}.png")
         image = Image.open(png).convert("RGB")
         window = driver.observe(object_name="memberFitGallery")
         assert window.bounds is not None
@@ -492,18 +487,6 @@ def test_gallery_member_rasters_fit_after_resize(
                         edges=edges,
                     )
                 )
-        measurements[step] = [
-            {
-                "stage": row.stage_key,
-                "member": row.member_index,
-                "stage_bounds": row.stage_bounds.getRect(),
-                "member_bounds": row.member_bounds.getRect(),
-                "raster_bounds": row.raster_bounds.getRect(),
-                "edges": row.edges,
-            }
-            for row in rows
-        ]
-        (evidence / "dimensions.json").write_text(json.dumps(measurements, indent=2))
         all_rows.extend(rows)
     for row in all_rows:
         detail = (row.stage_key, row.member_index, row.raster_bounds.getRect())
@@ -581,10 +564,8 @@ def test_gallery_aligns_first_thumbnail_across_uneven_named_groups(
 
     driver.click(object_name="dataFigureView/run/Run tone 1")
     assert driver.observe("Run — Run tone 1").visible
-    driver.screenshot(path.with_stem(f"{path.stem}-reading"))
     driver.click("Back to previews")
     assert driver.observe("Run tone 1").visible
-    driver.screenshot(path.with_stem(f"{path.stem}-returned"))
 
 
 class _PreviewBounds(QObject):
@@ -629,7 +610,7 @@ class _PreviewBounds(QObject):
 
 
 def test_gallery_geometry_stays_still_when_reading_and_returning(
-    qapp: QApplication, tmp_path: Path
+    qapp: QApplication,
 ) -> None:
     """Reading one of six thumbnails leaves the scrollable three-stage grid still."""
     run = FigureCollection()
@@ -660,14 +641,11 @@ def test_gallery_geometry_stays_still_when_reading_and_returning(
         watched = _PreviewBounds(gallery)
         before = watched.snapshot()
         assert len(before) == 3 + 2 * (len(run) + len(analysis))
-        for cycle in (1, 2):
-            driver.screenshot(tmp_path / f"{cycle}-before.png")
+        for _ in range(2):
             watched.first_change = None
             driver.click(object_name="dataFigureView/analysis/diagnostic_1")
             assert driver.observe("Analysis — diagnostic_1").visible
-            driver.screenshot(tmp_path / f"{cycle}-reading.png")
             driver.click("Back to previews")
-            driver.screenshot(tmp_path / f"{cycle}-back.png")
             assert driver.scroll_area(object_name="previewGalleryScroll") == scroll
             assert watched.snapshot() == before
             assert watched.first_change is None, watched.first_change

@@ -3,12 +3,35 @@
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
+
+from pydantic import TypeAdapter
 
 type YamlValue = (
     None | bool | int | float | str | list[YamlValue] | dict[str, YamlValue]
 )
 type YamlMap = dict[str, YamlValue]
+
+
+# Pydantic compiles a checker from the type each time a TypeAdapter is built, which
+# costs far more than a small check. These types never change, so each is built once.
+@cache
+def yaml_value_adapter() -> TypeAdapter[YamlValue]:
+    """Return the shared checker for any one YAML value."""
+    return TypeAdapter(YamlValue)
+
+
+@cache
+def yaml_map_adapter() -> TypeAdapter[YamlMap]:
+    """Return the shared checker for a whole YAML document."""
+    return TypeAdapter(YamlMap)
+
+
+@cache
+def yaml_sections_adapter() -> TypeAdapter[dict[str, YamlMap]]:
+    """Return the shared checker for a YAML mapping whose values are all mappings."""
+    return TypeAdapter(dict[str, YamlMap])
 
 
 @dataclass(frozen=True)

@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
 import pytest
 from zcu_tools.device import DeviceManager, FakeDevice
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
@@ -31,9 +28,8 @@ from tests.gui.session.ui._device_dialog_support import (
 )
 
 
-def test_add_type_menu_offers_only_hardware_drivers(qapp, tmp_path: Path):
+def test_add_type_menu_offers_only_hardware_drivers(qapp):
     dialog = DeviceDialog(make_device_control(), parameter_provider=lambda: None)
-    evidence = Path(os.environ.get("DEVICE_DIALOG_EVIDENCE", str(tmp_path)))
     try:
         dialog.show()
         qapp.processEvents()
@@ -42,7 +38,6 @@ def test_add_type_menu_offers_only_hardware_drivers(qapp, tmp_path: Path):
             ui.choose_option("Type:", "FakeDevice")
         for caption in ("YOKOGS200", "RohdeSchwarzSGS100A"):
             ui.choose_option("Type:", caption)
-            ui.screenshot(evidence / f"menu-{caption}.png")
         ui.click("Close")
     finally:
         dialog.close()
@@ -50,7 +45,7 @@ def test_add_type_menu_offers_only_hardware_drivers(qapp, tmp_path: Path):
         qapp.processEvents()
 
 
-def test_failed_address_shows_reason_and_allows_corrected_retry(qapp, tmp_path: Path):
+def test_failed_address_shows_reason_and_allows_corrected_retry(qapp):
     workers = DeviceWorkers()
     bus = EventBus()
     gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
@@ -82,7 +77,6 @@ def test_failed_address_shows_reason_and_allows_corrected_retry(qapp, tmp_path: 
         ui.choose_option("Type:", "YOKOGS200")
         ui.enter_text("Name:", "retry_device", commit=False)
         ui.enter_text("Address:", "invalid-address", commit=False)
-        ui.screenshot(tmp_path / "01-invalid-address.png")
         ui.click("Add Device")
         # Driver creation must raise; owner delivery either retains the failed row
         # or (the regression) removes it. No timing-based success condition.
@@ -99,13 +93,11 @@ def test_failed_address_shows_reason_and_allows_corrected_retry(qapp, tmp_path: 
         # Failure is already delivered. Flush its word-wrap layout before capture;
         # no form edit should be needed to make the second error line readable.
         qapp.processEvents()
-        ui.screenshot(tmp_path / "02-failed-address.png")
         assert any(
             "Invalid VISA resource" in widget.text for widget in ui.visible().widgets
         )
         assert ui.observe("Add Device").enabled
         ui.enter_text("Address:", "corrected-address", commit=False)
-        ui.screenshot(tmp_path / "03-corrected-address.png")
         ui.click("Add Device")
         qt_until(
             lambda: any(
@@ -114,7 +106,6 @@ def test_failed_address_shows_reason_and_allows_corrected_retry(qapp, tmp_path: 
             ),
             label="corrected address connected",
         )
-        ui.screenshot(tmp_path / "04-retry-connected.png")
         assert [row.text for row in ui.list_rows()] == ["retry_device (YOKOGS200)"]
         ui.click("Close")
     finally:
@@ -125,8 +116,7 @@ def test_failed_address_shows_reason_and_allows_corrected_retry(qapp, tmp_path: 
         qapp.processEvents()
 
 
-def test_disconnect_shows_terminal_status_and_allows_reconnect(qapp, tmp_path: Path):
-    evidence = Path(os.environ.get("DEVICE_DIALOG_EVIDENCE", str(tmp_path)))
+def test_disconnect_shows_terminal_status_and_allows_reconnect(qapp):
     workers = DeviceWorkers()
     bus = EventBus()
     gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
@@ -152,10 +142,8 @@ def test_disconnect_shows_terminal_status_and_allows_reconnect(qapp, tmp_path: P
         dialog.show()
         qapp.processEvents()
         ui = ComponentDriver(dialog)
-        ui.screenshot(evidence / "01-published-devices.png")
         ui.select_list_row("label_device (FakeDevice)")
         assert ui.observe("Apply Changes").enabled
-        ui.screenshot(evidence / "02-published-connected.png")
         ui.click("Drop")
         confirm_device_action("Drop")
         # Close returns immediately. Reconnect becoming enabled proves the
@@ -167,7 +155,6 @@ def test_disconnect_shows_terminal_status_and_allows_reconnect(qapp, tmp_path: P
             ),
             label="disconnect delivered",
         )
-        ui.screenshot(evidence / "03-disconnected.png")
         visible_text = [widget.text for widget in ui.visible().widgets]
         assert "Disconnected label_device." in visible_text, visible_text
         assert [row.text for row in ui.list_rows()] == [
@@ -176,9 +163,7 @@ def test_disconnect_shows_terminal_status_and_allows_reconnect(qapp, tmp_path: P
         ui.enter_text(
             object_name="device_rename_name", value="renamed_device", commit=False
         )
-        ui.screenshot(evidence / "04-rename-draft.png")
         ui.click("Rename")
-        ui.screenshot(evidence / "05-renamed.png")
         assert [row.text for row in ui.list_rows()] == [
             "renamed_device (FakeDevice) [not connected]"
         ]
@@ -190,7 +175,6 @@ def test_disconnect_shows_terminal_status_and_allows_reconnect(qapp, tmp_path: P
             ),
             label="device reconnected",
         )
-        ui.screenshot(evidence / "06-reconnected.png")
         assert ui.observe("Apply Changes").enabled
         ui.click("Close")
     finally:

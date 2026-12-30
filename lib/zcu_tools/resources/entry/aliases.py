@@ -11,11 +11,15 @@ from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
 
 from filelock import FileLock
-from pydantic import BaseModel, ConfigDict, TypeAdapter
+from pydantic import BaseModel, ConfigDict
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
-from zcu_tools.format_version import FormatVersion, YamlMap, validate_header
+from zcu_tools.format_version import (
+    FormatVersion,
+    validate_header,
+    yaml_map_adapter,
+)
 from zcu_tools.utils import atomic_replace
 
 from ..document_store import ConflictError, DocumentRevision
@@ -243,7 +247,7 @@ class AliasFile(_AliasRows):
                         (),
                         expected.revision,
                         current.revision,
-                        proposed=TypeAdapter(YamlMap).validate_python(
+                        proposed=yaml_map_adapter().validate_python(
                             copied.model_dump()
                         ),
                     )
@@ -343,7 +347,7 @@ def parse_entry_aliases(raw: object, *, source: Path) -> EntryAliases:
 
 
 def _parse_alias_document(raw: object, *, source: Path) -> EntryAliases:
-    document = TypeAdapter(YamlMap).validate_python(raw, strict=True)
+    document = yaml_map_adapter().validate_python(raw, strict=True)
     validate_header(
         document,
         expected_format="zcu.aliases",
@@ -378,7 +382,7 @@ def save_entry_aliases(destination: Path, aliases: EntryAliases) -> DocumentRevi
 def _write_entry_aliases(destination: Path, aliases: EntryAliases) -> AliasReadResult:
     validated = EntryAliases.model_validate(aliases.model_dump())
     _alias_table(validated)
-    document = TypeAdapter(YamlMap).validate_python(
+    document = yaml_map_adapter().validate_python(
         {
             "format": "zcu.aliases",
             "format_version": "1.0",

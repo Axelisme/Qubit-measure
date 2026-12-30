@@ -40,10 +40,9 @@ def _open(main: ComponentDriver) -> ComponentDriver:
     return main.dialog(_TITLE)
 
 
-def _open_and_commit_carrier(main: ComponentDriver, evidence: Path) -> ComponentDriver:
-    main.menu_actions("More ▾", evidence=evidence / "01-more.png")
+def _open_and_commit_carrier(main: ComponentDriver) -> ComponentDriver:
+    main.menu_actions("More ▾")
     designer = _open(main)
-    designer.screenshot(evidence / "01-open.png")
     assert not designer.observe("新增").enabled
     assert not designer.observe("設計").enabled
     assert all(axis.visible_curves == 0 for axis in designer.plots().axes)
@@ -53,7 +52,6 @@ def _open_and_commit_carrier(main: ComponentDriver, evidence: Path) -> Component
     assert not designer.observe("設計").enabled
 
     designer.enter_text("載頻 (MHz)", "0")
-    designer.screenshot(evidence / "01-carrier-committed.png")
     assert designer.observe("新增").enabled
     assert designer.observe("設計").enabled
     assert [axis.visible_curves for axis in designer.plots().axes] == [3, 2, 2]
@@ -72,7 +70,7 @@ def _replace_focused(designer: ComponentDriver, value: str) -> None:
         designer.press_key(Qt.Key.Key_Backspace)
 
 
-def _edit_avoid_table(designer: ComponentDriver, evidence: Path) -> None:
+def _edit_avoid_table(designer: ComponentDriver) -> None:
     designer.enter_text("載頻 (MHz)", "5100")
     designer.click("新增")
     assert _rows(designer) == (("5100", "3", "1", "1"),)
@@ -104,12 +102,9 @@ def _edit_avoid_table(designer: ComponentDriver, evidence: Path) -> None:
     designer.type_text("5080", object_name=_TABLE)
     designer.press_key(Qt.Key.Key_Return)
     assert _rows(designer) == (("5080", "3", "1", "2"),)
-    designer.screenshot(evidence / "02-edit-table.png")
 
 
-def test_avoid_table_stops_growing_at_eight_rows(
-    browser_host: MainWindow, tmp_path: Path
-) -> None:
+def test_avoid_table_stops_growing_at_eight_rows(browser_host: MainWindow) -> None:
     designer = _open(ComponentDriver(browser_host))
     designer.enter_text("載頻 (MHz)", "5100")
     for _ in range(8):
@@ -119,7 +114,6 @@ def test_avoid_table_stops_growing_at_eight_rows(
     designer.click("新增")
     assert designer.observe(object_name=_TABLE).bounds == eight_rows
     assert len(_rows(designer)) == 8
-    designer.screenshot(tmp_path / "scrolling-table.png")
     designer.click_table_cell(0, 0, object_name=_TABLE)
     designer.click("刪除選取列")
     assert len(_rows(designer)) == 8
@@ -135,7 +129,7 @@ def _edit_cell(designer: ComponentDriver, row: int, col: int, value: str) -> Non
     designer.press_key(Qt.Key.Key_Return)
 
 
-def _design_and_edit_preview(designer: ComponentDriver, evidence: Path) -> None:
+def _design_and_edit_preview(designer: ComponentDriver) -> None:
     designer.enter_text("時長 (ns)", "80")
     _edit_cell(designer, 0, 0, "5112.5")
     _edit_cell(designer, 0, 1, "1.25")
@@ -146,9 +140,7 @@ def _design_and_edit_preview(designer: ComponentDriver, evidence: Path) -> None:
     _edit_cell(designer, 1, 3, "2")
     designer.enter_text("β (ns)", "7")
     before_design = designer.plots()
-    designer.screenshot(evidence / "03-beta-before-design.png")
     designer.click("設計")
-    designer.screenshot(evidence / "03-design.png")
     status = designer.status().text
     assert status.startswith("設計完成")
     assert "清單外" not in status
@@ -188,7 +180,6 @@ def _design_and_edit_preview(designer: ComponentDriver, evidence: Path) -> None:
     assert designer.plots().axes[1].xlim != before_arrow
     assert designer.text_input(object_name="fast_drag.c2").text == "0.25"
     assert designer.text_input(object_name="fast_drag.beta").text == "-7"
-    designer.screenshot(evidence / "03-manual.png")
 
 
 @pytest.fixture
@@ -248,27 +239,24 @@ def _inputs(designer: ComponentDriver) -> tuple[str, ...]:
 
 
 def test_designer_operator_workflow(
-    make_measure_window: Callable[[], MainWindow], tmp_path: Path
+    make_measure_window: Callable[[], MainWindow],
 ) -> None:
     host = make_measure_window()
     main = ComponentDriver(host)
-    designer = _open_and_commit_carrier(main, tmp_path)
-    _edit_avoid_table(designer, tmp_path)
-    _design_and_edit_preview(designer, tmp_path)
+    designer = _open_and_commit_carrier(main)
+    _edit_avoid_table(designer)
+    _design_and_edit_preview(designer)
     expected_inputs = _inputs(designer)
     expected_rows = _rows(designer)
 
     designer.close_window()
-    main.screenshot(tmp_path / "06-closed.png")
     assert all(dialog.title != _TITLE for dialog in main.dialogs())
     designer = _open(main)
-    designer.screenshot(tmp_path / "06-reopened.png")
     assert _inputs(designer) == expected_inputs
     assert _rows(designer) == expected_rows
 
     host.dispose()
     restarted = _open(ComponentDriver(make_measure_window()))
-    restarted.screenshot(tmp_path / "06-restarted.png")
     assert restarted.observe(object_name="fast_drag.c4").visible
     assert _inputs(restarted) == expected_inputs
     assert _rows(restarted) == expected_rows
@@ -276,7 +264,7 @@ def test_designer_operator_workflow(
 
 
 def test_design_warns_when_beta_reaches_the_bound(
-    make_measure_window: Callable[[], MainWindow], tmp_path: Path
+    make_measure_window: Callable[[], MainWindow],
 ) -> None:
     designer = _open(ComponentDriver(make_measure_window()))
     designer.enter_text("時長 (ns)", "80")
@@ -287,10 +275,8 @@ def test_design_warns_when_beta_reaches_the_bound(
     _edit_cell(designer, 0, 0, "-6.25")
     _edit_cell(designer, 0, 1, "0")
     _edit_cell(designer, 0, 3, "2")
-    designer.screenshot(tmp_path / "01-before-design.png")
 
     designer.click("設計")
-    designer.screenshot(tmp_path / "02-design-warning.png")
     status = designer.status().text
     assert status.startswith("設計完成")
     assert "清單外" in status
@@ -303,7 +289,6 @@ def test_register_waveform_creates_formula_asset_without_replacing_it(
     make_measure_window: Callable[[], MainWindow],
     designer_session: tuple[BaseEventBus, ContextService, ArbWaveformService],
     example_entry: ResultEntry,
-    tmp_path: Path,
     designer_authority: ControlIdentity,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -314,7 +299,6 @@ def test_register_waveform_creates_formula_asset_without_replacing_it(
     designer.enter_text("β (ns)", "7")
     assert not designer.observe("註冊波形").enabled
     assert designer.observe("設計").enabled
-    designer.screenshot(tmp_path / "04-no-entry.png")
 
     context.install_entry(example_entry)
     assert designer.observe("註冊波形").enabled
@@ -322,26 +306,23 @@ def test_register_waveform_creates_formula_asset_without_replacing_it(
     assert not designer.observe("註冊波形").enabled
     assert designer.observe("設計").enabled
     assert [axis.visible_curves for axis in designer.plots().axes] == [3, 2, 2]
-    designer.screenshot(tmp_path / "04-read-only.png")
     designer_authority.reclaim_local()
 
     stem = "fast_drag_80p13ns_4772p093MHz"
-    _accept_waveform_name(designer, stem, tmp_path / "04-name.png")
+    _accept_waveform_name(designer, stem)
     assert stem in designer.status().text
     waveform = assets.load_data(stem)
     recipe = waveform.recipe
     assert recipe is not None
     assert recipe.render_samples_per_us == 10_000
     assert recipe.segments[0].formula
-    designer.screenshot(tmp_path / "04-registered.png")
 
     designer.enter_text("β (ns)", "-7")
-    _accept_waveform_name(designer, stem, tmp_path / "04-name-again.png")
+    _accept_waveform_name(designer, stem)
     assert f"{stem}_2" in designer.status().text
     assert set(assets.list_data_keys()) == {stem, f"{stem}_2"}
     assert (assets.load_data(stem).qdata == waveform.qdata).all()
     assert (assets.load_data(f"{stem}_2").qdata != waveform.qdata).any()
-    designer.screenshot(tmp_path / "04-registered-again.png")
 
     list_data_keys = assets.list_data_keys
     repository = ArbWaveformDatabase(assets.root_path())
@@ -355,21 +336,17 @@ def test_register_waveform_creates_formula_asset_without_replacing_it(
     # another writer after the returned snapshot, leaving the real writer active.
     with monkeypatch.context() as publication:
         publication.setattr(assets, "list_data_keys", list_with_late_asset)
-        _accept_waveform_name(
-            designer, stem, tmp_path / "04-custom-name.png", new_name="custom_drag"
-        )
+        _accept_waveform_name(designer, stem, new_name="custom_drag")
     assert "custom_drag_2" in designer.status().text
     assert assets.load_data("custom_drag").recipe == recipe
     assert (
         assets.load_data("custom_drag_2").recipe == assets.load_data(f"{stem}_2").recipe
     )
-    designer.screenshot(tmp_path / "04-registered-custom.png")
 
 
 def _accept_waveform_name(
     designer: ComponentDriver,
     default: str,
-    evidence: Path,
     *,
     new_name: str | None = None,
 ) -> None:
@@ -378,7 +355,6 @@ def _accept_waveform_name(
     assert prompt.focused_input().text == default
     if new_name is not None:
         _replace_focused(prompt, new_name)
-    prompt.screenshot(evidence)
     prompt.click("OK")
 
 
@@ -417,7 +393,6 @@ def test_save_and_load_design_round_trips_fields_without_writing_on_load(
     original = directory / "fast_drag_80p13ns_4772p093MHz.json"
     assert original.name in designer.status().text
     before = original.read_bytes()
-    designer.screenshot(tmp_path / "05-saved.png")
 
     designer.enter_text("β (ns)", "5")
     designer.click("存設計檔…")
@@ -425,7 +400,6 @@ def test_save_and_load_design_round_trips_fields_without_writing_on_load(
     assert duplicate.name in designer.status().text
     assert load_fast_drag_design_file(duplicate).beta_ns == 5
     assert original.read_bytes() == before
-    designer.screenshot(tmp_path / "05-saved-again.png")
 
     designer.enter_text("時長 (ns)", "90")
     designer.enter_text("載頻 (MHz)", "5100")
@@ -437,7 +411,6 @@ def test_save_and_load_design_round_trips_fields_without_writing_on_load(
     designer_authority.connect("remote-client", "remote", "owner")
     assert not designer.observe("存設計檔…").enabled
     assert designer.observe("載入設計檔…").enabled
-    designer.screenshot(tmp_path / "05-before-read-only-load.png")
 
     cache = tmp_path / "cache" / "gui" / "fast_drag_designer.json"
     cache_before = cache.read_bytes()
@@ -446,7 +419,6 @@ def test_save_and_load_design_round_trips_fields_without_writing_on_load(
         "載入設計檔…",
         original,
         chooser_title="載入設計檔",
-        evidence=tmp_path / "05-chooser.png",
     )
     assert designer.observe(object_name="fast_drag.c4").visible
     assert tuple(map(float, _inputs(designer))) == expected_inputs
@@ -459,7 +431,6 @@ def test_save_and_load_design_round_trips_fields_without_writing_on_load(
     )
     assert cache.read_bytes() == cache_before
     assert not assets.list_data_keys()
-    designer.screenshot(tmp_path / "05-loaded-read-only.png")
 
 
 def test_designer_named_window_can_open_in_read_only_measure(

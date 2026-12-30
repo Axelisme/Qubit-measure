@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Literal
 from unittest.mock import MagicMock
 
@@ -230,7 +229,7 @@ def _single_device_control(info: BaseDeviceInfo) -> MagicMock:
 
 
 def _leave_out_of_range_expression(
-    dialog: DeviceDialog, info: BaseDeviceInfo, label: str, expression: str, shots: Path
+    dialog: DeviceDialog, info: BaseDeviceInfo, label: str, expression: str
 ) -> ComponentDriver:
     """Type expression in the labelled field, switch it back and return its driver."""
     dialog.show()
@@ -243,30 +242,25 @@ def _leave_out_of_range_expression(
     field.enter_text(object_name="eval.expression", value=expression, commit=False)
     preview = field.observe(object_name="eval.preview")
     assert preview.tooltip.startswith("out of range")
-    window.screenshot(shots / "01-expression.png")
     field.invoke_context_action(
         object_name="eval.expression", action="Use direct value"
     )
-    window.screenshot(shots / "02-direct.png")
     return field
 
 
 @_LEAVE_CASES
 def test_leaving_out_of_range_expression_shows_previous_value(
-    qapp, tmp_path: Path, info: BaseDeviceInfo, label: str, attr: str, expression: str
+    qapp, info: BaseDeviceInfo, label: str, attr: str, expression: str
 ) -> None:
     """The operator sees the value from before the expression, also after Apply."""
     dialog = make_device_dialog(_single_device_control(info))
     try:
-        field = _leave_out_of_range_expression(
-            dialog, info, label, expression, tmp_path
-        )
+        field = _leave_out_of_range_expression(dialog, info, label, expression)
         shown = field.text_input(object_name="qt_spinbox_lineedit").text
         assert float(shown) == getattr(info, attr)
 
         window = ComponentDriver(dialog)
         window.click("Apply Changes")
-        window.screenshot(tmp_path / "03-applied.png")
         shown = field.text_input(object_name="qt_spinbox_lineedit").text
         assert float(shown) == getattr(info, attr)
     finally:
@@ -276,13 +270,13 @@ def test_leaving_out_of_range_expression_shows_previous_value(
 
 @_LEAVE_CASES
 def test_leaving_out_of_range_expression_requests_previous_value(
-    qapp, tmp_path: Path, info: BaseDeviceInfo, label: str, attr: str, expression: str
+    qapp, info: BaseDeviceInfo, label: str, attr: str, expression: str
 ) -> None:
     """The device control never receives a range limit the operator did not enter."""
     ctrl = _single_device_control(info)
     dialog = make_device_dialog(ctrl)
     try:
-        _leave_out_of_range_expression(dialog, info, label, expression, tmp_path)
+        _leave_out_of_range_expression(dialog, info, label, expression)
         ComponentDriver(dialog).click("Apply Changes")
         (request,) = ctrl.start_setup_device.call_args.args
         assert getattr(request.info, attr) == getattr(info, attr)
@@ -295,7 +289,7 @@ def _yoko(mode: Literal["current", "voltage"], value: float) -> YOKOGS200Info:
     return YOKOGS200Info(address="sim", mode=mode, output="on", value=value)
 
 
-def test_yoko_apply_without_edit_keeps_readback(qapp, tmp_path: Path) -> None:
+def test_yoko_apply_without_edit_keeps_readback(qapp) -> None:
     info = _yoko("current", 0.00123456)
     ctrl = _single_device_control(info)
     dialog = make_device_dialog(ctrl)
@@ -303,9 +297,7 @@ def test_yoko_apply_without_edit_keeps_readback(qapp, tmp_path: Path) -> None:
         dialog.show()
         window = ComponentDriver(dialog)
         window.select_list_row("dev (YOKOGS200)")
-        window.screenshot(tmp_path / "01-selected.png")
         window.click("Apply Changes")
-        window.screenshot(tmp_path / "02-applied.png")
         (request,) = ctrl.start_setup_device.call_args.args
         assert request.info == info
     finally:
@@ -313,7 +305,7 @@ def test_yoko_apply_without_edit_keeps_readback(qapp, tmp_path: Path) -> None:
         dialog.deleteLater()
 
 
-def test_yoko_keeps_typed_digits_below_one_microamp(qapp, tmp_path: Path) -> None:
+def test_yoko_keeps_typed_digits_below_one_microamp(qapp) -> None:
     ctrl = _single_device_control(_yoko("current", 0.0))
     dialog = make_device_dialog(ctrl)
     try:
@@ -323,9 +315,7 @@ def test_yoko_keeps_typed_digits_below_one_microamp(qapp, tmp_path: Path) -> Non
         window.enter_text(
             object_name="qt_spinbox_lineedit", value="0.00234567", commit=False
         )
-        window.screenshot(tmp_path / "01-entered.png")
         window.click("Apply Changes")
-        window.screenshot(tmp_path / "02-applied.png")
         (request,) = ctrl.start_setup_device.call_args.args
         assert request.info.value == 0.00234567
     finally:
@@ -403,7 +393,6 @@ def test_yoko_keeps_typed_digits_below_one_microamp(qapp, tmp_path: Path) -> Non
 )
 def test_typed_value_outside_device_limits_is_explained_and_not_sent(
     qapp,
-    tmp_path: Path,
     info: BaseDeviceInfo,
     label: str,
     attr: str,
@@ -422,12 +411,10 @@ def test_typed_value_outside_device_limits_is_explained_and_not_sent(
             labelled_field(device_panel(dialog), label, EvalNumericField)
         )
         field.enter_text(object_name="qt_spinbox_lineedit", value=entered, commit=False)
-        window.screenshot(tmp_path / "01-entered.png")
         shown = field.text_input(object_name="qt_spinbox_lineedit").text
         assert float(shown) == float(entered)
 
         window.click("Apply Changes")
-        window.screenshot(tmp_path / "02-rejected.png")
         window.observe(f"dev: {reason}")  # LookupError unless the reason is visible.
         ctrl.start_setup_device.assert_not_called()
 
@@ -435,7 +422,6 @@ def test_typed_value_outside_device_limits_is_explained_and_not_sent(
             object_name="qt_spinbox_lineedit", value=corrected, commit=False
         )
         window.click("Apply Changes")
-        window.screenshot(tmp_path / "03-corrected.png")
         (request,) = ctrl.start_setup_device.call_args.args
         assert getattr(request.info, attr) == float(corrected)
         with pytest.raises(LookupError):

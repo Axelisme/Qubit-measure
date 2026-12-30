@@ -1,6 +1,5 @@
 """SoC and Entry toolbar entry points share the host's run edit lock."""
 
-import os
 from collections.abc import Iterator
 from pathlib import Path
 from threading import Event
@@ -83,34 +82,28 @@ def arb_driver(app: LaunchedMeasureApp) -> ComponentDriver:
 )
 def test_run_only_locks_entry_soc_and_preserves_remote_control_policy(
     soc_app: tuple[LaunchedMeasureApp, Event, Event],
-    tmp_path: Path,
     opening: str,
     action: str,
     run_editable: bool,
 ) -> None:
     app, entered, release = soc_app
     ui = ComponentDriver(app.window)
-    shots = Path(os.environ.get("SOC_UI_EVIDENCE", str(tmp_path))) / opening.rstrip("…")
     ui.click("Close")
     ui.click("Inspect…" if opening == "Arb Waveforms…" else opening)
     if opening == "Inspect…":
         ui.select_tab("Modules")
     if opening == "Arb Waveforms…":
         ui.click("Arb Waveforms…")
-    ui.screenshot(shots / "01-editable.png")
     assert ui.observe(action).enabled
     ui.click("Run")
     qt_until(entered.is_set, label="synthetic run entered")
-    ui.screenshot(shots / "02-running.png")
     assert ui.observe(action).enabled is run_editable
 
     # A remote owner is an external collaborator, not a shortcut for local UI commands.
     authority = app.controller.control_identity
     authority.connect("scenario", "agent", "owner")
-    ui.screenshot(shots / "03-remote.png")
     assert not ui.observe(action).enabled
     authority.release("scenario")
-    ui.screenshot(shots / "04-local-running.png")
     assert ui.observe(action).enabled is run_editable
 
     if opening == "Arb Waveforms…":
@@ -119,14 +112,12 @@ def test_run_only_locks_entry_soc_and_preserves_remote_control_policy(
     # Opening a Run-locked window must not replace the registry's Local authority.
     ui.click("SoC…")
     assert not ui.observe("Connect").enabled
-    ui.screenshot(shots / "05-running-soc.png")
     ui.click("Close")
     ui.click("Inspect…" if opening == "Arb Waveforms…" else opening)
     if opening == "Inspect…":
         ui.select_tab("Modules")
     if opening == "Arb Waveforms…":
         ui.click("Arb Waveforms…")
-    ui.screenshot(shots / "06-reopened-running.png")
     assert ui.observe(action).enabled is run_editable
     authority.acquire("scenario")
     release.set()
@@ -134,11 +125,9 @@ def test_run_only_locks_entry_soc_and_preserves_remote_control_policy(
         lambda: any(w.text == "Run" for w in ui.visible().widgets),
         label="synthetic run delivered",
     )
-    ui.screenshot(shots / "07-finished-remote.png")
     assert not ui.observe(action).enabled
     # Local return after terminal delivery restores edits, never before authority returns.
     ui.click(object_name="control_indicator")
-    ui.screenshot(shots / "08-finished-local.png")
     assert ui.observe(action).enabled
     if opening == "Arb Waveforms…":
         arb_driver(app).click("Close")
@@ -146,15 +135,12 @@ def test_run_only_locks_entry_soc_and_preserves_remote_control_policy(
 
 
 def test_toolbar_soc_reopens_and_both_dialogs_follow_run_lock(
-    soc_app: tuple[LaunchedMeasureApp, Event, Event], tmp_path: Path
+    soc_app: tuple[LaunchedMeasureApp, Event, Event],
 ) -> None:
     app, entered, release = soc_app
     ui = ComponentDriver(app.window)
-    shots = Path(os.environ.get("SOC_UI_EVIDENCE", str(tmp_path))) / "measure"
-    ui.screenshot(shots / "01-launch-entry.png")
     assert "IP address:" not in ui.dialogs()[0].texts
     ui.click("Close")
-    ui.screenshot(shots / "02-toolbar.png")
     assert any(w.text == "SoC…" for w in ui.visible().widgets), (
         "SoC toolbar entry missing"
     )
@@ -162,13 +148,10 @@ def test_toolbar_soc_reopens_and_both_dialogs_follow_run_lock(
     assert ui.dialogs()[0].title == "SoC"
     assert ui.observe(object_name="soc_ip").visible
     assert ui.observe("Connect").enabled
-    ui.screenshot(shots / "03-soc.png")
     ui.click("Close")
     assert ui.dialogs() == ()
-    ui.screenshot(shots / "04-closed.png")
     ui.click("SoC…")
     assert ui.observe(object_name="soc_ip").visible
-    ui.screenshot(shots / "05-reopened.png")
     ui.click("Run")
     # The accepted run enters HeldAdapter; release below guarantees its terminal delivery.
     qt_until(entered.is_set, label="synthetic run entered")
@@ -179,11 +162,9 @@ def test_toolbar_soc_reopens_and_both_dialogs_follow_run_lock(
         w.kind == "QPlainTextEdit" and w.enabled and bool(w.text)
         for w in ui.visible().widgets
     )
-    ui.screenshot(shots / "06-running-soc.png")
     ui.click("Close")
     ui.click("SoC…")
     assert not ui.observe("Connect").enabled
-    ui.screenshot(shots / "07-running-soc-reopened.png")
     ui.click("Close")
     ui.click("Entry…")
     assert ui.dialogs()[0].title == "Entry"
@@ -195,16 +176,13 @@ def test_toolbar_soc_reopens_and_both_dialogs_follow_run_lock(
     ui.select_list_row(ui.list_rows()[0].text)
     assert ui.list_rows()[0].selected
     assert ui.observe("Close").enabled
-    ui.screenshot(shots / "08-running-entry.png")
     release.set()
     qt_until(
         lambda: any(w.text == "Run" and w.enabled for w in ui.visible().widgets),
         label="synthetic run delivered",
     )
     assert ui.observe("New entry…").enabled
-    ui.screenshot(shots / "09-unlocked-entry.png")
     ui.click("Close")
     ui.click("SoC…")
     assert ui.observe("Connect").enabled
-    ui.screenshot(shots / "10-unlocked-soc.png")
     ui.click("Close")

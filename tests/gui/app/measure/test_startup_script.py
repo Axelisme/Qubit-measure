@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import os
 import sys
 import threading
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 from qtpy.QtWidgets import QPushButton
@@ -598,17 +596,12 @@ def test_startup_progress_and_run_lock_with_user_input(
     ctrl.start_startup(path)
     qt_until(probe.started.is_set, label="UI startup progress")
     driver = ComponentDriver(window)
-    evidence = Path(os.environ.get("STARTUP_UI_EVIDENCE", str(tmp_path))) / (
-        "partial-failure" if fails else "complete"
-    )
     initial_size = driver.window_size()
     assert driver.status().text == "Waiting for synthetic source"
     assert not driver.observe("Run").enabled
     assert driver.observe("Run").tooltip == "Startup script is running"
-    driver.screenshot(evidence / "01-progress.png")
     driver.click("Run")
     assert not driver.observe("Run").enabled
-    driver.screenshot(evidence / "02-run-blocked.png")
     driver.click("Refresh")
     if fails:
         qt_until(
@@ -628,7 +621,6 @@ def test_startup_progress_and_run_lock_with_user_input(
             and "synthetic partial failure" in text
             for text in dialog.texts
         )
-        driver.screenshot(evidence / "03-error.png")
         driver.click("OK")
         assert "Startup failed:" in driver.status().text
         assert path.name in driver.status().text
@@ -638,7 +630,6 @@ def test_startup_progress_and_run_lock_with_user_input(
             label="startup completed UI",
         )
     assert driver.observe("Run").enabled
-    driver.screenshot(evidence / "04-unlocked.png")
     assert driver.window_size() == initial_size, (
         "terminal status must not expand the window"
     )

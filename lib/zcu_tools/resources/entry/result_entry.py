@@ -15,7 +15,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from zcu_tools.cfg_model import WaveformAssetInfo
-from zcu_tools.format_version import YamlMap
+from zcu_tools.format_version import YamlMap, yaml_map_adapter
 from zcu_tools.resources.document_names import (
     ALIASES_FILENAME,
     LEGACY_SETUP_FILENAME,
@@ -636,11 +636,11 @@ class ResultEntry:
             raise ValueError(f"{source}: global escapes its entry")
         try:
             with source.open(encoding="utf-8") as stream:
-                document = TypeAdapter(YamlMap).validate_python(
+                document = yaml_map_adapter().validate_python(
                     YAML(typ="safe").load(stream)
                 )
             validate_parameter_header(document, source=source)
-            fields = TypeAdapter(YamlMap).validate_python(document.get("general"))
+            fields = yaml_map_adapter().validate_python(document.get("general"))
             general = ParameterGeneral.model_validate(
                 {"created_at": fields.get("created_at")}
             )

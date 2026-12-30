@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from shutil import copyfile
 
@@ -42,7 +41,7 @@ def test_dialog_starts_with_no_file_and_disabled_ok(qapp):
 
 
 def test_pasted_path_loads_on_focus_loss_and_clearing_removes_selection(
-    qapp, onetone_hdf5, tmp_path
+    qapp, onetone_hdf5
 ):
     path, *_ = onetone_hdf5
     qapp.clipboard().setText(path)
@@ -58,15 +57,12 @@ def test_pasted_path_loads_on_focus_loss_and_clearing_removes_selection(
         driver = ComponentDriver(dialog)
         driver.enter_text(object_name="load.file", value="", commit=False)
         driver.press_key(Qt.Key.Key_V, modifiers=Qt.KeyboardModifier.ControlModifier)
-        driver.screenshot(tmp_path / "pasted-path.png")
         driver.press_key(Qt.Key.Key_Tab)
-        driver.screenshot(tmp_path / "loaded-path.png")
         assert driver.plots().axes[0].ylabel == "Frequency"
         assert dialog.result_request() == LoadOnetoneRequest(path, "bias", False)
         driver.press_key(Qt.Key.Key_Backtab)
         driver.enter_text(object_name="load.file", value="", commit=False)
         driver.press_key(Qt.Key.Key_Tab)
-        driver.screenshot(tmp_path / "cleared-path.png")
         assert dialog.result_request() is None
         assert not driver.observe("OK").enabled
     finally:
@@ -81,7 +77,6 @@ def test_file_chooser_and_predictor_device_use_visible_controls(
     monkeypatch.chdir(tmp_path)
     path = Path("spectrum.hdf5")
     copyfile(onetone_hdf5[0], path)
-    evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
     dialog = LoadOnetoneDialog(
         _FRAME,
         experiments=_EXPERIMENTS,
@@ -91,25 +86,20 @@ def test_file_chooser_and_predictor_device_use_visible_controls(
     driver = ComponentDriver(dialog)
     try:
         driver.resize_window(1100, 700)
-        driver.screenshot(evidence / "device-initial.png")
         driver.choose_file(
             "File…",
             path,
             chooser_title="Load spectrum",
-            evidence=evidence / "device-chooser.png",
         )
         assert driver.text_input(object_name="load.file").text == str(tmp_path / path)
         assert driver.observe(object_name="native_device").text == "bias"
-        driver.screenshot(evidence / "device-default.png")
         driver.enter_text(object_name="load.device.text", value="unknown", commit=False)
         assert (
             "predictor: bias" in driver.observe(object_name="native_input_error").text
         )
         assert not driver.observe("OK").enabled
-        driver.screenshot(evidence / "device-invalid.png")
         driver.choose_option(value="bias", object_name="native_device")
         assert driver.observe("OK").enabled
-        driver.screenshot(evidence / "device-corrected.png")
         driver.click("OK")
         assert not driver.visible().widgets
     finally:
@@ -119,9 +109,7 @@ def test_file_chooser_and_predictor_device_use_visible_controls(
 
 
 @pytest.mark.parametrize("final_transposed", [False, True])
-def test_transpose_toggle_flips_request(
-    qapp, onetone_hdf5, tmp_path, final_transposed: bool
-):
+def test_transpose_toggle_flips_request(qapp, onetone_hdf5, final_transposed: bool):
     path, *_ = onetone_hdf5
     dialog = LoadOnetoneDialog(
         _FRAME,
@@ -133,11 +121,8 @@ def test_transpose_toggle_flips_request(
     driver = ComponentDriver(dialog)
     try:
         driver.resize_window(1100, 700)
-        driver.screenshot(tmp_path / "initial.png")
         driver.enter_text(object_name="load.file", value=path, commit=False)
-        driver.screenshot(tmp_path / "entered-path.png")
         driver.press_key(Qt.Key.Key_Tab)
-        driver.screenshot(tmp_path / "original.png")
         original = driver.plots().axes[0]
         assert (original.xlabel, original.ylabel) == (
             "Device value (flux)",
@@ -146,7 +131,6 @@ def test_transpose_toggle_flips_request(
         assert driver.observe("Axis: X=Flux, Y=Frequency").checked is False
 
         driver.click("Axis: X=Flux, Y=Frequency")
-        driver.screenshot(tmp_path / "transposed.png")
         assert driver.observe("Axis: X=Frequency, Y=Flux").checked is True
         transposed = driver.plots().axes[0]
         assert (transposed.xlabel, transposed.ylabel) == (
@@ -158,7 +142,6 @@ def test_transpose_toggle_flips_request(
         assert transposed.ylim == pytest.approx(original.ylim)
 
         driver.click("Axis: X=Frequency, Y=Flux")
-        driver.screenshot(tmp_path / "restored.png")
         assert driver.observe("Axis: X=Flux, Y=Frequency").checked is False
         restored = driver.plots().axes[0]
         assert (restored.xlabel, restored.ylabel) == (original.xlabel, original.ylabel)
@@ -166,9 +149,7 @@ def test_transpose_toggle_flips_request(
         assert restored.ylim == pytest.approx(original.ylim)
         if final_transposed:
             driver.click("Axis: X=Flux, Y=Frequency")
-            driver.screenshot(tmp_path / "final-transposed.png")
         driver.click("OK")
-        # The accepted dialog has no visible pixels to capture.
         assert not driver.visible().widgets
         assert dialog.result_request() == LoadOnetoneRequest(
             path, "bias", final_transposed
@@ -199,7 +180,6 @@ def test_preview_names_assumed_zero_devices_without_blocking_load(
             "coil": {"value": 0.002, "value_unit": "A"},
         },
     )
-    evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
     dialog = LoadOnetoneDialog(
         FluxFrame(
             0.0, {"bias": DevicePeriod(1.0, "A"), "coil": DevicePeriod(2.0, "A")}
@@ -212,14 +192,12 @@ def test_preview_names_assumed_zero_devices_without_blocking_load(
     try:
         driver.resize_window(1100, 700)
         driver.enter_text(object_name="load.file", value=str(with_snapshot))
-        driver.screenshot(evidence / f"recorded-before-{source_format}.png")
         assert driver.observe("OK").enabled
         assert not any(
             "assuming zero" in widget.text for widget in driver.visible().widgets
         )
 
         driver.enter_text(object_name="load.file", value=without_snapshot)
-        driver.screenshot(evidence / f"missing-snapshot-{source_format}.png")
         assert driver.observe(object_name="load.info").text.startswith(
             "Labber" if source_format == "labber" else "no-snapshot-test"
         )
@@ -282,9 +260,7 @@ def test_labber_preview_reports_the_projection_error(qapp, tmp_path):
     dialog.show()
     driver = ComponentDriver(dialog)
     try:
-        driver.screenshot(tmp_path / "before-projection.png")
         driver.enter_text(object_name="load.file", value=str(path))
-        driver.screenshot(tmp_path / "rejected-projection.png")
         assert not driver.observe("OK").enabled
         error = driver.observe(object_name="native_input_error")
         assert error.visible
@@ -302,7 +278,6 @@ def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
     LabberData(("Signal", "a.u.", np.ones(2)), [("Frequency", "Hz", frequency)]).save(
         str(path)
     )
-    evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
     dialog = LoadOnetoneDialog(
         _FRAME,
         experiments=_EXPERIMENTS,
@@ -314,7 +289,6 @@ def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
         assert not driver.observe(object_name="load.axes").enabled
         driver.enter_text(object_name="load.file", value=str(path), commit=False)
         driver.press_key(Qt.Key.Key_Tab, object_name="load.file")
-        driver.screenshot(evidence / "one-dimensional.png")
         error = driver.observe(object_name="native_input_error")
         assert error.visible
         assert "Labber spectrum requires two axes" in error.text

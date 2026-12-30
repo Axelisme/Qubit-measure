@@ -1,7 +1,5 @@
 """Hidden module literals leave only operator-owned inputs in the editor."""
 
-from pathlib import Path
-
 import pytest
 from qtpy.QtWidgets import QPushButton, QVBoxLayout, QWidget
 from zcu_tools.cfg_model import (
@@ -74,10 +72,9 @@ def hidden_readout_editor(qapp):
 
 
 def test_hidden_module_inputs_do_not_block_operator_completion(
-    hidden_readout_editor: ComponentDriver, tmp_path: Path
+    hidden_readout_editor: ComponentDriver,
 ) -> None:
     driver = hidden_readout_editor
-    driver.screenshot(tmp_path / "01-required-channel.png")
     assert not driver.observe("Submit").enabled
     assert (
         "Field required"
@@ -89,15 +86,12 @@ def test_hidden_module_inputs_do_not_block_operator_completion(
     )
 
     driver.click(object_name="form.fold.readout")
-    driver.screenshot(tmp_path / "02-collapsed-error.png")
     assert not driver.observe("Submit").enabled
     assert "gen_ch" in driver.observe(object_name="form.row.readout").tooltip
     assert "Field required" in driver.observe(object_name="form.error.summary").text
 
     driver.click(object_name="form.fold.readout")
-    driver.screenshot(tmp_path / "03-required-channel.png")
     driver.enter_text(object_name="form.input.readout.gen_ch", value="1")
-    driver.screenshot(tmp_path / "04-channel-complete.png")
     assert driver.observe("Submit").enabled
     assert (
         "Field required"

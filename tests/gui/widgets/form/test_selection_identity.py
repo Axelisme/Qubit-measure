@@ -1,10 +1,7 @@
 """A selector without a converter keeps the visible authored child draft."""
 
-import json
 import sys
 from collections.abc import Mapping
-from dataclasses import asdict
-from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
@@ -34,7 +31,7 @@ class SelectionForm(FormModel):
 
 @pytest.mark.parametrize("with_converter", [False, True], ids=["plain", "converter"])
 def test_restored_unlisted_selection_is_shown_without_rewriting_raw_input(
-    qapp: QApplication, tmp_path: Path, with_converter: bool
+    qapp: QApplication, with_converter: bool
 ) -> None:
     conversions: list[JsonValue] = []
 
@@ -71,25 +68,16 @@ def test_restored_unlisted_selection_is_shown_without_rewriting_raw_input(
     qapp.processEvents()
     driver = ComponentDriver(editor)
 
-    def snapshot(name: str) -> None:
-        driver.screenshot(tmp_path / f"{name}.png")
-        (tmp_path / f"{name}.json").write_text(
-            json.dumps(asdict(driver.visible()), indent=2), encoding="utf-8"
-        )
-
     try:
-        snapshot("01-restored-selection")
         assert driver.observe(object_name="form.input.key").text == "C (missing)"
         assert "current options" in driver.observe(object_name="form.row.key").tooltip
         editor.refresh(env)
-        snapshot("02-refreshed-selection")
         assert driver.observe(object_name="form.input.key").text == "C (missing)"
         assert state.input.same_as(authored)
         assert publications == []
         assert conversions == []
 
         driver.choose_option(object_name="form.input.key", value="B")
-        snapshot("03-valid-selection")
         assert driver.observe(object_name="form.input.key").text == "B"
         assert (
             "current options" not in driver.observe(object_name="form.row.key").tooltip
@@ -103,9 +91,7 @@ def test_restored_unlisted_selection_is_shown_without_rewriting_raw_input(
         editor.close()
 
 
-def test_selection_only_keeps_visible_child_and_local_parse_error(
-    qapp: QApplication, tmp_path: Path
-):
+def test_selection_only_keeps_visible_child_and_local_parse_error(qapp: QApplication):
     editor = FormEditor(
         FormState(FormInput(SelectionForm, {"branch": {"kind": "first", "amount": 2}})),
         FormEnv(),
@@ -116,18 +102,9 @@ def test_selection_only_keeps_visible_child_and_local_parse_error(
     driver = ComponentDriver(editor)
     driver.click(object_name="form.fold.branch")
 
-    def snapshot(name: str) -> None:
-        driver.screenshot(tmp_path / f"{name}.png")
-        (tmp_path / f"{name}.json").write_text(
-            json.dumps(asdict(driver.visible()), indent=2), encoding="utf-8"
-        )
-
     try:
-        snapshot("01-first")
         driver.enter_text(object_name="form.input.branch.amount", value="broken")
-        snapshot("02-local-error")
         driver.choose_option(object_name="form.input.branch", value="second")
-        snapshot("03-new-selection-old-branch")
         assert driver.observe(object_name="form.input.branch").text == "second"
         assert driver.observe(object_name="form.input.branch.amount").text == "broken"
     finally:
@@ -135,7 +112,7 @@ def test_selection_only_keeps_visible_child_and_local_parse_error(
 
 
 def test_selection_only_synthetic_host_accepts_and_discards_authored_identity(
-    qapp: QApplication, tmp_path: Path
+    qapp: QApplication,
 ):
     state = FormState(
         FormInput(SelectionForm, {"branch": {"kind": "first", "amount": 2}})
@@ -160,27 +137,16 @@ def test_selection_only_synthetic_host_accepts_and_discards_authored_identity(
     driver = ComponentDriver(host)
     driver.click(object_name="form.fold.branch")
 
-    def snapshot(name: str) -> None:
-        driver.screenshot(tmp_path / f"{name}.png")
-        (tmp_path / f"{name}.json").write_text(
-            json.dumps(asdict(driver.visible()), indent=2), encoding="utf-8"
-        )
-
     try:
-        snapshot("01-saved")
         driver.choose_option(object_name="form.input.branch", value="second")
-        snapshot("02-selection-only-dirty")
         assert driver.observe(object_name="synthetic.status").text == "Unsaved"
         assert driver.observe(object_name="form.input.branch.amount").text == "2"
         driver.click("Accept base")
-        snapshot("03-accepted-base")
         assert driver.observe(object_name="synthetic.status").text == "Saved"
         assert driver.observe(object_name="form.input.branch").text == "second"
         driver.choose_option(object_name="form.input.branch", value="first")
-        snapshot("04-dirty-again")
         assert driver.observe(object_name="synthetic.status").text == "Unsaved"
         driver.click("Discard")
-        snapshot("05-discarded")
         assert driver.observe(object_name="synthetic.status").text == "Saved"
         assert driver.observe(object_name="form.input.branch").text == "second"
         assert driver.observe(object_name="form.input.branch.amount").text == "2"
@@ -193,7 +159,6 @@ def test_selection_only_synthetic_host_accepts_and_discards_authored_identity(
 @pytest.mark.parametrize("guarded", [False, True], ids=["direct", "guarded"])
 def test_converter_rejection_restores_selector_and_preserves_visible_drafts(
     qapp: QApplication,
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     guarded: bool,
 ):
@@ -249,12 +214,7 @@ def test_converter_rejection_restores_selector_and_preserves_visible_drafts(
     driver.click(object_name="form.fold.branch")
     try:
         driver.enter_text(object_name="form.input.branch.amount", value="broken")
-        driver.screenshot(tmp_path / "01-child-draft.png")
         driver.choose_option(object_name="form.input.branch", value="second")
-        driver.screenshot(tmp_path / "02-rejected-selection.png")
-        (tmp_path / "02-rejected-selection.json").write_text(
-            json.dumps(asdict(driver.visible()), indent=2), encoding="utf-8"
-        )
         assert unhandled == [], "Expected converter refusal must not escape the Qt slot"
         assert driver.observe(object_name="form.input.branch").text == "first"
         assert (

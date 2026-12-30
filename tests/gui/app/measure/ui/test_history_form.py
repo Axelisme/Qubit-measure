@@ -53,14 +53,12 @@ def history_ui(
 
 def test_history_form_failure_and_reset_are_visible(
     history_ui: tuple[ComponentDriver, str, Controller, RecordingDialogPresenter],
-    tmp_path: Path,
 ) -> None:
     ui, variant, _, _ = history_ui
     reason = "factory: history_source is missing"
     assert ui.observe(object_name="history.form_error").text == reason
     run = ui.observe("Run")
     assert not run.enabled and reason in run.tooltip
-    ui.screenshot(tmp_path / f"history-{variant}-before.png")
     ui.click("Defaults")
     if variant == "success":
         assert ui.observe(object_name="form.input.gain").text == "0.25"
@@ -74,7 +72,6 @@ def test_history_form_failure_and_reset_are_visible(
         assert ui.observe(object_name="history.form_error").text == reason
         assert not ui.observe("Run").enabled
         assert reason in ui.observe("Run").tooltip
-    ui.screenshot(tmp_path / f"history-{variant}-after.png")
 
 
 @pytest.mark.parametrize("history_ui", ["success"], indirect=True, ids=["recoverable"])

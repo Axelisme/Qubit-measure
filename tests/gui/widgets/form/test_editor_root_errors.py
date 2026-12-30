@@ -1,7 +1,6 @@
 """The summary fits unrepresented errors without moving fields on resize."""
 
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Annotated
 
 import pytest
@@ -33,7 +32,7 @@ def window(qapp: QApplication) -> Iterator[QWidget]:
     ids=("two-lines", "wrapped-lines"),
 )
 def test_root_errors_fit_text_without_pushing_controls_down_on_taller_windows(
-    window: QWidget, qapp: QApplication, tmp_path: Path, message: str
+    window: QWidget, qapp: QApplication, message: str
 ) -> None:
     class CalibrationForm(FormModel):
         sensor: Annotated[int, Display(group="Sensors")] = 1
@@ -59,13 +58,12 @@ def test_root_errors_fit_text_without_pushing_controls_down_on_taller_windows(
     driver = ComponentDriver(window)
 
     snapshots = []
-    for step, width, height in (
-        ("01-initial", 800, 600),
-        ("02-taller", 800, 760),
-        ("03-narrower", 400, 760),
+    for width, height in (
+        (800, 600),
+        (800, 760),
+        (400, 760),
     ):
         driver.resize_window(width, height)
-        driver.screenshot(tmp_path / f"{step}.png")
         error = driver.observe(object_name="form.error.summary")
         fold = driver.observe(object_name="form.fold.group.Sensors")
         assert error.visible and error.fully_visible and error.caption_fits

@@ -13,9 +13,9 @@ from operator import is_
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel
 
-from zcu_tools.format_version import YamlMap, YamlValue
+from zcu_tools.format_version import YamlMap, YamlValue, yaml_value_adapter
 from zcu_tools.resources.context.library import ModuleLibrary, library_revision
 from zcu_tools.resources.document_store import DocumentRevision, DocumentStore
 from zcu_tools.resources.parameter_fields import stage_model
@@ -411,7 +411,7 @@ def _logical_value(node: object) -> YamlValue:
         return mapping
     if isinstance(node, list):
         return [_logical_value(value) for value in node]
-    return TypeAdapter[YamlValue](YamlValue).validate_python(deepcopy(node))
+    return yaml_value_adapter().validate_python(deepcopy(node))
 
 
 def _retain_component_defaults(model: BaseModel) -> None:

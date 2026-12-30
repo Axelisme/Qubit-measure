@@ -1,6 +1,5 @@
 """Range and log-sweep fields display the author's endpoint precision and errors."""
 
-from pathlib import Path
 from typing import Annotated
 
 import pytest
@@ -18,9 +17,7 @@ class SearchPlan(ConfigBase):
     bounds: Annotated[RangeCfg, FieldMeta(label="Search bounds", decimals=3)]
 
 
-def test_range_editor_rounds_the_displayed_endpoint_text(
-    qapp: QApplication, tmp_path: Path
-) -> None:
+def test_range_editor_rounds_the_displayed_endpoint_text(qapp: QApplication) -> None:
     env = FormEnv()
     form = Form(SearchPlan, {"bounds": {"start": 0.12345, "stop": 0.98765}})
     editor = FormEditor(FormState(form.default_input(env)), env)
@@ -30,7 +27,6 @@ def test_range_editor_rounds_the_displayed_endpoint_text(
     driver = ComponentDriver(editor)
     try:
         driver.click(object_name="form.fold.bounds")
-        driver.screenshot(tmp_path / "01-expanded-bounds.png")
         start = driver.observe(object_name="form.input.bounds.start")
         stop = driver.observe(object_name="form.input.bounds.stop")
         assert start.fully_visible and start.text == "0.123"
@@ -48,7 +44,7 @@ class WindowScan(ConfigBase):
 
 
 def test_log_sweep_editor_reports_zero_endpoint_until_corrected(
-    qapp: QApplication, tmp_path: Path
+    qapp: QApplication,
 ) -> None:
     env = FormEnv()
     form = Form(WindowScan, {"window": {"start": 0.12345, "stop": 8.0, "expts": 31}})
@@ -74,15 +70,12 @@ def test_log_sweep_editor_reports_zero_endpoint_until_corrected(
     problem = "form.error.summary"
     try:
         driver.click(object_name="form.fold.window")
-        driver.screenshot(tmp_path / "01-expanded-window.png")
         assert driver.observe(object_name=start).text == "0.123"
         assert driver.observe(object_name="form.input.window.expts").fully_visible
         assert not driver.observe(object_name=problem).visible
         driver.enter_text(object_name=start, value="0")
-        driver.screenshot(tmp_path / "02-zero-start.png")
         assert driver.observe(object_name=problem).fully_visible
         driver.enter_text(object_name=start, value="0.5")
-        driver.screenshot(tmp_path / "03-corrected.png")
         assert not driver.observe(object_name=problem).visible
     finally:
         editor.close()
