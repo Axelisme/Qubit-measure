@@ -30,7 +30,13 @@ from zcu_tools.plotting.plots import Plots
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._native_save_support import PaneSummary
-from tests.gui.app.measure._offline_app import draw, experiment, offline_app, press
+from tests.gui.app.measure._offline_app import (
+    draw,
+    experiment,
+    offline_app,
+    press,
+    previewed,
+)
 from tests.gui.app.measure.ui._qt_interactions import modal_action
 
 GALLERY, READING = "dataFigurePreviewGallery", "dataFigureReadingImage"
@@ -56,7 +62,7 @@ def _solid_png(figure: Figure) -> bytes:
     """Stand in for the preview renderer with one colour, or fail for "broken"."""
     colour = str(figure.get_label())
     if colour == "broken":
-        raise ValueError("synthetic preview failure")
+        raise RuntimeError("synthetic preview failure")
     output = BytesIO()
     Image.new("RGB", (640, 480), colour).save(output, format="PNG")
     return output.getvalue()
@@ -189,7 +195,7 @@ def test_one_failed_preview_stays_on_its_own_card(make_gallery) -> None:
     )
     assert _picture(flow, "#c02020").isValid() and _picture(flow, "#2020c0").isValid()
     (error,) = (w for w in flow.visible().widgets if "Preview unavailable" in w.text)
-    assert error.text.startswith("residual") and "ValueError" in error.text
+    assert error.text.startswith("residual") and "RuntimeError" in error.text
 
 
 class _OnExport(Artist):
@@ -207,7 +213,7 @@ class _OnExport(Artist):
 
 
 def _fail() -> None:
-    raise ValueError("synthetic draw failure")
+    raise RuntimeError("synthetic draw failure")
 
 
 def _is_reading(dpi: float) -> bool:
@@ -310,16 +316,6 @@ def _reading(flow: ComponentDriver) -> bool:
     return any(w.text == "Back to previews" for w in flow.visible().widgets)
 
 
-def _viewable(flow: ComponentDriver) -> list[str]:
-    """Return the names whose View figure button is on screen."""
-    prefix = "dataFigureView/"
-    return [
-        widget.object_name.removeprefix(prefix)
-        for widget in flow.visible().widgets
-        if widget.object_name.startswith(prefix)
-    ]
-
-
 def test_data_follows_a_live_run_and_clears_when_it_fails(qapp, tmp_path) -> None:
     start, add, fail = Event(), Event(), Event()
 
@@ -337,12 +333,12 @@ def test_data_follows_a_live_run_and_clears_when_it_fails(qapp, tmp_path) -> Non
             flow.select_tab("Data")
             assert flow.observe("No figure yet").visible
             start.set()
-            qt_until(lambda: _viewable(flow) == ["run/first"], label="first preview")
+            qt_until(lambda: previewed(flow) == ["run/first"], label="first preview")
             flow.click("View figure")
             assert flow.observe("Run — first").visible
             add.set()
             qt_until(lambda: not _reading(flow), label="reading closed by new figure")
-            assert _viewable(flow) == ["run/first", "run/second"]
+            assert previewed(flow) == ["run/first", "run/second"]
             flow.click(object_name="dataFigureView/run/second")
             assert _reading(flow)
             fail.set()
@@ -352,7 +348,7 @@ def test_data_follows_a_live_run_and_clears_when_it_fails(qapp, tmp_path) -> Non
                 event.set()
         flow.dialog("Run failed").click("OK")
         assert flow.tabs("Data").current == "Data"
-        assert not _reading(flow) and _viewable(flow) == []
+        assert not _reading(flow) and previewed(flow) == []
         assert flow.observe("No figure yet").visible
 
 
@@ -459,4 +455,4 @@ def test_a_figure_that_only_fails_on_screen_still_saves_and_load_closes_the_read
 
         modal_action(qapp, lambda: flow.click("Load Data"), [(RunLoadDialog, choose)])
         assert flow.status().text.startswith("Loaded data from ")
-        assert not _reading(flow) and _viewable(flow) == []
+        assert not _reading(flow) and previewed(flow) == []

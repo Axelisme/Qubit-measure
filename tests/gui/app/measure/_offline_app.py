@@ -90,6 +90,16 @@ def offline_app(
             board.devices.close_all_devices()
 
 
+def previewed(flow: ComponentDriver) -> list[str]:
+    """Return "stage/name" for each figure whose View button is on the Data page."""
+    prefix = "dataFigureView/"
+    return [
+        widget.object_name.removeprefix(prefix)
+        for widget in flow.visible().widgets
+        if widget.object_name.startswith(prefix)
+    ]
+
+
 def press(flow: ComponentDriver, button: str) -> None:
     """Click button and wait until its operation has finished."""
     flow.click(button)

@@ -191,10 +191,11 @@ class _Bench:
         return None if outcome is None else outcome.status
 
     def assert_usable(self, kept: dict[Stage, Any]) -> None:
-        """Require the kept panes in place, their figures shown, drafts editable."""
+        """Require the kept panes with their numbers, figures and editable drafts."""
         assert not self.state.get_tab("tab").is_analyzing
         for stage, pane in kept.items():
             assert self.pane(stage) is pane
+            assert pane.result == {"mean": 3.0}
             assert not set(pane.plots.values()) & set(self.host.released)
             [item] = pane.writeback_draft.items
             pane.writeback_draft.edit(item.session_id, proposed_value=5.0)

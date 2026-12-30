@@ -27,6 +27,7 @@ from tests.gui.app.measure._offline_app import (
     experiment,
     offline_app,
     press,
+    previewed,
     wait_enabled,
 )
 
@@ -124,13 +125,6 @@ def _proposals(flow: ComponentDriver) -> list[str]:
     return [w.text for w in widgets if w.object_name == "writebackProposed"]
 
 
-def _empty_previews(flow: ComponentDriver) -> list[str]:
-    """Return the stages whose Data card has no figure; this Run never draws one."""
-    prefix = "previewEmpty_"
-    names = [widget.object_name for widget in flow.visible().widgets]
-    return [name.removeprefix(prefix) for name in names if name.startswith(prefix)]
-
-
 def _analyze(flow: ComponentDriver, page: str) -> None:
     flow.select_tab(page)
     press(flow, ACTIONS[page])
@@ -174,9 +168,7 @@ def test_each_stage_publishes_its_figure_and_proposals_without_moving_the_user(
             assert _proposals(flow) == [value]
 
 
-def test_a_figure_leaves_the_window_when_its_source_is_replaced(
-    launch, tmp_path
-) -> None:
+def test_figures_follow_a_new_primary_and_a_load(launch, tmp_path) -> None:
     with launch() as (app, flow, tab_id):
         press(flow, "Run")
         _analyze(flow, "Analysis")
@@ -185,17 +177,17 @@ def test_a_figure_leaves_the_window_when_its_source_is_replaced(
         flow.select_tab("Post-Analysis")
         assert flow.legends().texts == ()
         flow.select_tab("Data")
-        assert _empty_previews(flow) == ["run", "post"]
+        assert previewed(flow) == ["analysis/fit 3"]
         _analyze(flow, "Post-Analysis")
 
         flow.select_tab("Data")
-        assert _empty_previews(flow) == ["run"]
+        assert previewed(flow) == ["analysis/fit 3", "post_analysis/post 4"]
         flow.click("Save All")
         [saved] = tmp_path.rglob("*.h5")
         params = {"tab_id": tab_id, "data_path": str(saved)}
         app.invoke("connect", {"port": app.remote.port, "mode": "owner"})
         app.invoke("rpc_call", {"method": "tab.load_data", "params": params})
-        assert _empty_previews(flow) == ["run", "analysis", "post"]
+        assert previewed(flow) == []
         for page in ACTIONS:
             flow.select_tab(page)
             assert flow.legends().texts == ()
