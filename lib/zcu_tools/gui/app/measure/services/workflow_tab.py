@@ -212,7 +212,7 @@ class WorkflowTab[C]:
         capture in place. No active context is needed.
         """
         env = self._read_form_sources("refresh sources")
-        self._install(env, self._plan, FormState(self.form_state("tunables").input))
+        self._install(env, self._plan, self.form_state("tunables"))
 
     def reset_forms(self) -> None:
         """Read devices and replace both idle drafts with fresh captured defaults.
