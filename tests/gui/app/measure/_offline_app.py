@@ -91,7 +91,14 @@ def offline_app(
 def press(flow: ComponentDriver, button: str) -> None:
     """Click button and wait until its operation has finished."""
     flow.click(button)
+    wait_enabled(flow, button)
+
+
+def wait_enabled(flow: ComponentDriver, button: str) -> None:
+    """Wait until button is on screen and usable, with its page up to date."""
     qt_until(
         lambda: any(w.text == button and w.enabled for w in flow.visible().widgets),
-        label=f"{button} finished",
+        label=f"{button} enabled",
     )
+    # Rows added to a visible page appear with the next event.
+    QApplication.processEvents()

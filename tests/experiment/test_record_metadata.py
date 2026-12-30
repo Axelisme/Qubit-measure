@@ -173,6 +173,24 @@ def test_recorded_global_selection_does_not_validate_unreadable_roles(
         _ = content.snapshot
 
 
+@pytest.mark.parametrize(
+    ("snapshot", "entry", "point", "is_global"),
+    [
+        ({"entry_name": "original", "point": "p"}, "original", "p", False),
+        ({"entry_name": "original", "point": 19}, "original", None, False),
+        ({"entry_name": 19, "point": "p"}, None, "p", False),
+    ],
+    ids=["without-roles", "bad-point", "bad-entry"],
+)
+def test_recorded_selection_keeps_each_part_it_can_read(
+    snapshot: dict[str, object], entry: str | None, point: str | None, is_global: bool
+) -> None:
+    content = metadata_owner.RunMetadataContent({"snapshot": snapshot})
+    assert content.recorded_selection == metadata_owner.RecordedRunSelection(
+        entry_name=entry, point_name=point, point_is_global=is_global
+    )
+
+
 def test_readonly_snapshot_roles_serialize_without_warnings() -> None:
     snapshot = experiment.RunSnapshot(
         entry_name="entry",
