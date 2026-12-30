@@ -297,7 +297,7 @@ def module_editor(qapp, monkeypatch):
 
 
 @pytest.fixture
-def module_driver(module_editor, tmp_path):
+def module_driver(module_editor):
     widget, dialog, *_ = module_editor
     driver = ComponentDriver(dialog)
     driver.resize_window(700, 700)

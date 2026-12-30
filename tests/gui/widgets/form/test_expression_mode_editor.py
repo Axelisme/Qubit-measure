@@ -70,7 +70,6 @@ def test_default_expression_opens_in_eval_and_refreshes_visible_value(
             == "general.ext.seed * 2"
         )
         assert driver.observe(object_name="form.value.amount").text == "= 8.0"
-        # The popup PNG exposes the checked Expression action without toggling it.
         driver.invoke_context_action(
             object_name="form.input.amount",
             action="Select All\tCtrl+A",

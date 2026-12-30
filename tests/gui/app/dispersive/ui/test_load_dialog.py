@@ -150,7 +150,6 @@ def test_transpose_toggle_flips_request(qapp, onetone_hdf5, final_transposed: bo
         if final_transposed:
             driver.click("Axis: X=Flux, Y=Frequency")
         driver.click("OK")
-        # The accepted dialog has no visible pixels to capture.
         assert not driver.visible().widgets
         assert dialog.result_request() == LoadOnetoneRequest(
             path, "bias", final_transposed

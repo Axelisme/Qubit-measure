@@ -14,8 +14,8 @@ type YamlValue = (
 type YamlMap = dict[str, YamlValue]
 
 
-# Pydantic compiles a checker from the type each time a TypeAdapter is built, about
-# 100 times slower than one small check. These types never change, so each is built once.
+# Pydantic compiles a checker from the type each time a TypeAdapter is built, which
+# costs far more than a small check. These types never change, so each is built once.
 @cache
 def yaml_value_adapter() -> TypeAdapter[YamlValue]:
     """Return the shared checker for any one YAML value."""

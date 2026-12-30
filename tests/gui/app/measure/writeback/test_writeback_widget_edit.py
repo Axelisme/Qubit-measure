@@ -466,7 +466,7 @@ def test_module_cancel_then_save_updates_only_saved_ledger(module_ui):
 
 
 def test_module_changes_from_library_lists_added_and_removed_metadata(
-    module_widget, request
+    module_widget,
 ):
     ctrl, widget, tab_id, pane = module_widget
     form = ctrl.writeback_control.get_writeback_item_form_for_pane(tab_id, pane, "ml-1")

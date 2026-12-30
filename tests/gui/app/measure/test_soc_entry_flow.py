@@ -82,7 +82,6 @@ def arb_driver(app: LaunchedMeasureApp) -> ComponentDriver:
 )
 def test_run_only_locks_entry_soc_and_preserves_remote_control_policy(
     soc_app: tuple[LaunchedMeasureApp, Event, Event],
-    tmp_path: Path,
     opening: str,
     action: str,
     run_editable: bool,

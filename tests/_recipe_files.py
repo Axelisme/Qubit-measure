@@ -22,7 +22,7 @@ def forget_modules_under(directory: Path) -> None:
 
     Call it after closing the session that ran recipes from a test directory.
     """
-    # Thousands of modules are loaded, so compare text; a Path for each takes 0.2 s.
+    # Thousands of modules are loaded, so compare text; building a Path for each is slow.
     below = f"{directory}{os.sep}"
     for name, module in tuple(sys.modules.items()):
         source = getattr(module, "__file__", None)

@@ -186,7 +186,7 @@ def open_tab(qapp: QApplication) -> Iterator[Callable[..., TabView]]:
 
 
 def capture_step(ui: ComponentDriver, folder: Path, name: str) -> None:
-    """Keep a rendered PNG and named visible facts for one user interaction."""
+    """Write what the window shows after one user interaction."""
     (folder / f"{name}.json").write_text(
         json.dumps(asdict(ui.visible()), indent=2), encoding="utf-8"
     )
@@ -675,7 +675,7 @@ def test_live_device_form_actions_with_component_driver(
 @pytest.mark.parametrize("action", ["Refresh", "Defaults"])
 @pytest.mark.parametrize("situation", ["success", "read-failure", "occupied"])
 def test_empty_context_reads_before_form_actions(
-    live_bias_window, tmp_path: Path, action: str, situation: str
+    live_bias_window, action: str, situation: str
 ) -> None:
     window, ctrl, bias, _ = live_bias_window
     driver = ComponentDriver(window)

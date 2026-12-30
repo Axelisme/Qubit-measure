@@ -662,7 +662,7 @@ def load_browser(
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     request: pytest.FixtureRequest,
     qapp: QApplication,
-) -> Iterator[tuple[ComponentDriver, str]]:
+) -> Iterator[ComponentDriver]:
     session, ctrl, window, _tab_id = live_ui
     variant = request.param
     if variant in {"missing", "pointless"}:
@@ -704,7 +704,7 @@ def load_browser(
     window.show()
     qapp.processEvents()
     before = set(ctrl.tab_control.list_tab_ids())
-    yield ComponentDriver(window), variant
+    yield ComponentDriver(window)
     for tab_id in set(ctrl.tab_control.list_tab_ids()) - before:
         ctrl.tab_control.close_tab(tab_id)
 
@@ -715,11 +715,11 @@ def load_browser(
     indirect=True,
 )
 def test_new_analysis_tab_loads_without_requiring_live_entry_or_point(
-    load_browser: tuple[ComponentDriver, str],
+    load_browser: ComponentDriver,
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     qapp: QApplication,
 ) -> None:
-    ui, _variant = load_browser
+    ui = load_browser
     ui.click("Results browser…")
     wait_for_results(ui)
     ui.click(object_name="results.figure.0")
@@ -883,12 +883,12 @@ def test_ambiguous_tag_is_browsable_but_does_not_choose_an_adapter(
 @pytest.mark.parametrize("load_browser", ["available"], indirect=True)
 @pytest.mark.parametrize("rejection", ["tag", "format"])
 def test_browser_keeps_existing_load_admission_and_failed_tab_cleanup(
-    load_browser: tuple[ComponentDriver, str],
+    load_browser: ComponentDriver,
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     live_registry: Registry,
     rejection: str,
 ) -> None:
-    ui, _variant = load_browser
+    ui = load_browser
     session, _ctrl, _window, _tab_id = live_ui
     if rejection == "tag":
         live_registry.register("test/saving", WrongTagAdapter)

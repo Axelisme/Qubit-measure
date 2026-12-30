@@ -1,4 +1,4 @@
-"""Measure Entry across launch, screenshots, toolbar reopen and entry/point tools."""
+"""Measure Entry across launch, toolbar reopen and entry/point tools."""
 
 from __future__ import annotations
 

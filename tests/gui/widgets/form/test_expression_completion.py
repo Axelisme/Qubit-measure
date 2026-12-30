@@ -1,7 +1,6 @@
 """Expression completion through the public editor and real component input.
 
 The synthetic host uses refresh(env) and Reset replacement, not the measure app.
-Screenshots are kept under pytest's caller-selected --basetemp directory.
 """
 
 from collections.abc import Callable, Iterator

@@ -307,7 +307,7 @@ def _run_to_completion(flow: ComponentDriver) -> None:
 
 
 def test_data_reads_run_figure_in_place_and_returns_focus(
-    reading_window: MainWindow, tmp_path: Path
+    reading_window: MainWindow,
 ) -> None:
     flow = ComponentDriver(reading_window)
     flow.select_tab("Data")
@@ -550,7 +550,7 @@ def test_long_member_names_fit_in_gallery_and_reading_at_narrow_width(
 
 
 def test_data_render_error_does_not_block_save_and_load_clears_reading(
-    named_window: MainWindow, tmp_path: Path, qapp: QApplication
+    named_window: MainWindow, qapp: QApplication
 ) -> None:
     flow = ComponentDriver(named_window)
     _run_to_completion(flow)

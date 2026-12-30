@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
 from qtpy.QtWidgets import QApplication, QTabBar, QTabWidget, QWidget
@@ -67,7 +66,7 @@ def tab_list(qapp: QApplication) -> Iterator[QTabWidget]:
 
 
 def test_tab_list_menu_lists_tabs_and_selects_the_chosen_one(
-    tab_list: QTabWidget, qapp: QApplication, tmp_path: Path
+    tab_list: QTabWidget, qapp: QApplication
 ) -> None:
     names = ("twotone/rabi/amp_rabi", "twotone/zigzag", "onetone/freq")
     for name in names:
@@ -82,7 +81,7 @@ def test_tab_list_menu_lists_tabs_and_selects_the_chosen_one(
 
 
 def test_overflow_arrows_reveal_last_tab_and_its_close_button(
-    tab_list: QTabWidget, qapp: QApplication, tmp_path: Path
+    tab_list: QTabWidget, qapp: QApplication
 ) -> None:
     names = tuple(f"synthetic/spectrum/scan-{i:02d}" for i in range(20))
     for name in names:

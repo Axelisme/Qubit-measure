@@ -60,10 +60,7 @@ class _BrowserScenario:
         return ComponentDriver(browser)
 
     def release_on_drain(self, gate: _ReadGate) -> None:
-        def release() -> None:
-            gate.release.set()
-
-        self._controller.on_drain = release
+        self._controller.on_drain = gate.release.set
 
 
 def _make_saved_rows(tmp_path: Path, qapp: QApplication) -> tuple[Path, Path]:
