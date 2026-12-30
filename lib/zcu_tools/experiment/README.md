@@ -48,7 +48,7 @@ assert data["Signal"].attrs["labels.Projection"] == ("X", "Y")
 restored = SweepResult.load(data)  # frequencies is again in MHz.
 ```
 
-[`DataMeta`](data_meta.py) 的 `name` 是 `DataArray` 的 key。純量和以自己為軸的一維陣列都省略 `dims`。`BaseResult` 按宣告型別把純量存成零維，陣列和序列的預設維度是 `(name,)`。共用別的軸或有多個維度時，按 NumPy 順序列出 `dims`。`unit` 是記憶體單位；預設 `MHz` 存 `Hz`，`us` 存 `s`，其他單位不換算。用 `storage_unit` 明示保留原單位；白名單外的換算不接受。數值 ndarray 保留 dtype。單位換算發生溢位或下溢時拋出 `ValueError`。Python `bool`、`int`、`float`、`complex`、`str` 與其同質一維 list 或 tuple 依註記還原。`None` 省略選填陣列，`NaN` 保留陣列內的缺測位置。缺少必填陣列或存在不相容的陣列都會報錯。
+[`DataMeta`](data_meta.py) 的 `name` 是 `DataArray` 的 key。存檔只認這個 `name`。只改 Result 的 Python 屬性名時，舊檔照常讀取，不用留別名；使用者 2026-12-26 裁定屬性名不屬於保存契約。純量和以自己為軸的一維陣列都省略 `dims`。`BaseResult` 按宣告型別把純量存成零維，陣列和序列的預設維度是 `(name,)`。共用別的軸或有多個維度時，按 NumPy 順序列出 `dims`。`unit` 是記憶體單位；預設 `MHz` 存 `Hz`，`us` 存 `s`，其他單位不換算。用 `storage_unit` 明示保留原單位；白名單外的換算不接受。數值 ndarray 保留 dtype。單位換算發生溢位或下溢時拋出 `ValueError`。Python `bool`、`int`、`float`、`complex`、`str` 與其同質一維 list 或 tuple 依註記還原。`None` 省略選填陣列，`NaN` 保留陣列內的缺測位置。缺少必填陣列或存在不相容的陣列都會報錯。
 
 **固定維度。** 在 `dims` 裡用 `Dim("Branch", size=8)` 指定長度，或像上例用 `labels` 指定索引順序，長度由標籤數決定。同名維度共用長度與順序。即使其他欄位只寫 `"Projection"`，每份使用該維度的陣列都會帶上 `attrs["labels.Projection"]`。只指定 `size` 不加標籤。標籤不另存座標陣列，Labber 仍可用數字索引。
 

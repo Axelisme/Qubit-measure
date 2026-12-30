@@ -218,7 +218,12 @@ Schedule acquisition 的 retry 與 data-driven early stop 只寫日誌，不在�
 Workflow 以 `run_core(iteration, acquire, cfg)` 呼叫自己組 program 的同步取數函式。
 返回 Completed 後呼既有 exact-path native writer，fit 拒絕仍保存 raw。
 Retry 從 workflow settings 以 `functools.partial` 綁入 acquire。
-Cfg／Result 型別與[保存宣告](README.md)沿用 core，workflow 不實例化 core Exp。Gain Amp Rabi 獨立取數，從同批校正 IQ 總和推導平均，`amp-rabi.h5` 沿用 `AmpRabiExp.RUN_SPEC` 保存，不另存平均。
+
+**規則。** Workflow 自己取數，不實例化 core Exp。它的資料契約與一般實驗相同時，可以沿用該實驗的 Cfg、Result 與[保存宣告](README.md)。沿用只因為兩邊目前一樣，不是對 workflow 的要求。契約不同時，workflow 用自己的宣告。
+
+**依據。** 使用者 2026-12-26 裁定以資料契約相同為沿用的條件，2026-12-30 裁定這是所有 workflow 的通則。
+
+Gain Amp Rabi 獨立取數，從同批校正 IQ 總和推導平均，`amp-rabi.h5` 沿用 `AmpRabiExp.RUN_SPEC` 保存，不另存平均。
 Coherence 的 T1、Ramsey、Echo 與單 qubit Overnight 的 T1、Echo 用各實驗的 `RUN_SPEC` 保存 Native major 4。這些 workflow 取數只保留平均 IQ，在 `Signal` 保存，不增加取數或補造 shot 統計。
 Point 引用是相對該目錄的 filename，不保證檔案完整或仍存在。Stop 可能留下未提交檔案。
 Writer 收 `Completed[RunRecord]`，從 value 取得 cfg/result，從 facts 取得 acquisition 時間，從 record.metadata 保留 device snapshot。
