@@ -70,7 +70,7 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --exclusive \
 @published_scene("feature_weak_plateau")
 def weak_plateau() -> SceneDeclaration:
     """One weak detuned plateau."""
-    pulse = FeaturePulse("charge", (0, 1), 0.0005, 0.01, 0.0, 0.0, 16.0, _CONSTANT)
+    pulse = FeaturePulse("charge", (0, 1), 0.0005, 0.01, 0.0, 0.0, 16.0, CONSTANT)
     return fixed_scene(_SINGLE, ((pulse,),), 16.0)
 ```
 
