@@ -11,7 +11,8 @@ from zcu_lab.v2.support.flux import record_flux_frame
 from zcu_lab.workflows.common.samples import (
     SampleRow,
     append_sample,
-    lifetime_fields,
+    lifetime_diagnostics,
+    lifetime_values,
     native_devices,
     sample_row,
 )
@@ -22,23 +23,16 @@ if TYPE_CHECKING:
 
 
 def pair_fields(point: OvernightPoint | OvernightMuxQubit) -> JsonObject:
-    """Project a monitoring pair's statuses, accepted us values and both models."""
+    """Project a monitoring pair's accepted us values, statuses and both models."""
     encoded = point.model_dump(mode="json")
     return {
-        "t1": lifetime_fields(
-            point.t1_status,
-            point.t1_reason,
-            point.t1_us,
-            point.t1_error_us,
-            encoded["t1_models"],
+        **lifetime_values("t1", point.t1_status, point.t1_us, point.t1_error_us),
+        "t1": lifetime_diagnostics(
+            point.t1_status, point.t1_reason, encoded["t1_models"]
         ),
-        "t2echo": lifetime_fields(
-            point.t2_status,
-            point.t2_reason,
-            point.t2_us,
-            point.t2_error_us,
-            encoded["t2_models"],
-            detune_mhz=0.0,
+        **lifetime_values("t2e", point.t2_status, point.t2_us, point.t2_error_us),
+        "t2echo": lifetime_diagnostics(
+            point.t2_status, point.t2_reason, encoded["t2_models"], detune_mhz=0.0
         ),
     }
 
@@ -49,7 +43,7 @@ def point_sample(
     """Build one row per round, preserving fixed pulse/readout settings and UTC times.
 
     Devices come from the final saved T1/Echo acquisition, or null if neither
-    completed. Flux is the commanded setpoint. Primary rejected values stay null.
+    completed. flux_setpoint is the commanded value. Primary rejected values stay null.
     Missing device values contribute zero. Present invalid values raise
     ValueError naming the device before any row is appended.
     """
@@ -65,7 +59,7 @@ def point_sample(
             "actual_start": point.actual_start.isoformat()
             if point.actual_start
             else None,
-            "flux": {
+            "flux_setpoint": {
                 "device": plan.flux_dev,
                 "value": point.flux,
                 "unit": plan.flux_unit,

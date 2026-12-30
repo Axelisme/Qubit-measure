@@ -13,8 +13,6 @@ from zcu_tools.analysis.flux import (
 )
 from zcu_tools.cfg_model import validate_device_name
 
-from .schema import resolve_record_flux
-
 
 def project_device_coordinates(
     records: pd.DataFrame, *, device_name: str
@@ -75,40 +73,36 @@ def flux_from_frame(
     *,
     fallback_frame: FluxFrame | None = None,
 ) -> NDArray[np.float64]:
-    """Return each record's normalized flux, preserving row order and input.
+    """Return each record's normalized flux in Phi0, preserving row order.
 
-    Each nested or dotted row uses explicit finite flux, then flux_frame.offset
-    plus devices.<name>.value / flux_frame.period.<name>, then caller fallback
-    only when no row frame exists. Dotted membership uses non-null period cells.
-    Missing device values contribute zero. Dotted NaN value/period cells are
-    absent: flattening loses the distinction between a missing key and an
-    explicit NaN. Only nested input guarantees rejection of explicit NaN.
-    Present inf, boolean and other invalid values still raise.
+    Each row, nested or dotted, uses the first evidence it has: a finite flux
+    column, then flux_frame.offset plus devices.<name>.value /
+    flux_frame.period.<name>, then fallback_frame. A row without a frame, or
+    whose offset is null, was recorded before calibration; without a
+    fallback_frame it becomes NaN.
+    Missing device values contribute zero. Dotted membership uses non-null
+    period cells, because flattening loses the distinction between a missing
+    key and an explicit NaN; only nested input rejects an explicit NaN.
     Row frames use native calibration units without checking unit labels.
     Fallback checks value_unit against DevicePeriod.unit for each present value.
-    No unit conversion or file reads occur. Flat flux_int/flux_period columns
-    are not row frames. Errors name the row and used field; invalid frames do
-    not fall back. Explicit flux ignores unused fields. Inputs remain unchanged
-    and empty tables return an empty float array.
+    Malformed frames and present inf, boolean, text or other invalid values
+    raise ValueError naming the row and the used field, and never fall back.
+    No unit conversion or file reads occur, and the input is unchanged. An
+    empty table returns an empty float array.
     """
-    values = np.empty(len(table), dtype=np.float64)
+    values = np.full(len(table), np.nan, dtype=np.float64)
     for position, (index, row) in enumerate(table.iterrows()):
-        single = table.iloc[position : position + 1]
-        if not _absent(row.get("flux")):
-            values[position] = resolve_record_flux(
-                single.reindex(columns=["flux"])
-            ).values[0]
-            continue
         try:
+            if not _absent(row.get("flux")):
+                values[position] = _record_number(row["flux"], "flux")
+                continue
             frame = _row_flux_frame(row)
             if frame is not None:
                 values[position] = _flux_for_record(row, frame, check_units=False)
-            elif isinstance(fallback_frame, FluxFrame):
+            elif fallback_frame is not None:
                 values[position] = _flux_for_record(
                     row, fallback_frame, check_units=True
                 )
-            else:
-                raise ValueError("missing flux_frame and fallback frame")
         except ValueError as exc:
             raise ValueError(f"row {index!r}: {exc}") from exc
     return values
@@ -123,13 +117,18 @@ def _absent(value: object) -> bool:
 
 
 def _row_flux_frame(row: pd.Series) -> FluxFrame | None:
+    """Read the row's own calibration, or None when it was not calibrated."""
     raw: object = row.get("flux_frame")
     if isinstance(raw, dict):
-        offset: object = raw.get("offset")
-        periods: object = raw.get("period")
+        if not {"offset", "period"} <= raw.keys():
+            raise ValueError("flux_frame must contain offset and period")
+        offset: object = raw["offset"]
+        periods: object = raw["period"]
+        uncalibrated = offset is None
     else:
         if not _absent(raw):
             raise ValueError("flux_frame must contain offset and period")
+        offset = row.get("flux_frame.offset")
         periods = {
             column.removeprefix("flux_frame.period."): value
             for column, value in row.items()
@@ -137,11 +136,9 @@ def _row_flux_frame(row: pd.Series) -> FluxFrame | None:
             and column.startswith("flux_frame.period.")
             and not _absent(value)
         }
-        offset = row.get("flux_frame.offset")
-        if not periods and _absent(offset):
-            return None
-    if _absent(offset):
-        raise ValueError("missing flux_frame.offset")
+        uncalibrated = _absent(offset)
+    if uncalibrated:
+        return None
     if not isinstance(periods, dict):
         raise ValueError("flux_frame.period must be a device mapping")
     return FluxFrame(

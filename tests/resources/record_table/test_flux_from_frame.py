@@ -41,14 +41,26 @@ def test_flux_uses_explicit_then_offset_period_frame_then_fallback(
 
 
 @pytest.mark.parametrize("flatten", [False, True])
-def test_missing_offset_names_row_and_field_without_falling_back(flatten: bool) -> None:
+def test_uncalibrated_rows_are_nan_until_a_fallback_is_given(flatten: bool) -> None:
+    bias = {"bias": {"value": 4, "value_unit": "V"}}
     rows = [
-        {"flux_frame": {"period": {"coil": -2}}, "devices": {"coil": {"value": 0.5}}}
+        {"flux_frame": {"offset": 0.5, "period": {"bias": 8}}, "devices": bias},
+        {"flux_frame": {"offset": None, "period": {}}, "devices": bias},
+        {"flux_frame": {"offset": None, "period": {"bias": 2}}, "devices": bias},
+        {"flux_frame": None, "devices": bias},
     ]
     table = make_table(rows, flatten=flatten)
-    table.index = ["partial"]
-    with pytest.raises(ValueError, match=r"partial.*flux_frame.offset"):
-        flux_from_frame(table, fallback_frame=FluxFrame(0, {}))
+    np.testing.assert_allclose(flux_from_frame(table), [1.0, np.nan, np.nan, np.nan])
+    fallback = FluxFrame(-0.25, {"bias": DevicePeriod(8, "V")})
+    np.testing.assert_allclose(
+        flux_from_frame(table, fallback_frame=fallback), [1.0, 0.25, 0.25, 0.25]
+    )
+
+
+@pytest.mark.parametrize("bad", ["0.5", True, float("inf"), {"device": "bias"}])
+def test_invalid_explicit_flux_names_row_and_field(bad: object) -> None:
+    with pytest.raises(ValueError, match=r"mixed.*flux"):
+        flux_from_frame(pd.DataFrame({"flux": [bad]}, index=["mixed"], dtype=object))
 
 
 @pytest.mark.parametrize("flatten", [False, True])
@@ -179,9 +191,9 @@ def test_nan_period_is_only_absent_after_flattening(flatten: bool) -> None:
             flux_from_frame(table)
 
 
-@pytest.mark.parametrize("raw", [{}, {"offset": None}, {"period": {}}])
-def test_nested_missing_offset_never_uses_fallback(raw: dict[str, object]) -> None:
-    with pytest.raises(ValueError, match=r"partial.*flux_frame.offset"):
+@pytest.mark.parametrize("raw", [{}, {"offset": None}, {"period": {}}, "frame"])
+def test_malformed_nested_frame_never_uses_fallback(raw: object) -> None:
+    with pytest.raises(ValueError, match=r"partial.*flux_frame"):
         flux_from_frame(
             pd.DataFrame([{"flux_frame": raw}], index=["partial"]),
             fallback_frame=FluxFrame(0.5, {}),
@@ -197,7 +209,5 @@ def test_zero_period_reports_row_and_field(flatten: bool) -> None:
         flux_from_frame(table)
 
 
-def test_no_frame_reports_row_and_empty_table_returns_empty_array() -> None:
-    with pytest.raises(ValueError, match="unresolved"):
-        flux_from_frame(pd.DataFrame([{"devices": {}}], index=["unresolved"]))
+def test_empty_table_returns_empty_array() -> None:
     assert flux_from_frame(pd.DataFrame()).shape == (0,)

@@ -27,8 +27,8 @@ def point_samples(
     """Prepare all participant rows before append; retain full device snapshots.
 
     Component names come from each recorded qubit. Shared T1/Echo raw references
-    and timestamps identify the round. No commanded flux exists; callers can
-    select any coordinate device from devices without guessing a flux source.
+    and timestamps identify the round. No commanded flux exists, so rows
+    have no flux_setpoint.
     Missing device values contribute zero. Present invalid values raise
     ValueError naming the device before any row is appended.
     """
@@ -47,7 +47,6 @@ def point_samples(
                 "actual_start": point.actual_start.isoformat()
                 if point.actual_start
                 else None,
-                "flux": None,
                 "flux_frame": record_flux_frame(plan.flux_frames[qubit.name], devices),
                 "devices": None
                 if devices is None

@@ -19,7 +19,8 @@ from zcu_lab.workflows.common.samples import (
 from zcu_lab.workflows.common.samples import (
     SampleRow,
     append_sample,
-    lifetime_fields,
+    lifetime_diagnostics,
+    lifetime_values,
     native_devices,
     sample_row,
 )
@@ -59,23 +60,27 @@ def _native_files(point: CoherencePoint) -> tuple[str, ...]:
 
 
 def _frequency_fields(result: FrequencyResult | None) -> JsonObject:
-    fields: JsonObject = {
+    """Return freq_mhz, freq_err_mhz and the frequency diagnostics."""
+    diagnostics: JsonObject = {
         "status": result.status if result else "skipped",
         "reason": result.reason if result else "not attempted",
-        "freq_mhz": None,
-        "err_mhz": None,
         "fwhm_mhz": None,
         "probe_gain": None,
+    }
+    fields: JsonObject = {
+        "freq_mhz": None,
+        "freq_err_mhz": None,
+        "frequency": diagnostics,
     }
     if result is None or result.status != "accepted":
         return fields
     fields["freq_mhz"] = result.frequency_mhz
     if result.probe_gains:
-        fields["probe_gain"] = result.probe_gains[-1]
+        diagnostics["probe_gain"] = result.probe_gains[-1]
     if result.scans:
-        diagnostics = result.scans[-1].diagnostics
-        fields["err_mhz"] = diagnostics.center_error_mhz
-        fields["fwhm_mhz"] = diagnostics.fwhm_mhz
+        scan = result.scans[-1].diagnostics
+        fields["freq_err_mhz"] = scan.center_error_mhz
+        diagnostics["fwhm_mhz"] = scan.fwhm_mhz
     return fields
 
 
@@ -142,8 +147,8 @@ def point_sample(
     """Prepare one live/offline row from the point and its explicit native files.
 
     Only accepted primary values are included. The last saved acquisition supplies
-    all devices; no acquisition means null, not a live or plan snapshot. Flux
-    records the commanded setpoint separately. Missing stages are skipped with a
+    all devices; no acquisition means null, not a live or plan snapshot.
+    flux_setpoint records the commanded value separately. Missing stages are skipped with a
     reason. Models preserve both fit diagnostics, including secondary lifetimes.
     Rabi mode describes saved stages, or null when no Rabi acquisition is recorded.
     Missing device values contribute zero. Present invalid values raise
@@ -154,12 +159,16 @@ def point_sample(
     fields: JsonObject = {
         "index": point.index,
         "status": point.status,
-        "flux": {"device": plan.flux_dev, "value": point.flux, "unit": plan.flux_unit},
+        "flux_setpoint": {
+            "device": plan.flux_dev,
+            "value": point.flux,
+            "unit": plan.flux_unit,
+        },
         "flux_frame": record_flux_frame(plan.flux_frame, devices),
         "devices": None
         if devices is None
         else {name: dict(info) for name, info in devices.items()},
-        "frequency": _frequency_fields(point.frequency),
+        **_frequency_fields(point.frequency),
         "rabi": _rabi_fields(
             point.rabi, encoded["rabi"]["amp"] if point.rabi else None
         ),
@@ -167,18 +176,24 @@ def point_sample(
         "singleshot": _singleshot_fields(point.singleshot),
     }
     # Point's JSON preserves dataclass model diagnostics without another mirror schema.
-    for name, item in (
-        ("t1", point.t1),
-        ("t2ramsey", point.t2ramsey),
-        ("t2echo", point.t2echo),
+    for column, name, item in (
+        ("t1", "t1", point.t1),
+        ("t2r", "t2ramsey", point.t2ramsey),
+        ("t2e", "t2echo", point.t2echo),
     ):
-        models = encoded[name]["models"] if item is not None else []
-        fields[name] = lifetime_fields(
-            item.status if item else "skipped",
+        status = item.status if item else "skipped"
+        fields.update(
+            lifetime_values(
+                column,
+                status,
+                item.lifetime_us if item else None,
+                item.error_us if item else None,
+            )
+        )
+        fields[name] = lifetime_diagnostics(
+            status,
             item.reason if item else "disabled or not attempted",
-            item.lifetime_us if item else None,
-            item.error_us if item else None,
-            models,
+            encoded[name]["models"] if item else [],
             detune_mhz=item.detune_mhz if item else None,
         )
     return sample_row(f"{run_id}/{point.index}", fields)

@@ -122,25 +122,35 @@ def native_devices(
     return devices
 
 
-def lifetime_fields(
+def lifetime_values(
+    column: str, status: str, us: float | None, err_us: float | None
+) -> JsonObject:
+    """Return <column>_us and <column>_err_us, null unless status is accepted.
+
+    column is t1, t2r or t2e, so rows use the same names as a single Run's record.
+    """
+    accepted = status == "accepted"
+    return {
+        f"{column}_us": us if accepted else None,
+        f"{column}_err_us": err_us if accepted else None,
+    }
+
+
+def lifetime_diagnostics(
     status: str,
     reason: str | None,
-    us: float | None,
-    err_us: float | None,
     models: JsonValue,
     *,
     detune_mhz: float | None = None,
 ) -> JsonObject:
-    """Project accepted microsecond scalars and retain all model diagnostics.
+    """Return status, reason, detune_mhz and every model record of one lifetime.
 
-    Nonaccepted primary scalars are null. Unattempted members have an explicit
+    detune_mhz is null unless accepted. An unattempted member has an explicit
     skipped reason. Model records retain their own recorded/discarded/failed status.
     """
     return {
         "status": status,
         "reason": reason or ("not attempted" if status == "skipped" else None),
-        "us": us if status == "accepted" else None,
-        "err_us": err_us if status == "accepted" else None,
         "detune_mhz": detune_mhz if status == "accepted" else None,
         "models": models,
     }
