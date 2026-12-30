@@ -4,21 +4,20 @@
 
 ## Owner 與用途
 
-[`frozen-synthetic.index.json`](frozen-synthetic.index.json) 與 [`frozen-real.index.json`](frozen-real.index.json) 是已發布 v4 場景的有序索引。兩份索引都會讀取，但無參數時只載入 [`PARETO_DEFAULT_NAMES`](../../family_pareto.py) 的 payload 與參考解；留在 index 不等於加入預設。用 [`--scenario NAME`](../../simulation-benchmark.md#single-scenario-remeasurement) 可選一列非預設的 v4 場景。[量測入口](../../simulation-benchmark.md#engine-family-pareto-table)只讀凍結物理，計 Engine 演化，不重建 lab 裝置或前端。DOP853 profile 不作 family 去留證據。
+[`frozen-synthetic.index.json`](frozen-synthetic.index.json) 與 [`frozen-real.index.json`](frozen-real.index.json) 是已發布 v4 場景的有序索引。兩份索引都會讀取，但不指定場景時只量宣告為 `default=True` 的場景；留在 index 不等於加入預設。給 `compare_algorithms` 場景名，可選非預設的 v4 場景。[量測入口](../../simulation-benchmark.md#比較算法和版本)只讀凍結物理，計 Engine 演化，不重建 lab 裝置或前端。
 
 | 要核對什麼 | 入口 |
 | --- | --- |
 | 已發布的輸入 | 依[場景範圍](#場景範圍)選物理座標，從上方兩份索引查完整 pin。核對方法和重建限制見[數值與容器契約](#數值與容器契約)。 |
-| 重新量一列 | 見[單一場景重測](../../simulation-benchmark.md#single-scenario-remeasurement)。若需重建輸入或補解，先看[凍結流程](../../simulation-benchmark.md#freeze-numeric-scenes)。 |
+| 重新量一列 | 見[比較算法和版本](../../simulation-benchmark.md#比較算法和版本)。若需重建輸入或補解，先看[凍結流程](../../simulation-benchmark.md#freeze-numeric-scenes)。 |
 | family 去留 | 在[優勢場景](#family-優勢場景)和[未入選的候選](#未入選的候選)核對合格對手、時計與 A/A。 |
 | 同浴改動的覆蓋 | 分開查[固定場景的數值證據](#同浴相干轉移的數值證據)和[完整 Run 成本與覆蓋](#完整-run-成本與覆蓋)。 |
-| 舊版比較 | [歷史場景](#歷史場景)列出舊表與適用範圍。 |
 
 採用什麼場景見 [ADR-0096〈場景庫〉](../../../docs/adr/0096-simulation-validation.md#場景庫)，何時足以留用或刪除 family 見 [ADR-0096〈Family 去留〉](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)。機制能否進某環境另由 [ADR-0086 的支援格與准入](../../../docs/adr/0086-simulator-charter.md#變更流程與先例)決定；凍結場景不是環境放行表。
 
 ## 場景範圍
 
-基線與同浴場景如下。另有補量後加入的[優勢場景](#family-優勢場景)。宣告見 [Single／Integer 特徵場景](../../family_pareto_feature_scenes.py)和 [FTF 同浴場景](../../family_pareto_ftf_scenes.py)，實測分布見 [Colab 基線](summaries/library-baseline.md)。Single 用 40 維求解基底，演化最低 21 個能態；Integer 用 80 維，演化最低 20 態。兩者保留腔的 Purcell 損耗；FTF 保留兩腔各自的損耗。未另列時，各點從 DC 工作點的熱平衡態出發。表中耦合是共旋 Hamiltonian 的矩陣元幅值，不是板卡的脈衝增益。每格固定一個候選，不經 Program 編譯、讀出或 ADC。
+基線與同浴場景如下。另有補量後加入的[優勢場景](#family-優勢場景)。宣告見 [Single／Integer 特徵場景](../../family_pareto_feature_scenes.py)和 [FTF 同浴場景](../../family_pareto_ftf_scenes.py)，哪些算法合格、各要多久，見[基線場景的算法比較](#基線場景的算法比較)。Single 用 40 維求解基底，演化最低 21 個能態；Integer 用 80 維，演化最低 20 態。兩者保留腔的 Purcell 損耗；FTF 保留兩腔各自的損耗。未另列時，各點從 DC 工作點的熱平衡態出發。表中耦合是共旋 Hamiltonian 的矩陣元幅值，不是板卡的脈衝增益。每格固定一個候選，不經 Program 編譯、讀出或 ADC。
 
 | 場景 ID | 用來區分的物理條件 | 候選 |
 | --- | --- | --- |
@@ -40,17 +39,37 @@
 | `b4-ftf-long-gaussian` | B2 模型與初態；F2 共振，0.05 MHz，512 ns Gaussian、σ128 ns。 | `single_tone_gate` |
 | `b4-ftf-same-port-tones` | B2 模型與初態；同 F2 port 的 512 ns 雙恆幅 tone，耦合 0.05／0.005 MHz、失諧 0／+50 MHz。 | `common_frame` |
 
-B2 的共同跳躍 4→1 和 6→3 可將 4–6 相干轉到 1–3。B3 用 smoothstep 的九點取樣插值，浴仍取 DC schedule level；B4、B5 沿用 B2 的同浴分組。這些是針對同浴轉移的見證，不代表所有 flux 波形、gain 或失諧都已量過。FTF 的深序列、gate 配對比例與 cache 攤提不由這些單段證明；單體 100／200-gate 尾端由 [`long_gate_sequence_input`、`long_shaped_gate_sequence_input`](../../family_pareto_scenarios.py) 宣告，不屬於基線。
+B2 的共同跳躍 4→1 和 6→3 可將 4–6 相干轉到 1–3。B3 用 smoothstep 的九點取樣插值，浴仍取 DC schedule level；B4、B5 沿用 B2 的同浴分組。這些是針對同浴轉移的見證，不代表所有 flux 波形、gain 或失諧都已量過。FTF 的深序列、gate 配對比例與 cache 攤提不由這些單段證明。
+
+### 基線場景的算法比較
+
+下表是 2026-12-30 用[現行工具](../../simulation-benchmark.md#比較算法和版本)在同一台 Colab CPU High-RAM VM（AMD EPYC 7B12、單執行緒）量的，模擬器程式與 `6374a1368` 相同。每格寫末態差和暖跑牆鐘中位數，合格的算法由快到慢排。† 表示單次超過 60 秒，只量一次。沒列出的算法不適用該場景。
+
+| 場景 | 合格的算法：末態差，秒 | 超過上限或逾時 | 精度檢查或前提拒絕 |
+| --- | --- | --- | --- |
+| `idle_coherence` | `t4` 2.3e-16，0.00375 | — | — |
+| `feature_single_shaped_long` | `shaped_sambe` 0.00011，0.334；`dop853` 8.4e-07，158† | — | `single_tone_gate`、`period_table` |
+| `feature_single_plateau_long` | `floquet_period` 8.7e-07，0.052；`single_tone_rwa` 2.8e-05，0.109；`t6` 0.00011，2.85 | — | `dyson` |
+| `feature_single_plateau_biased` | `single_tone_rwa` 3.6e-05，0.0109；`floquet_period` 1.9e-06，0.145；`t6` 7.1e-05，1.11 | — | `dyson` |
+| `feature_single_shaped_phase_order` | `shaped_sambe` 0.00045，0.351；`period_table` 0.00044，24.9；`dop853` 1e-06，270† | — | `single_tone_gate` |
+| `feature_single_slow_constant` | `slow_envelope` 1.3e-06，0.0198；`dop853` 1.3e-06，5.84 | — | — |
+| `feature_integer_constant_pair` | `dop853` 4.8e-06，8.51 | `floquet` 逾時 | `common_frame`、`multitone_rwa` |
+| `feature_integer_shaped_overlap` | `dop853` 0.00017，0.403 | `multitone_gate` 0.015，60.9† | `common_frame`、`multitone_rwa` |
+| `feature_ftf_mixed_shaped` | `dop853` 8.6e-05，0.446；`multitone_gate` 2.1e-05，51.9 | — | `common_frame`、`multitone_rwa` |
+| `b2-ftf-q2-constant` | `floquet_period` 4.7e-08，0.132；`t6` 0.00014，0.838 | — | `dyson`、`single_tone_rwa` |
+| `b2-ftf-overlap-sampled` | `dop853` 6.2e-05，1.02；`multitone_gate` 2.9e-05，121† | — | `common_frame`、`multitone_rwa` |
+
+`floquet` 在 `feature_integer_constant_pair` 的單次上限是 300 秒。不同場景的秒數不能直接相比。2026-12-12 的共用庫基線（`9265320aa`）已刪除，Git 歷史還在時可從 `6374a1368` 的 `tools/data/family_pareto/summaries/` 取回。當時 `slow_envelope`、B2c 的 `floquet_period` 和 `b2-ftf-overlap-sampled` 的 `multitone_gate` 也超過上限，後來的修正讓三者合格。
 
 ## Family 優勢場景
 
-下表每列對比同一場景下最快的合格對手，CPU／wall 分開。除非另註，數字是整列 [`first_evolve`](../../simulation-benchmark.md#engine-family-pareto-table) 的中位耗時之比；每筆用新 Engine 與空 history。補量的 A/A 是同版、同 VM 各五次的最大配對差，不串接不同 VM 的秒數。表中的 A/A 不是用中位秒數算出。下表記錄量測支持哪些優勢，不是逐族的裁定收據；去留按 [ADR-0096](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時) 的規則。末態差指完整 density 對獨立參考解的最大元素差。B4 的無群組 Integer 比價不是 B4 的 FTF 同浴驗證。
+下表每列對比同一場景下最快的合格對手，CPU／wall 分開。除非另註，數字是整列首次演化的中位耗時之比；每筆用新 Engine 與空 history，不是現行工具的暖跑。已刪除的 26 份舊摘要（共用庫基線 11 份，更早的 15 份）裡，首次與保留 history 的暖跑可比的牆鐘有 98 對，其中 96 對相差在 10% 內，所以這些數字仍可用。補量的 A/A 是同版、同 VM 各五次的最大配對差，不串接不同 VM 的秒數。表中的 A/A 不是用中位秒數算出。下表記錄量測支持哪些優勢，不是逐族的裁定收據；去留按 [ADR-0096](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時) 的規則。末態差指完整 density 對獨立參考解的最大元素差。B4 的無群組 Integer 比價不是 B4 的 FTF 同浴驗證。
 
 | Family | 預設場景與量測版本 | 最快合格對手；快幾倍 CPU／wall | 末態差；A/A CPU／wall |
 | --- | --- | --- | --- |
-| `shaped_sambe` | `feature_single_shaped_long`，單點 52 段 Gaussian；後驗 `00b9b8202` → `f93ee5bfc`，候選 0.3326／0.3327 s。 | `dop853`，同 VM 189.325／189.438 s；[原始基線](summaries/feature_single_shaped_long.md)另有其當時的比價。 | 1.10e-4；0.15%／0.16% |
+| `shaped_sambe` | `feature_single_shaped_long`，單點 52 段 Gaussian；後驗 `00b9b8202` → `f93ee5bfc`，候選 0.3326／0.3327 s。 | `dop853`，同 VM 189.325／189.438 s。 | 1.10e-4；0.15%／0.16% |
 | `period_table` | `feature_period_table_band_reuse`，Integer 96 點各 16 ns Gaussian，0→3 共振，循環八種 σ、同一 gain band；`f93ee5bfc`。 | `dop853` 2.406／2.430 s；候選 1.190／1.199 s，固定與預設走的 `shaped_sambe` 也較慢。 | 7.74e-7；3.85%／3.97% |
-| `floquet_period` | `feature_single_plateau_long`，[B6 初次遷移](b6-floquet-period-evidence.json) `15f1ba46a` → `cd997a1d3`。 | 比 `single_tone_rwa` 少 42.98%／43.00%；比 `t6` 也快。固定 `dyson` 兩版均過不了精度 guard。 | 8.71e-7；兩族最高 6.08%／6.16% |
+| `floquet_period` | `feature_single_plateau_long`，[B6 初次遷移](#b6-初次遷移) `15f1ba46a` → `cd997a1d3`。 | 比 `single_tone_rwa` 少 42.98%／43.00%；比 `t6` 也快。固定 `dyson` 兩版均過不了精度 guard。 | 8.71e-7；兩族最高 6.08%／6.16% |
 | `common_frame` | `feature_common_frame_same_port`，Integer 同一 port 的兩個 32 ns 恆幅 tone；`d64835254`。 | `dop853`；4.781×／4.783× | 1.19e-5；1.20%／1.20% |
 | `multitone_gate` | `feature_multitone_gate_phase_reuse`，Integer 192 點共用一個 24 ns 雙音 Gaussian phase grid；`d64835254`。 | `dop853`；1.726×／1.726× | 1.44e-4；0.87%／0.89% |
 | `single_tone_gate` | `feature_single_tone_gate_long_reuse`，Integer 96 點只改 384 ns 共振 Gaussian 的相位；`d64835254`。 | `shaped_sambe`；13.866×／13.870× | 1.40e-4；0.014%／0.059% |
@@ -59,7 +78,7 @@ B2 的共同跳躍 4→1 和 6→3 可將 4–6 相干轉到 1–3。B3 用 smoo
 | `dyson` | `feature_dyson_ftf_low_power_spectrum`，FTF 32 態，F1 的 1 µs 低功率光譜，兩檔耦合 3.5／7.0 kHz 各 101 點，失諧 ±0.75 MHz；`fad9ed625`。 | `floquet_period`；2.229×／2.227× | 5.4813e-6；3.082%／3.283% |
 | `floquet` | `feature_floquet_integer_stark_plateau`，Integer 20 態，兩音同 port、恆幅 1 µs、不含 ramp。Stokes 比 2↔3 低 100 MHz，0→3 線下移 0.3 MHz，32 點掃移位後的線 ±5 MHz；[B6 重驗](#雙音-floquet-重驗)。 | `dop853`；少 83.31%／83.38% | 1.24445e-6；0.262%／0.273% |
 
-`f93ee5bfc` 的上述兩個重測場景不含同浴群組，後續同浴步長修正不影響比較。`period_table` 勝過預設走的 `shaped_sambe`；52 段恆幅列的 `floquet_period` 勝過預設走的 `single_tone_rwa`。`shaped_sambe`、`single_tone_rwa`、`multitone_rwa` 和 `dyson` 的優勢列中，預設走各自的族，只作對照。B4 的三個 Integer 比較在 `76189de14` → `d64835254` 的同一 Colab CPU High-RAM VM 做，預設仍走各自的族；`b834e6db1` 的單音拆分與步長修正不改這三列。`floquet_period` 的[最終單體重驗](b6-floquet-verification.json)用 `cf530b7df` → `5463f863`，末態差仍為 8.709e-7，耗時變化小於同版 A/A。保留初次重測已證明的優勢，不與另一台 VM 的對手重算比值。
+`f93ee5bfc` 的上述兩個重測場景不含同浴群組，後續同浴步長修正不影響比較。`period_table` 勝過預設走的 `shaped_sambe`；52 段恆幅列的 `floquet_period` 勝過預設走的 `single_tone_rwa`。`shaped_sambe`、`single_tone_rwa`、`multitone_rwa` 和 `dyson` 的優勢列中，預設走各自的族，只作對照。B4 的三個 Integer 比較在 `76189de14` → `d64835254` 的同一 Colab CPU High-RAM VM 做，預設仍走各自的族；`b834e6db1` 的單音拆分與步長修正不改這三列。`floquet_period` 的最終單體重驗用 `cf530b7df` → `5463f863`，末態差仍為 8.709e-7，首次演化 wall 0.0822 → 0.0823 s，小於同版 A/A 的 1.025×。保留初次重測已證明的優勢，不與另一台 VM 的對手重算比值。
 
 ### B7 候選配對
 
@@ -87,7 +106,7 @@ B2 的共同跳躍 4→1 和 6→3 可將 4–6 相干轉到 1–3。B3 用 smoo
 
 ### 單音 B2c 的機制診斷
 
-[B6 初次遷移](b6-floquet-period-evidence.json)在同一 Colab CPU High-RAM VM、同凍結場景和獨立解下，以 `15f1ba46a` → `cd997a1d3` 比較。此場景 24 態，有 261 個同浴群組。固定 `floquet_period` 和預設選路的末態差均從 5.686e-3 降至 4.669e-8。[最終候選](b6-floquet-verification.json) `5463f863` 固定該族仍為 4.669e-8。較早的 `c92439289`／`0ebb73821` 診斷中，移除候選的 transfer 重現舊誤差；舊路徑每周期用到 16 個 substeps 並未實質改善。這個對照只定位 B2c 的缺失轉移，不為其他平頂提供誤差界。
+[B6 初次遷移](#b6-初次遷移)在同一 Colab CPU High-RAM VM、同凍結場景和獨立解下，以 `15f1ba46a` → `cd997a1d3` 比較。此場景 24 態，有 261 個同浴群組。固定 `floquet_period` 和預設選路的末態差均從 5.686e-3 降至 4.669e-8。最終候選 `5463f863` 固定該族仍為 4.669e-8。較早的 `c92439289`／`0ebb73821` 診斷中，移除候選的 transfer 重現舊誤差；舊路徑每周期用到 16 個 substeps 並未實質改善。這個對照只定位 B2c 的缺失轉移，不為其他平頂提供誤差界。
 
 ### B4 固定族的相干轉移
 
@@ -103,23 +122,31 @@ B2 的共同跳躍 4→1 和 6→3 可將 4–6 相干轉到 1–3。B3 用 smoo
 
 ### 雙音 Floquet 重驗
 
-[B6 最終數據](b6-floquet-verification.json)用 `08fd431a` 和 `5463f863` 配對重驗上表 1 µs、32 點的 Integer 平頂。固定 `floquet` 的 CPU／wall 中位從 34.132／34.161 s 降到 33.551／33.569 s，候選仍通過精度並勝過同 VM 的 `dop853` 201.059／201.926 s。`common_frame` 兩版都因精度 guard 拒絕 32 點，未逾時。另一台 VM 的接續檢查只證明兩版各 32/32 點自然走 `floquet`，不取接續的秒數比價。
+B6 最終重驗用 `08fd431a` 和 `5463f863` 配對重驗上表 1 µs、32 點的 Integer 平頂。固定 `floquet` 的 CPU／wall 中位從 34.132／34.161 s 降到 33.551／33.569 s，候選仍通過精度並勝過同 VM 的 `dop853` 201.059／201.926 s。`common_frame` 兩版都因精度 guard 拒絕 32 點，未逾時。另一台 VM 的接續檢查只證明兩版各 32/32 點自然走 `floquet`，不取接續的秒數比價。
 
 ### J1 短恆幅雙音未完成
 
-[B6 同對版本的 J1 重驗](b6-floquet-verification.json)在一台 Colab CPU High-RAM VM 上量兩列 128 ns 恆幅雙音。固定 `floquet` 在兩版都記到兩列 guard 拒絕，也記到一次進入 `periodic_k0` 未返回。兩版 evolve 都達單次 300 s 上限，沒有末態，不能算精度合格或佔優。
+J1 用同一對版本，在一台 Colab CPU High-RAM VM 上量兩列 128 ns 恆幅雙音。固定 `floquet` 在兩版都記到兩列 guard 拒絕，也記到一次進入 `periodic_k0` 未返回。兩版 evolve 都達單次 300 s 上限，沒有末態，不能算精度合格或佔優。
 
 ## 完整 Run 成本與覆蓋
 
 ### 單音完整 Run
 
-[B6 最終比較](b6-floquet-verification.json)是在同一 Colab CPU High-RAM VM 重播 FTF `twotone/freq` 301 點，每相位取暖機後同程序第二次完整 Run，不量 Numba 編譯或快取載入。各相位一次 acquire，預設均走 561 段 `floquet_period`，無雙音 `floquet`。`08fd431a` → `5463f863` 的 wall／core 為 2.777／2.491 → 4.451／4.140 s，即 1.603×／1.662×；同版 A/A 為 1.019×／1.024×。
+B6 最終比較是在同一 Colab CPU High-RAM VM 重播 FTF `twotone/freq` 301 點，每相位取暖機後同程序第二次完整 Run，不量 Numba 編譯或快取載入。各相位一次 acquire，預設均走 561 段 `floquet_period`，無雙音 `floquet`。`08fd431a` → `5463f863` 的 wall／core 為 2.777／2.491 → 4.451／4.140 s，即 1.603×／1.662×；同版 A/A 為 1.019×／1.024×。同一台 VM 上，播放優化前的 `cf530b7df` 是 7.087／6.798 s。
 
-這筆低於 [ADR-0086 的 2× 成本關](../../../docs/adr/0086-simulator-charter.md#成本關與數值精度)，未達 1.2× 目標。使用者 2026-12-16 裁定保留 B6 已驗的整週期重用，剩餘單音成本另案做，不擋本批結案。這個裁定只處置這筆單音成本，不放寬其他場景、family、精度或 guard，也不授權落地。[初次遷移的 2.372× wall](b6-floquet-period-evidence.json)在播放優化前，不能當最終成本。
+這筆低於 [ADR-0086 的 2× 成本關](../../../docs/adr/0086-simulator-charter.md#成本關與數值精度)，未達 1.2× 目標。使用者 2026-12-16 裁定保留 B6 已驗的整週期重用，剩餘單音成本另案做，不擋本批結案。這個裁定只處置這筆單音成本，不放寬其他場景、family、精度或 guard，也不授權落地。[初次遷移的 2.372× wall](#b6-初次遷移)在播放優化前，不能當最終成本。
+
+#### B6 初次遷移
+
+`15f1ba46a` → `cd997a1d3` 讓 `floquet_period` 帶上同浴相干轉移。同一個 301 點 Run 的 wall／core 從 2.178／1.948 升到 5.166／4.920 s，同版 A/A 為 1.051×／1.045×。增加的時間在播放：`floquet_period` 的 apply CPU 從 0.103 升到 2.885 s，prepare CPU 只從 0.497 升到 0.613 s。
+
+沒有同浴群組的 `feature_single_plateau_long` 幾乎不變，首次演化 wall 為 `floquet_period` 0.0495 → 0.0510 s、`single_tone_rwa` 0.0844 → 0.0895 s、`t6` 2.761 → 2.743 s。另外 21 個場景只查預設選路，前後走的算法和末態差都相同。
+
+B6 兩份原始紀錄已刪除，內容有逐筆取樣、輸入 hash 和 Colab run ID。Git 歷史還在時，可從 `6374a1368` 的 `tools/data/family_pareto/b6-floquet-period-evidence.json` 和 `b6-floquet-verification.json` 取回。
 
 ### 雙音完整 Run 覆蓋
 
-沒有確認可重播且自然走雙音 `floquet` 的完整 Run，因此沒有可比較的雙音完整 Run 秒數或 A/A。上述 1 µs 平頂和 J1 是 Engine 證據，不能代用。`08fd431a`、`5463f863` 的 [3×3 AC Stark 路由探測](b6-floquet-verification.json)各完成三次 acquire，各走 90 段 `floquet_period` 和 90 段 `t4`，沒有雙音 `floquet`。舊 census 和歷史 journal 未查到正例；逾時或缺輸入的列不證明該族沒被用到。STIRAP 與 dual-tone reset 缺可重播校準，沒有用合成資料假作完整 Run。
+沒有確認可重播且自然走雙音 `floquet` 的完整 Run，因此沒有可比較的雙音完整 Run 秒數或 A/A。上述 1 µs 平頂和 J1 是 Engine 證據，不能代用。`08fd431a`、`5463f863` 的 3×3 AC Stark 路由探測各完成三次 acquire，各走 90 段 `floquet_period` 和 90 段 `t4`，沒有雙音 `floquet`。舊 census 和歷史 Run 的 98 份選路紀錄裡，沒有一份走過 `floquet`；逾時或缺輸入的列不證明該族沒被用到。STIRAP 與 dual-tone reset 缺可重播校準，沒有用合成資料假作完整 Run。
 
 ### B4 完整 Run 與單體控制
 
@@ -166,26 +193,10 @@ B2 的共同跳躍 4→1 和 6→3 可將 4–6 相干轉到 1–3。B3 用 smoo
 
 `fa3642a24` 的三組 Integer 20 態恆幅雙音，各 11 點，`floquet` 均未通過 checked admission。只有 inspection，沒有凍結或演化，不能用來估耗時、末態差或取代[J1 播放逾時證據](#j1-短恆幅雙音未完成)。
 
-## 歷史場景
-
-舊場景仍可從 index 選取。下面是已發布的歷史摘要入口；同名 JSON 為數字來源。十三張表原在 `3545520dd`、同一協定分場景量測，A 列目前是 `7743f24a` 的重測。隨機恆幅和 Gaussian 相位表並非這十三張，也不在現行預設庫。[當時的比較結論](../../../docs/discussions/2026-11-13-family-dominance-within-tolerance.md)與[隨機相位的取樣限制](../../../docs/discussions/2026-11-14-random-gate-sequence-workloads.md)可用於解讀，不能跨表或跨時段裁定快慢。
-
-| 要找的場景 | 已發布摘要 |
-| --- | --- |
-| Carrier 與 bias | [F](summaries/carrier_sweep.md)、[F-bias045](summaries/carrier_sweep_bias045.md) |
-| Gain、長度、idle | [A](summaries/gain_sweep.md)、[L](summaries/length_sweep.md)、[I](summaries/idle_sweep.md) |
-| Gate 序列的相位、長度與 bias | [N](summaries/gate_sequence.md)、[S](summaries/shaped_gate_sequence.md)、[N-bias045](summaries/gate_sequence_bias045.md)、[N-long](summaries/long_gate_sequence.md)、[S-long](summaries/long_shaped_gate_sequence.md) |
-| 雙 tone 同時驅動與重疊 | [M](summaries/simultaneous_drive.md)、[O1 恆幅](summaries/overlapping_constant_tones.md)、[O2 Gaussian](summaries/overlapping_shaped_tones.md) |
-| 隨機相位 | [恆幅](summaries/random_gate_sequence.md)、[Gaussian](summaries/random_shaped_gate_sequence.md)、[固定相位來源](random_gate_sequences.json) |
-
-F/L/I/N 是各 24 點、21 能階的完整編譯序列，含對齊 gap、readout lead 和 companion 宣告。[單段 kernel 控制](../../family_pareto_kernel_scenes.py)各點只有一個 support，不從序列裁切。[常數雙音價格控制](../../family_pareto_multitone_scenes.py)含 C2b projections、`mtrwa_star_*` 單軸變動及 N=20/100 次相同 support；後者的 absolute start 不同，不代表共用 prepare key。[FTF gate 場景](../../family_pareto_gate_scenes.py)分相同雙音重複與 depth-500 的 gate 混合，後者保留單 tone tail 與 CZ 控制，不是校準 RB。歷史列有 pin 不代表 payload 或參考解仍可重建。
-
 ## 數值與容器契約
 
-共用庫的 v4 gzip 存在 [`scenes/v2-physical-v4`](scenes/v2-physical-v4/)。原 v3 pin 留在 [`indexes/v1-physical-v3`](indexes/v1-physical-v3/)；原 payload 留在 [`scenes/v1-physical-v3`](scenes/v1-physical-v3/) 或同名的共用快取。現行工具拒讀 v3 index 與場景，不自動回退。用[格式歷程](../../../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)選舊 checkout。參考解在共用 benchmark 的 `references/`，不入庫。[Freeze numeric scenes](../../simulation-benchmark.md#freeze-numeric-scenes) 說明如何先重建數值再備解，以及何時能用 `--update-index`，兩項計算各自授權。
+數值檔是 [`scenes/v2-physical-v4`](scenes/v2-physical-v4/) 裡的 gzip，每個場景一個。現行工具只讀這個格式，格式怎麼變的見[格式歷程](../../../docs/storage-format-history/2026-12-30-scene-metadata.md)。參考解在共用 benchmark 的 `references/`，不入庫。[Freeze numeric scenes](../../simulation-benchmark.md#freeze-numeric-scenes) 說明如何先重建數值再備解，以及何時能用 `--update-index`，兩項計算各自授權。
 
-清單釘 `name` 與 physical、oracle、metadata 三個 SHA-256。`physical_sha256` 含 model identity，`oracle_sha256` 依下述 codec 的數值身分計算；metadata 由 tools 解讀，含候選、route、companion 與來源，不能由檔名或容器 bytes 推論。檔名由名稱和 physical／metadata hash 的前 16 碼組成，讀取仍比完整 pin。[Evolution codec 與 reference key](../../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)定義版本、單位、solver 容差交接與 source 關閉責任。
+清單釘 `name` 與 physical、oracle、metadata 三個 SHA-256。`physical_sha256` 含 model identity，`oracle_sha256` 依下述 codec 的數值身分計算；metadata 只記類別和是否預設，由 tools 解讀，不能由檔名或容器 bytes 推論。模型和脈衝參數寫在場景的宣告裡。檔名由名稱和 physical／metadata hash 的前 16 碼組成，讀取仍比完整 pin。[Evolution codec 與 reference key](../../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)定義版本、單位、solver 容差交接與 source 關閉責任。
 
-`feature_single_shaped_long`、`feature_single_shaped_phase_order`、`feature_period_table_band_reuse` 保留刪除 `gate_cache` 前的 metadata pin。以現行 builder 在空目錄查這三列會得到相同 physical／oracle hash，但 metadata hash 不符；預設量測直接讀入庫 payload。若重發，`manifest_sha256` 會變，不能直接和[原基線](summaries/library-baseline.md)比較。等物理本身需要新 pin 時一起更新 metadata。
-
-Physical v3 的[重建證據](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#凍結場景與留下的問題)區分同 pin、改浴須換 pin、以及歷史基準已不能重現三種情況；未命中舊 pin 時停，不用不同 payload 冒充。即使物理宣告未改，改 native thread 或 BLAS 設定也可能改末位、hash 與 key。入庫場景的 producer 使用單原生執行緒與 `OPENBLAS_CORETYPE=Haswell` 作重建對照。
+宣告沒變，重建仍可能差最後一位。不同 CPU 走不同的向量化路徑，執行緒數和 BLAS 核心也有影響，識別碼就跟著變。例如在 Intel Core Ultra 7 258V 上重建，19 個場景的損耗率和相干群組與入庫數值最多差 8.7e-19 /ns，其他欄位相同。所以核對時用 Colab CPU VM、單原生執行緒與 `OPENBLAS_CORETYPE=Haswell`。識別碼不符就停，不用重建的數值冒充入庫的。[Physical v3 的重建證據](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#凍結場景與留下的問題)區分符合原 pin、改浴須換 pin，以及歷史基準已不能重現三種情況。

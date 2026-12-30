@@ -1,7 +1,10 @@
-"""Physical pulse declarations for fixed-model Pareto sequences."""
+"""Physical pulse declarations for scenes on a fixed model."""
 
+from collections.abc import Callable, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass
 from math import isfinite
+from typing import Protocol
 
 import numpy as np
 from zcu_tools.simulate.evolution import (
@@ -14,6 +17,20 @@ from zcu_tools.simulate.evolution import (
     SecularModel,
     TimelineBatch,
 )
+
+from tools.family_pareto_inputs import SceneDeclaration
+
+CONSTANT = EnvelopeSpec("constant")
+
+PHASE_STEP_RAD = 2.39996322
+"""Phase step between scan points that repeats no phase a cache could reuse."""
+
+
+def gaussian(duration_ns: float, sigma_ns: float, knots: int) -> EnvelopeSpec:
+    """Return a centered unit Gaussian sampled at knots even times."""
+    times = np.linspace(0.0, duration_ns, knots)
+    values = np.exp(-0.5 * ((times - duration_ns / 2) / sigma_ns) ** 2)
+    return EnvelopeSpec("sampled", values.astype(complex), times)
 
 
 @dataclass(frozen=True)
@@ -38,28 +55,71 @@ class FeaturePulse:
     envelope: EnvelopeSpec
 
 
+Shot = tuple[FeaturePulse, ...]
+
+
+class FixedModel(Protocol):
+    """Model parameters written in the scene module, independent of lab settings."""
+
+    @property
+    def dc_level(self) -> FluxLevel:
+        """The flux level that sets the bath and calibrates the pulses."""
+        ...
+
+    def source(self) -> ModelSource:
+        """Build a fresh model and its initial density; the caller closes it."""
+        ...
+
+
+def fixed_scene(
+    model: FixedModel,
+    points: Sequence[Shot] | Callable[[SecularModel], Sequence[Shot]],
+    end_ns: float,
+    *,
+    flux_waveform: FluxWaveform | None = None,
+) -> SceneDeclaration:
+    """Build the scene that plays points on model, each shot ending at end_ns.
+
+    points may be a function of the energy-basis model at the DC level, for
+    pulses set by an absolute carrier. The caller closes the source of the
+    returned scene; on failure it is closed here. feature_batch describes the
+    other arguments and the errors.
+    """
+    with ExitStack() as stack:
+        source = model.source()
+        stack.callback(source.close)
+        batch = feature_batch(
+            source,
+            points(source.model(model.dc_level)) if callable(points) else points,
+            level=model.dc_level,
+            end_ns=end_ns,
+            flux_waveform=flux_waveform,
+        )
+        stack.pop_all()
+    return SceneDeclaration(source, batch)
+
+
 def feature_batch(
     source: ModelSource,
-    pulses: tuple[FeaturePulse, ...],
+    points: Sequence[Shot],
     *,
     level: FluxLevel,
     end_ns: float,
-    additional_points: tuple[tuple[FeaturePulse, ...], ...] = (),
     flux_waveform: FluxWaveform | None = None,
 ) -> TimelineBatch:
     """Build a physical timeline without a program compiler or readout controls.
 
-    source supplies the model at level and the DC-basis initial density. pulses
-    is the first shot; additional_points supplies further independent shots in
-    order, with the same number of pulse slots and port per slot. In each shot,
-    overlapping pulses add and intervals with no active pulse are idle. end_ns
-    is the common evaluation time and may include trailing idle. Empty pulse
-    tuples declare undriven shots. flux_waveform optionally supplies absolute
-    flux samples in shot order; source must then hold the exact Hamiltonian
-    expansion. level still sets the bath and the pulse calibration, even when
-    the waveform varies. Invalid slots, waveform, timing, port, transition,
-    carrier or zero matrix element raises ValueError. Missing expansion raises
-    ValueError. The caller retains source ownership; no evolution runs.
+    source supplies the model at level and the DC-basis initial density. points
+    holds independent shots in order, with the same number of pulse slots and
+    port per slot. In each shot, overlapping pulses add and intervals with no
+    active pulse are idle. end_ns is the common evaluation time and may include
+    trailing idle. Empty shots are undriven. flux_waveform optionally supplies
+    absolute flux samples in shot order; source must then hold the exact
+    Hamiltonian expansion. level still sets the bath and the pulse calibration,
+    even when the waveform varies. Invalid slots, waveform, timing, port,
+    transition, carrier or zero matrix element raises ValueError. Missing
+    expansion raises ValueError. The caller retains source ownership; no
+    evolution runs.
     """
     if not isfinite(end_ns) or end_ns <= 0:
         raise ValueError("feature end_ns must be positive and finite")
@@ -67,7 +127,6 @@ def feature_batch(
         # Reject a missing expansion here; the timeline only stores the waveform.
         source.flux_expansion()
     model = source.model(level)
-    points = (pulses, *additional_points)
     tracks = tuple(
         _pulse_track(model, slot, end_ns) for slot in zip(*points, strict=True)
     )

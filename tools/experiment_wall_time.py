@@ -1,4 +1,7 @@
-"""Record simulated experiment Run wall times and acquire stages."""
+"""Record simulated experiment Run wall times and acquire stages.
+
+A batch directory holds one report and everything needed to finish it later.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +9,7 @@ import argparse
 import faulthandler
 import math
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -15,8 +19,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, sleep
 from types import FrameType
 from typing import TYPE_CHECKING, Protocol
 
@@ -40,7 +45,6 @@ from tools._entry_fixture import (
     use_fixture_point,
 )
 from tools._experiment_wall_time_inputs import (
-    Extrapolation,
     Manifest,
     Sources,
     SpeedMetric,
@@ -48,16 +52,16 @@ from tools._experiment_wall_time_inputs import (
 )
 from tools._experiment_wall_time_report import (
     BatchPlan,
-    JournalUsageError,
+    PlannedScene,
     Row,
     RunStart,
     assemble_report,
+    batch_changes,
     new_row,
     read_plan,
-    reusable_rows,
+    unresolved_scenes,
     write_json,
 )
-from tools._experiment_wall_time_workload import record_workload
 from tools.analyze_routing_telemetry import (
     AcquireInput,
     MaterializeInput,
@@ -79,8 +83,7 @@ class WallTimeCase:
 
     overrides maps canonical field paths to JSON values. Empty keeps all Open
     defaults. Apply a nonempty mapping as one atomic Form write. metric
-    identifies the speed denominator; extrapolation declares any shortfall
-    from the full workload, or None when no estimate is requested.
+    identifies the speed denominator.
     """
 
     scene_id: str
@@ -89,7 +92,6 @@ class WallTimeCase:
     point: str
     overrides: Mapping[FormWritePath, JsonValue]
     metric: SpeedMetric
-    extrapolation: Extrapolation | None
 
 
 @dataclass(frozen=True)
@@ -441,7 +443,7 @@ def _measure_run(
     owner: _RunOwner,
     record_attempt: _RecordAttempt,
 ) -> None:
-    # ADR-0078: this tool measures the original Open/Run path, not a simulator test.
+    # ADR-0096: this tool measures the original Open/Run path, not a simulator test.
     from zcu_tools.gui.app.measure.events.run import RunFinishedPayload
 
     def enable_telemetry(settings: FTFSettings) -> FTFSettings:
@@ -619,7 +621,7 @@ def _measure_attempt(
     batch.cold_next = False
     try:
         dispatched = run.start()
-        deadline = dispatched.monotonic_s + batch.timeout_s
+        deadline = dispatched.monotonic_s + batch.plan["row_timeout_s"]
         observed = run.wait_until(deadline, batch.stop.requested)
     except KeyboardInterrupt:
         batch.stop.request()
@@ -631,7 +633,7 @@ def _measure_attempt(
         raise _InterruptedBatch
     row["started_at"] = dispatched.utc
     if observed is None or observed.monotonic_s > deadline:
-        row.update(status="timeout", wall_s_lower_bound=batch.timeout_s)
+        row.update(status="timeout", wall_s_lower_bound=batch.plan["row_timeout_s"])
         _finish_timeout(run, location, row, batch.stop)
         return
     row["finished_at"] = observed.utc
@@ -641,8 +643,8 @@ def _measure_attempt(
         return
     row["wall_s"] = observed.monotonic_s - dispatched.monotonic_s
     _add_breakdown(row, summarize_acquires(location / "telemetry"))
-    result = None if case.metric.kind == "shots" else run.result()
-    record_workload(row, result, case.metric, case.extrapolation, case.overrides)
+    if case.metric.kind == "scan":
+        row["point_count"] = case.metric.point_count(run.result())
     row["status"] = "ok" if row["breakdown"] == "complete" else "missing_breakdown"
     write_json(location / "row.json", row)
 
@@ -664,6 +666,68 @@ def _worker_count(raw: str) -> int:
     if workers < 1:
         raise argparse.ArgumentTypeError("worker count must be at least 1")
     return workers
+
+
+def _missing_adapter(adapter: str, scene_id: str) -> Row:
+    return new_row(
+        scene_id,
+        adapter,
+        None,
+        "missing_adapter",
+        f"Exact adapter {adapter!r} is not registered. "
+        "Maintainer: update or remove the stale scene in the manifest.",
+    )
+
+
+def _check_mode(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Exit 2 for options that the chosen mode would ignore."""
+    settings = {
+        "--select": args.select,
+        "--workers": args.workers,
+        "--row-timeout": args.row_timeout,
+    }
+    if args.resume is not None:
+        extra = settings | {
+            "--output": args.output,
+            "--report-only": args.report_only or None,
+        }
+        if given := [name for name, value in extra.items() if value is not None]:
+            parser.error(
+                f"--resume uses the batch's own settings, drop {', '.join(given)}"
+            )
+    if args.report_only and (
+        args.output is None or args.select or args.flame is not None
+    ):
+        parser.error(
+            "--report-only requires --output and does not accept --select or --flame"
+        )
+    if args.flame is not None and args.flame.exists():
+        parser.error(f"--flame would replace {args.flame}")
+
+
+def _record_flame(
+    py_spy: str, svg: Path, output: Path, plan: BatchPlan, stop: _Interruption
+) -> int:
+    """Run the prepared batch in a child under py-spy and judge it from its journal.
+
+    py-spy does not pass on the exit status of the program it profiles.
+    """
+    svg.parent.mkdir(parents=True, exist_ok=True)
+    command = [py_spy, "record", "--function", "--rate", "100", "--output", str(svg)]
+    command += ["--", sys.executable, "-m", "tools.experiment_wall_time"]
+    with subprocess.Popen([*command, "--resume", str(output)]) as process:
+        while process.poll() is None:
+            if stop.requested():
+                # On SIGINT py-spy writes its graph and ends the child.
+                process.send_signal(signal.SIGINT)
+                break
+            sleep(0.2)
+    all_resolved = assemble_report(output, plan)
+    print(output)
+    if not svg.is_file():
+        print(f"py-spy wrote no flame graph to {svg}", file=sys.stderr)
+        return 1
+    return 0 if all_resolved else 3
 
 
 def _recover_report(output: Path) -> int:
@@ -694,7 +758,10 @@ def main(
     for incomplete, not_run or missing_adapter rows. KeyboardInterrupt stops and reports from
     the journal under the same rule. Usage errors exit 2; setup and I/O errors
     propagate. --report-only rebuilds reports without discovery or dispatch.
-    --resume-from retains resolved rows with matching commit and input hashes.
+    --resume finishes a batch in its own directory with its own settings. It
+    exits 2 and names the differences if the commit or an input has changed.
+    --flame runs the batch in a child process under py-spy and gives the exit
+    code of its report. It returns 1 without py-spy or when no graph appears.
     """
 
     def make_inventory(owner: _RunOwner) -> Inventory:
@@ -725,7 +792,6 @@ def _main(
     parser.add_argument(
         "--row-timeout",
         type=_row_timeout,
-        default=_DEFAULT_ROW_TIMEOUT_S,
         metavar="SECONDS",
         help=(
             f"deadline from Run dispatch (default {_DEFAULT_ROW_TIMEOUT_S:g} s; "
@@ -735,7 +801,6 @@ def _main(
     parser.add_argument(
         "--workers",
         type=_worker_count,
-        default=1,
         metavar="N",
         help="parallel FTF workers per experiment (default 1)",
     )
@@ -745,17 +810,23 @@ def _main(
         help="rebuild reports from an existing --output",
     )
     parser.add_argument(
-        "--resume-from",
+        "--resume",
         type=Path,
-        help="retain resolved rows from an existing batch journal",
+        metavar="DIR",
+        help="finish a stopped batch in its own directory, with its own settings",
+    )
+    parser.add_argument(
+        "--flame", type=Path, metavar="SVG", help="also draw a flame graph with py-spy"
     )
     args = parser.parse_args(argv)
+    _check_mode(parser, args)
     if args.report_only:
-        if args.output is None or args.select or args.resume_from is not None:
-            parser.error(
-                "--report-only requires --output and does not accept --select or --resume-from"
-            )
         return _recover_report(args.output)
+    flame: Path | None = args.flame
+    py_spy = shutil.which("py-spy")
+    if flame is not None and py_spy is None:
+        print("--flame needs py-spy: uv tool install py-spy", file=sys.stderr)
+        return 1
     sources = Sources(data_dir)
     manifest_bytes = sources.manifest.read_bytes()
     try:
@@ -763,71 +834,55 @@ def _main(
         selected = manifest.select(args.select or ())
     except ValueError as exc:
         parser.error(str(exc))
-    owner.workers = args.workers
     commit = owner.commit = read_commit()
-    inventory = make_inventory(owner)
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
-    output = args.output or (_OUTPUT_ROOT / f"{commit}-{timestamp}")
-    by_id = {scene.scene_id: scene for scene in manifest.scenes}
-    available = {
-        scene.scene_id: scene.adapter
-        for scene in manifest.scenes
-        if scene.adapter in inventory.adapters
-    }
-    plan = BatchPlan(
-        format_version=4,
+    current = BatchPlan(
+        format_version=5,
         commit=commit,
         inputs=sources.hashes(manifest_bytes=manifest_bytes),
-        manifest_scenes=len(by_id),
-        scenes={},
+        workers=args.workers or 1,
+        row_timeout_s=args.row_timeout or _DEFAULT_ROW_TIMEOUT_S,
+        manifest_scenes=len(manifest.scenes),
+        scenes=_planned_scenes(manifest, selected),
     )
-    try:
-        reused = (
-            {}
-            if args.resume_from is None
-            else reusable_rows(args.resume_from, plan, available)
-        )
-    except JournalUsageError as exc:
-        parser.error(str(exc))
-    plan["scenes"] = {
-        scene_id: {
-            "adapter": by_id[scene_id].adapter,
-            "directory": f"cases/{index:03d}",
-            "metric_kind": by_id[scene_id].metric.kind,
-        }
-        for index, scene_id in enumerate(sorted(selected | reused.keys()), start=1)
-    }
-    output.mkdir(parents=True)
-    write_json(output / "batch.json", plan)
-    for scene_id, planned in plan["scenes"].items():
-        row = reused.get(scene_id)
-        if scene_id not in available:
-            adapter = planned["adapter"]
-            row = new_row(
-                scene_id,
-                adapter,
-                None,
-                "missing_adapter",
-                f"Exact adapter {adapter!r} is not registered. "
-                "Maintainer: update or remove the stale scene in the manifest.",
+    if args.resume is None:
+        timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+        output, plan = args.output or (_OUTPUT_ROOT / f"{commit}-{timestamp}"), current
+    else:
+        output, plan = args.resume, read_plan(args.resume)
+        if changes := batch_changes(plan, current):
+            parser.error(
+                f"cannot resume, changed since the batch: {'; '.join(changes)}"
             )
-        if row is not None:
-            location = output / planned["directory"]
-            location.mkdir(parents=True)
-            write_json(location / "row.json", row)
-    return _run_batch(
-        inventory,
-        manifest,
-        data_dir,
-        _Batch(output, plan, args.row_timeout, stop),
-    )
+    owner.workers = plan["workers"]
+    # Load the lab before creating the directory: a failure must not leave an empty batch.
+    if flame is not None and py_spy is not None:
+        # The profiled child loads the lab, so this process does not.
+        run = partial(_record_flame, py_spy, flame, output, plan, stop)
+    else:
+        batch = _Batch(output, plan, stop)
+        run = partial(_run_batch, make_inventory(owner), manifest, data_dir, batch)
+    if args.resume is None:
+        output.mkdir(parents=True)
+        write_json(output / "batch.json", plan)
+    return run()
+
+
+def _planned_scenes(manifest: Manifest, selected: set[str]) -> dict[str, PlannedScene]:
+    scenes = {scene.scene_id: scene for scene in manifest.scenes}
+    return {
+        scene_id: {
+            "adapter": scenes[scene_id].adapter,
+            "directory": f"cases/{index:03d}",
+            "metric_kind": scenes[scene_id].metric.kind,
+        }
+        for index, scene_id in enumerate(sorted(selected), start=1)
+    }
 
 
 @dataclass
 class _Batch:
     output: Path
     plan: BatchPlan
-    timeout_s: float
     stop: _Interruption
     cold_next: bool = True
 
@@ -841,30 +896,30 @@ def _run_batch(
     output = batch.output
     by_id = {scene.scene_id: scene for scene in manifest.scenes}
     try:
-        for scene_id, planned in batch.plan["scenes"].items():
+        for scene_id in unresolved_scenes(output, batch.plan):
             if batch.stop.requested():
                 break
-            directory = planned["directory"]
-            if (output / directory / "row.json").is_file():
-                continue
+            directory = batch.plan["scenes"][scene_id]["directory"]
+            if (output / directory).exists():
+                # An unfinished attempt of a stopped batch; this Run replaces it.
+                shutil.rmtree(output / directory)
             scene = by_id[scene_id]
-            if scene.ftf_exclusion is not None:
-                row = new_row(
-                    scene_id, scene.adapter, None, "not_runnable", scene.ftf_exclusion
-                )
+            if scene.adapter not in inventory.adapters:
                 (output / directory).mkdir(parents=True)
-                write_json(output / directory / "row.json", row)
-            else:
-                case = WallTimeCase(
-                    scene_id,
-                    scene.adapter,
-                    manifest.entry,
-                    manifest.point,
-                    {override.path: override.value for override in scene.overrides},
-                    scene.metric,
-                    scene.extrapolation,
+                write_json(
+                    output / directory / "row.json",
+                    _missing_adapter(scene.adapter, scene_id),
                 )
-                _case_row(inventory, case, data_dir, batch, directory)
+                continue
+            case = WallTimeCase(
+                scene_id,
+                scene.adapter,
+                manifest.entry,
+                manifest.point,
+                {override.path: override.value for override in scene.overrides},
+                scene.metric,
+            )
+            _case_row(inventory, case, data_dir, batch, directory)
     except KeyboardInterrupt:
         batch.stop.request()
     except (_InterruptedBatch, _RunCannotContinue):
