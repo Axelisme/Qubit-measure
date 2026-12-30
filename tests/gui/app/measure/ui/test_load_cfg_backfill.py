@@ -94,7 +94,7 @@ def test_mcp_tab_open_from_file_loads_the_result_into_a_new_active_tab(
 ) -> None:
     monkeypatch.setenv("ZCU_MCP_CALL_LOG", "0")
     monkeypatch.setattr("zcu_tools.mcp.measure.tools_lifecycle.status", lambda *_: {})
-    ctrl, window, state, previous = app
+    ctrl, window, _state, previous = app
     remote = RemoteControlAdapter(
         controller=ctrl,
         opts=ControlOptions(port=0),
@@ -115,7 +115,7 @@ def test_mcp_tab_open_from_file_loads_the_result_into_a_new_active_tab(
             },
         )["tab_id"]
         assert tab != previous
-        assert state.active_tab_id == tab
+        assert window.get_view_snapshot()["active_tab_id"] == tab
         summary = invoke(
             "rpc_call", {"method": "tab.snapshot", "params": {"tab_id": tab}}
         )["tabs"][0]
@@ -131,7 +131,7 @@ def test_failed_mcp_load_restores_non_neighbor_visible_tab(
 ) -> None:
     monkeypatch.setenv("ZCU_MCP_CALL_LOG", "0")
     monkeypatch.setattr("zcu_tools.mcp.measure.tools_lifecycle.status", lambda *_: {})
-    ctrl, window, state, focused = app
+    ctrl, window, _state, focused = app
     middle = ctrl.tab_control.new_tab("demo")
     neighbor = ctrl.tab_control.new_tab("demo")
     old_tabs = tuple(ctrl.tab_control.list_tab_ids())
@@ -142,7 +142,6 @@ def test_failed_mcp_load_restores_non_neighbor_visible_tab(
         if widget.count() == 3 and isinstance(widget.widget(0), ExpTabWidget)
     )
     tabs.setCurrentIndex(0)
-    assert state.active_tab_id == focused
     assert window.get_view_snapshot()["active_tab_id"] == focused
 
     remote = RemoteControlAdapter(
@@ -165,7 +164,6 @@ def test_failed_mcp_load_restores_non_neighbor_visible_tab(
                 },
             )
         assert tuple(ctrl.tab_control.list_tab_ids()) == old_tabs
-        assert state.active_tab_id == focused
         assert tabs.currentIndex() == 0
     finally:
         bridge.disconnect()

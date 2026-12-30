@@ -299,7 +299,6 @@ class State(SessionState):
     def __init__(self, ctx: SessionEnv) -> None:
         super().__init__(ctx)
         self.tabs: dict[str, Session[Any, Any, Any, Any]] = {}
-        self.active_tab_id: str | None = None
         self.running_tab_id: str | None = None
         self._startup_active = False
 
@@ -330,8 +329,6 @@ class State(SessionState):
         # closed tab now reads as version 0 (gone) and the guard blocks.
         self.version.drop(f"tab:{tab_id}")
         self.version.drop_prefix(f"tab:{tab_id}:")
-        if self.active_tab_id == tab_id:
-            self.active_tab_id = None
         if self.running_tab_id == tab_id:
             self.running_tab_id = None
         return retired
@@ -401,13 +398,6 @@ class State(SessionState):
             )
         logger.debug("reorder_tabs: tab_ids=%r", new_order)
         self.tabs = {tab_id: self.tabs[tab_id] for tab_id in new_order}
-
-    def set_active_tab(self, tab_id: str) -> None:
-        self._assert_owner()
-        if tab_id not in self.tabs:
-            raise KeyError(f"tab_id {tab_id!r} not found")
-        logger.debug("set_active_tab: tab_id=%r", tab_id)
-        self.active_tab_id = tab_id
 
     @staticmethod
     def _retired_run(tab: Session[Any, Any, Any, Any]) -> RetiredRunResource:

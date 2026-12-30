@@ -33,7 +33,8 @@ class MethodSpec:
     ``timeout_seconds`` is the main-thread handler budget. ``params`` is the
     parameter contract used both for runtime validation (dispatch/service) and
     the input schema published in ``rpc.catalog``. ``readonly`` explicitly
-    exempts queries from application holder checks; it defaults to False,
+    exempts a method that changes no application state, a query or a change of
+    what the window shows, from application holder checks; it defaults to False,
     including mixed read/command methods. Control management and catalog are
     always callable, with their own command-specific admission rules.
 

@@ -62,7 +62,7 @@ def h_tab_set_active(
 ) -> Mapping[str, object]:
     tab_id = str(params["tab_id"])
     require_tab(adapter, tab_id)
-    adapter.tab_control.set_active_tab(tab_id)
+    adapter.render_view.select_tab_pane(tab_id, None)
     return {"ok": True}
 
 
@@ -81,7 +81,6 @@ def h_tab_list_all(
     ]
     return {
         "tabs": tabs,
-        # The visible tab. State keeps the last tab chosen while the GUI had control.
         "active_tab_id": adapter.render_view.get_view_snapshot()["active_tab_id"],
         "running_tab_id": running_tab_id,
     }

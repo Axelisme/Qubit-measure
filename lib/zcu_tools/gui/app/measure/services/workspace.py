@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from pydantic import JsonValue, TypeAdapter
 
 from zcu_tools.gui.app.measure.events.tab import (
-    TabActivatedPayload,
     TabAddedPayload,
     TabClosedPayload,
 )
@@ -47,18 +46,19 @@ class WorkspaceService:
         adapter_name: str,
         *,
         input: TabInput | None = None,
-        allow_factory_failure: bool = False,
+        from_file: bool = False,
     ) -> str:
-        """Create, activate and announce a tab using current global sources.
+        """Create and announce a tab using current global sources.
 
         Owner-only; input is optional opaque authored Form JSON. The tab/form
         owner restores compatible paths, logs discards and rejects malformed JSON
         before publication. Caller retains input, GUI owns the new tab. Source or
         default-cfg failure publishes no tab fact. Only open_tab_from_file sets
-        allow_factory_failure to retain a history tab without a Form; template
-        binding and defaults still fail before publication.
+        from_file: the history tab is kept without a Form and announced behind
+        the visible tab. Template binding and defaults still fail before
+        publication.
         """
-        if allow_factory_failure:
+        if from_file:
             tab_id = self._tabs.new_tab(adapter_name, allow_factory_failure=True)
         else:
             tab_id = (
@@ -66,9 +66,10 @@ class WorkspaceService:
                 if input is None
                 else self._tabs.new_tab(adapter_name, input=input)
             )
-        self._state.set_active_tab(tab_id)
         self._bus.emit(
-            TabAddedPayload(tab_id=tab_id, adapter_name=adapter_name),
+            TabAddedPayload(
+                tab_id=tab_id, adapter_name=adapter_name, show=not from_file
+            ),
         )
         return tab_id
 
@@ -77,12 +78,6 @@ class WorkspaceService:
             raise RuntimeError("Cannot close a busy tab")
         self._tabs.close_tab(tab_id)
         self._bus.emit(TabClosedPayload(tab_id=tab_id))
-
-    def set_active_tab(self, tab_id: str) -> None:
-        previous = self._state.active_tab_id
-        self._state.set_active_tab(tab_id)
-        if previous != tab_id:
-            self._bus.emit(TabActivatedPayload(tab_id=tab_id))
 
     def reorder_tabs(self, tab_ids: Sequence[str]) -> None:
         self._state.reorder_tabs(tab_ids)
@@ -95,12 +90,6 @@ class WorkspaceService:
         A history tab without a Form is captured with form_input None.
         """
         tabs = list(self._state.tabs.items())
-        tab_ids = [tab_id for tab_id, _ in tabs]
-        active_tab_index = (
-            tab_ids.index(self._state.active_tab_id)
-            if self._state.active_tab_id in tab_ids
-            else None
-        )
         payload_tabs = tuple(
             WorkspaceTab(
                 adapter_name=tab.adapter_name,
@@ -112,7 +101,7 @@ class WorkspaceService:
             )
             for _, tab in tabs
         )
-        return WorkspaceSnapshot(tabs=payload_tabs, active_tab_index=active_tab_index)
+        return WorkspaceSnapshot(tabs=payload_tabs)
 
     def apply_session(self, session: WorkspaceSnapshot) -> RestoreReport:
         """Create fresh resources and recursively restore shared FormInput JSON.
@@ -124,10 +113,10 @@ class WorkspaceService:
         unfinished/invalid input remains editable. The caller owns the detached
         snapshot; this command does not read or write files.
         """
-        restored_by_index: dict[int, str] = {}
+        restored = 0
         rejected: list[RestoreIssue] = []
         dropped: list[RestoreDroppedInputs] = []
-        for index, persisted_tab in enumerate(session.tabs):
+        for persisted_tab in session.tabs:
             try:
                 tab_id = self._tabs.new_tab(
                     persisted_tab.adapter_name, from_dict=persisted_tab
@@ -144,7 +133,7 @@ class WorkspaceService:
             paths = self._tabs.dropped_input_paths(tab_id)
             if paths:
                 dropped.append(RestoreDroppedInputs(persisted_tab.adapter_name, paths))
-            restored_by_index[index] = tab_id
+            restored += 1
             self._bus.emit(
                 TabAddedPayload(
                     tab_id=tab_id,
@@ -152,12 +141,8 @@ class WorkspaceService:
                 ),
             )
 
-        if session.active_tab_index is not None:
-            active_tab_id = restored_by_index.get(session.active_tab_index)
-            if active_tab_id is not None:
-                self._state.set_active_tab(active_tab_id)
         return RestoreReport(
-            restored_tabs=len(restored_by_index),
+            restored_tabs=restored,
             rejected_tabs=tuple(rejected),
             dropped_inputs=tuple(dropped),
         )

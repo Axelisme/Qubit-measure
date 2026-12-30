@@ -303,7 +303,6 @@ def test_native_open_file_rpc_retains_history_after_explicit_context_read(
         path = session.native_data_path
         history = metadata_from_container(load(path))
         events = session.entry.ledger.events()
-        session.state.set_active_tab("tab")
         if unbound_capture:
             install_unbound_saved_capture(session)
         request = {"adapter_name": "saving", "data_path": str(path)}
@@ -330,17 +329,15 @@ def test_native_open_file_rpc_retains_history_after_explicit_context_read(
         assert tab.run.confirmed_run_id is None
         assert tab.run.parameters is not None
         assert tab.run.storage is None
-        assert session.state.active_tab_id == new_id
         assert session.entry.ledger.events() == events
         assert_loaded_file_offers_no_data_to_save(session, sock, new_id, path)
 
 
 @pytest.mark.parametrize("unbound_capture", [False, True])
-def test_unreadable_native_open_file_restores_previous_tab_and_focus(
+def test_unreadable_native_open_file_leaves_the_open_tabs_alone(
     tmp_path: Path, qapp: QApplication, unbound_capture: bool
 ) -> None:
     with native_save_rpc(tmp_path, qapp) as (session, sock):
-        session.state.set_active_tab("tab")
         previous = session.state.get_tab("tab").run
         before = session.state.list_tab_ids()
         events = session.entry.ledger.events()
@@ -357,7 +354,6 @@ def test_unreadable_native_open_file_restores_previous_tab_and_focus(
         assert reply["ok"] is False
         assert reply["error"]["reason"] == "data_file_read_failed"
         assert session.state.list_tab_ids() == before
-        assert session.state.active_tab_id == "tab"
         assert session.state.get_tab("tab").run is previous
         assert session.entry.ledger.events() == events
 

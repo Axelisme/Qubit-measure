@@ -34,6 +34,16 @@ Local 操作者仍能按量測或裝置的 Stop：先鎖定為 Local，再請求
 
 **依據。** 使用者 2026-10-12 裁定預設需持權、只標唯讀，2026-10-15 裁定 dialog 只提供 setter，2026-10-18 覆核由 Measure 主窗同步唯讀。嵌入 Measure 的 workflow Stop 沿用 reclaim 由 advisor 2026-10-22 代裁，仍待使用者覆核。
 
+### 看與改
+
+**規則。** 控制權只管改，不管看。切換分頁、切換分頁內的 Run 或 Analysis 等頁面、在實驗與 workflow 之間切換，以及縮放，都是看。不論誰持有控制權，本機操作者和 agent 隨時都能看。看到哪裡只存在畫面，State 不記。開關分頁、排序、改草稿、Run 與寫回是改，只有 holder 能做，結果記在 State。
+
+State 若另記一份目前分頁，持權規則會擋住它的更新，它就和畫面脫節。Agent 要切到 State 以為已在顯示的分頁時，會收到成功的回覆，畫面卻沒有切換。所以遠端的切換分頁直接命令視窗，查詢目前分頁也直接問視窗。
+
+開啟具名視窗與取圖不在此列，仍要 holder，見 [ADR-0068〈Measure 具名視窗〉](0068-remote-transport.md#measure-具名視窗)。
+
+**依據。** 使用者 2026-12-30 裁定。
+
 ### Measure Predictor
 
 **規則。** Predictor 在 Remote 可開啟與檢視，由 Measure 主窗同步設唯讀。本機唯讀限制編輯或寫出模型與圖表，不限制檢視。哪些圖表按鈕仍可用，見 [Measure Qt views 的 Predictor 行為](../../lib/zcu_tools/gui/app/measure/ui/README.md)。

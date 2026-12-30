@@ -98,15 +98,6 @@ def test_add_tab_duplicate_raises():
         _add_tab(state, "t1", dup_adapter)
 
 
-def test_remove_tab_clears_active_tab_id():
-    state = State(_make_ctx())
-    adapter = _make_adapter()
-    _add_tab(state, "t1", adapter)
-    state.set_active_tab("t1")
-    state.remove_tab("t1")
-    assert state.active_tab_id is None
-
-
 def test_remove_busy_tab_raises():
     state = State(_make_ctx())
     adapter = _make_adapter()
@@ -114,12 +105,6 @@ def test_remove_busy_tab_raises():
     state.set_tab_analyzing("t1", analyzing=True)
     with pytest.raises(RuntimeError, match="busy tab"):
         state.remove_tab("t1")
-
-
-def test_set_active_tab_unknown_raises():
-    state = State(_make_ctx())
-    with pytest.raises(KeyError):
-        state.set_active_tab("nonexistent")
 
 
 def test_reorder_tabs_changes_order_without_replacing_sessions():
@@ -131,7 +116,6 @@ def test_reorder_tabs_changes_order_without_replacing_sessions():
     t1 = state.get_tab("t1")
     t2 = state.get_tab("t2")
     t3 = state.get_tab("t3")
-    state.set_active_tab("t2")
     state.set_tab_running("t3", running=True)
 
     state.reorder_tabs(["t3", "t1", "t2"])
@@ -140,7 +124,6 @@ def test_reorder_tabs_changes_order_without_replacing_sessions():
     assert state.get_tab("t1") is t1
     assert state.get_tab("t2") is t2
     assert state.get_tab("t3") is t3
-    assert state.active_tab_id == "t2"
     assert state.running_tab_id == "t3"
 
 

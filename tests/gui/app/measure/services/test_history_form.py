@@ -36,8 +36,7 @@ def test_open_history_retains_native_data_when_factory_has_no_source(
     metadata = write_native_file(path, tag="test/saving", gain=0.9)
     with history_controller(tmp_path) as ctrl:
         outcome = ctrl.tab_control.open_tab_from_file("history", str(path))
-        tab_id = ctrl.tab_control.get_active_tab_id()
-        assert tab_id is not None
+        tab_id = outcome.tab_id
         snapshot = ctrl.tab_control.get_tab_snapshot(tab_id)
         assert snapshot.run is not None
         record = snapshot.run.result
@@ -68,9 +67,7 @@ def test_unavailable_reset_updates_nonfactory_error_and_reraises_without_a_form(
     path = tmp_path / "history.h5"
     write_native_file(path, tag="test/saving")
     with history_controller(tmp_path) as ctrl:
-        ctrl.tab_control.open_tab_from_file("history", str(path))
-        tab_id = ctrl.tab_control.get_active_tab_id()
-        assert tab_id is not None
+        tab_id = ctrl.tab_control.open_tab_from_file("history", str(path)).tab_id
         resource = ctrl.cfg_resources.lookup(tab_id)
         install_history_context(ctrl)
         publish_history_pulse(ctrl, "template")
@@ -92,9 +89,7 @@ def test_history_reset_reads_before_installing_the_first_form(
     write_native_file(path, tag="test/saving")
     with history_controller(tmp_path) as ctrl:
         install_history_context(ctrl)
-        ctrl.tab_control.open_tab_from_file("history", str(path))
-        tab = ctrl.tab_control.get_active_tab_id()
-        assert tab is not None
+        tab = ctrl.tab_control.open_tab_from_file("history", str(path)).tab_id
         publish_history_pulse(ctrl, "history")
         bias = SnapshotDevice()
         ctrl.session_services.device.register_device("bias", bias)
@@ -146,12 +141,10 @@ def test_rejected_history_load_removes_partial_tab_and_restores_focus(
         write_native_file(bad, tag="wrong/tag" if failure == "tag" else "test/saving")
     with history_controller(tmp_path) as ctrl:
         ctrl.tab_control.open_tab_from_file("history", str(valid))
-        previous = ctrl.tab_control.get_active_tab_id()
         before = ctrl.tab_control.list_tab_ids()
         with pytest.raises(LoadDataError):
             ctrl.tab_control.open_tab_from_file("history", str(bad))
         assert ctrl.tab_control.list_tab_ids() == before
-        assert ctrl.tab_control.get_active_tab_id() == previous
 
 
 def test_regular_new_tab_still_propagates_factory_error(

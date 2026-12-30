@@ -94,12 +94,11 @@ def app() -> App:
     )
 
 
-def test_reload_preserves_config_order_selection_and_uses_new_instances(
+def test_reload_preserves_config_order_and_uses_new_instances(
     app: App,
 ) -> None:
     first = app.controls.new_tab("demo")
     second = app.controls.new_tab("demo")
-    app.state.set_active_tab(first)
     app.state.get_tab(first).run.result = RunRecord(None, object())
     draft = WritebackService(MagicMock(), arb_names=lambda: ()).create_draft(
         [], parameters=None, experiment_name="demo"
@@ -111,7 +110,7 @@ def test_reload_preserves_config_order_selection_and_uses_new_instances(
 
     report = app.reload.reload_confirmed(app.reload.prepare_reload())
 
-    assert report.restored_tabs == 2
+    assert report.rebuilt_tabs == tuple(app.state.list_tab_ids())
     assert report.rejected_tabs == ()
     assert app.workspace.capture_session() == expected
     assert closed == [first, second]
@@ -128,15 +127,12 @@ def test_prepare_without_confirmation_does_not_close_tabs(app: App) -> None:
     assert app.loader.loads == 0
 
 
-@pytest.mark.parametrize("change", ["new_tab", "selection", "version", "result"])
+@pytest.mark.parametrize("change", ["new_tab", "version", "result"])
 def test_confirmation_cannot_discard_changed_state(app: App, change: str) -> None:
     first = app.controls.new_tab("demo")
-    app.controls.new_tab("demo")
     preview = app.reload.prepare_reload()
     if change == "new_tab":
         app.controls.new_tab("demo")
-    elif change == "selection":
-        app.state.set_active_tab(first)
     elif change == "version":
         app.state.version.bump("context")
     else:
@@ -244,7 +240,7 @@ def test_restart_required_failure_cannot_retry(app: App) -> None:
         app.reload.retry_failed_reload()
 
 
-def test_partial_restore_retries_only_skipped_entries_without_stealing_selection(
+def test_partial_restore_retries_only_skipped_entries(
     app: App,
 ) -> None:
     app.registry.register("missing", OldAdapter)
@@ -254,12 +250,10 @@ def test_partial_restore_retries_only_skipped_entries_without_stealing_selection
     assert report.restored_tabs == 1
     assert len(report.rejected_tabs) == 1
     retained = app.state.list_tab_ids()[0]
-    app.state.set_active_tab(retained)
     app.registry.register("missing", NewAdapter)
     report = app.reload.retry_skipped_tabs()
     assert report.restored_tabs == 1
     assert app.state.list_tab_ids()[0] == retained
-    assert app.state.active_tab_id == retained
     assert app.reload.skipped_count == 0
     assert app.reload.retry_skipped_tabs().restored_tabs == 0
     assert len(app.state.list_tab_ids()) == 2

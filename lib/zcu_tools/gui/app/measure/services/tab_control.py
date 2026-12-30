@@ -25,7 +25,7 @@ class TabControlPort(Protocol):
     """App-facing tab resource surface for driving adapters."""
 
     def new_tab(self, adapter_name: str, *, input: TabInput | None = None) -> str:
-        """Create/activate on-owner with current sources and optional authored input.
+        """Create on-owner with current sources and optional authored input.
 
         input is an opaque FormInput.to_json projection, not a cfg/result. The
         form owner restores compatible paths on fresh defaults and logs discarded
@@ -44,19 +44,17 @@ class TabControlPort(Protocol):
     def open_tab_from_file(
         self, adapter_name: str, data_path: str
     ) -> LoadTabResultOutcome:
-        """Create/load/focus; isolate only adapter.make_form failure at creation.
+        """Create a tab behind the visible one and load into it; the caller shows it.
 
-        A factory failure leaves no Form: the form area and disabled Run retain
-        its reason, and Reset may recover. Template/default/Load failures still
-        propagate. Failed Load closes the new tab and restores previous focus.
-        Load never fills form input from native cfg.
+        Only an adapter.make_form failure is isolated at creation. It leaves no
+        Form: the form area and disabled Run retain its reason, and Reset may
+        recover. Template/default/Load failures still propagate. Failed Load
+        closes the new tab. Load never fills form input from native cfg.
         """
         ...
 
     def close_tab(self, tab_id: str) -> None: ...
-    def set_active_tab(self, tab_id: str) -> None: ...
     def reorder_tabs(self, tab_ids: Sequence[str]) -> None: ...
-    def get_active_tab_id(self) -> str | None: ...
     def get_running_tab_id(self) -> str | None: ...
 
     def has_tab(self, tab_id: str) -> bool: ...
@@ -93,7 +91,7 @@ class TabControlFacet:
         self._access = access if access is not None else ExperimentAccess()
 
     def new_tab(self, adapter_name: str, *, input: TabInput | None = None) -> str:
-        """Create/activate using current sources; see TabControlPort.new_tab."""
+        """Create using current sources; see TabControlPort.new_tab."""
         self._access.require_available()
         return self._workspace.new_tab(adapter_name, input=input)
 
@@ -105,40 +103,28 @@ class TabControlFacet:
         self, adapter_name: str, data_path: str
     ) -> LoadTabResultOutcome:
         """Compose new-tab loading; this does not roll back external side effects."""
-        previous = self.get_active_tab_id()
         self._access.require_available()
-        tab_id = self._workspace.new_tab(adapter_name, allow_factory_failure=True)
+        tab_id = self._workspace.new_tab(adapter_name, from_file=True)
         try:
-            outcome = self._load_tab_result(tab_id, data_path)
-            self.set_active_tab(tab_id)
+            return self._load_tab_result(tab_id, data_path)
         except Exception as open_error:
             # This boundary owns the new resource, not the loader's internals.
             try:
                 self.close_tab(tab_id)
-                if previous is not None:
-                    self.set_active_tab(previous)
             except Exception as cleanup_error:
                 raise FailedPreconditionError(
                     f"Opening tab {tab_id!r} failed: {open_error}; "
-                    f"cleanup or focus restoration to {previous!r} also failed: "
-                    f"{cleanup_error}; tab may remain open or focus may differ",
+                    f"cleanup also failed: {cleanup_error}; tab may remain open",
                     reason_code="cleanup_failed",
                 ) from cleanup_error
             raise
-        return outcome
 
     def close_tab(self, tab_id: str) -> None:
         self._access.require_available()
         self._workspace.close_tab(tab_id)
 
-    def set_active_tab(self, tab_id: str) -> None:
-        self._workspace.set_active_tab(tab_id)
-
     def reorder_tabs(self, tab_ids: Sequence[str]) -> None:
         self._workspace.reorder_tabs(tab_ids)
-
-    def get_active_tab_id(self) -> str | None:
-        return self._state.active_tab_id
 
     def get_running_tab_id(self) -> str | None:
         return self._state.running_tab_id

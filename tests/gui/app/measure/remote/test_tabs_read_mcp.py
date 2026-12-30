@@ -27,12 +27,14 @@ def test_existing_tab_reads_and_failed_open_share_gui_state(
 ) -> None:
     monkeypatch.setenv("ZCU_MCP_CALL_LOG", "0")
     monkeypatch.setattr("zcu_tools.mcp.measure.tools_lifecycle.status", lambda *_: {})
-    # The real render view follows State focus; this fixture's view is a stub.
+    # Only the window knows the shown tab; this fixture's view is a stub.
     view = live_gui.view
     assert view is not None
+    shown: list[str] = []
+    view.select_tab_pane.side_effect = lambda tab_id, pane: shown.append(tab_id)
     view.get_view_snapshot.side_effect = lambda: {
         **view.get_view_snapshot.return_value,
-        "active_tab_id": live_gui.state.active_tab_id,
+        "active_tab_id": shown[-1],
     }
     sock = open_client(live_gui.service.port)
     bridge, invoke = mcp_client(live_gui.service.port, tmp_path)
@@ -48,19 +50,18 @@ def test_existing_tab_reads_and_failed_open_share_gui_state(
         )
         assert live_gui.state.get_tab(tab).run.result is not None
         # Run setup ends before the read-only observation and focus baseline.
-        # The fixture's render-view snapshot is a static stub; State owns focus.
-        assert live_gui.state.active_tab_id == tab
+        assert shown[-1] == tab
         focused = call(sock, "tab.new", {"adapter_name": "fake"})["result"]["tab_id"]
         assert call(sock, "tab.set_active", {"tab_id": focused})["ok"]
         before = call(sock, "tab.list_all")["result"]
         assert before["active_tab_id"] == focused
-        assert live_gui.state.active_tab_id == focused
+        assert shown[-1] == focused
 
         with pytest.raises(GuiRpcError):
             invoke(
                 "rpc_call", {"method": "tab.snapshot", "params": {"tab_id": "missing"}}
             )["tabs"][0]
-        assert live_gui.state.active_tab_id == focused
+        assert shown[-1] == focused
 
         overview = invoke(
             "rpc_call", {"method": "tab.snapshot", "params": {"tab_id": tab}}
@@ -69,7 +70,7 @@ def test_existing_tab_reads_and_failed_open_share_gui_state(
         assert overview["interaction"]["is_running"] is False
         assert overview["tab_id"] == tab
         assert overview["result_state"]["available"] is True
-        assert live_gui.state.active_tab_id == focused
+        assert shown[-1] == focused
 
         invoke("rpc_call", {"method": "context.snapshot"})
         with pytest.raises(GuiRpcError, match="Could not read the data file"):
@@ -88,7 +89,7 @@ def test_existing_tab_reads_and_failed_open_share_gui_state(
             entry["tab_id"] for entry in before["tabs"]
         }
         assert after["active_tab_id"] == focused
-        assert live_gui.state.active_tab_id == focused
+        assert shown[-1] == focused
     finally:
         bridge.disconnect()
         sock.close()

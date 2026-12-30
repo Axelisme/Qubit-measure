@@ -72,14 +72,11 @@ class RecordingHost:
         self._log = log
         self.tab_ids = ["tab-1", "tab-2"]
 
-    def add_tab_widget(self, tab_id: str, adapter_name: str) -> None:
-        self._log.add("host", "add_tab_widget", tab_id, adapter_name)
+    def add_tab_widget(self, tab_id: str, adapter_name: str, *, show: bool) -> None:
+        self._log.add("host", "add_tab_widget", tab_id, adapter_name, show)
 
     def remove_tab_widget(self, tab_id: str) -> None:
         self._log.add("host", "remove_tab_widget", tab_id)
-
-    def select_tab_widget(self, tab_id: str) -> None:
-        self._log.add("host", "select_tab_widget", tab_id)
 
     def has_tab_widget(self, tab_id: str) -> bool:
         self._log.add("host", "has_tab_widget", tab_id)
@@ -386,7 +383,7 @@ def test_bind_routes_events_and_close_unsubscribes() -> None:
     bus.emit(TabAddedPayload("tab-2", "adapter-b"))
 
     assert log.calls == [
-        call("host", "add_tab_widget", "tab-1", "adapter-a"),
+        call("host", "add_tab_widget", "tab-1", "adapter-a", True),
     ]
 
 

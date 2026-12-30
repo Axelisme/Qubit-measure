@@ -546,12 +546,12 @@ def test_cfg_changes_and_tab_switches_preserve_unrelated_status(
     window.show_status_message("Device setup completed")
     commit_text(reps_input(first), "not-an-integer")
     assert "Device setup completed" in visible_status(window)
-    window.select_tab_widget(first.tab_id)
+    window.select_tab_pane(first.tab_id, None)
     assert first.run_btn.toolTip() == "See the configuration form for errors"
-    window.select_tab_widget(second.tab_id)
+    window.select_tab_pane(second.tab_id, None)
     assert "Device setup completed" in visible_status(window)
     commit_text(reps_input(second), "also-invalid")
     assert second.run_btn.toolTip() == "See the configuration form for errors"
     commit_text(reps_input(first), "12")
-    window.select_tab_widget(first.tab_id)
+    window.select_tab_pane(first.tab_id, None)
     assert "Device setup completed" in visible_status(window)

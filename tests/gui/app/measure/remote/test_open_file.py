@@ -65,7 +65,6 @@ def test_open_file_loads_without_soc_with_result(app, path):
     outcome = reply["result"]
     tab = outcome["tab_id"]
     assert tab != previous
-    assert fx.state.active_tab_id == tab
     assert fx.state.session_env.soc is None
     record = require_record(fx.state.get_tab(tab).run)
     assert record.cfg == (None if path == "no-cfg.h5" else SavingCfg())
@@ -81,11 +80,10 @@ def test_open_file_loads_without_soc_with_result(app, path):
 
 
 @pytest.mark.parametrize("has_previous", [False, True])
-def test_open_file_failed_load_cleans_up_and_restores_focus(app, has_previous):
+def test_open_file_failed_load_closes_the_new_tab(app, has_previous):
     fx, sock = app
     previous = fx.ctrl.tab_control.new_tab("file") if has_previous else None
     assert call(sock, "context.snapshot")["ok"] is True
     reply = call(sock, "tab.open_file", {"adapter_name": "file", "data_path": "bad.h5"})
     assert reply["error"]["reason"] == "invalid_data_file"
     assert fx.state.list_tab_ids() == ([] if previous is None else [previous])
-    assert fx.state.active_tab_id == previous
