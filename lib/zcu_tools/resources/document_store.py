@@ -1,3 +1,5 @@
+# tolerated(file-size): One edit transaction owns load, draft presence, three-way merge,
+# conflict values and commit; they share the absent-key marker and installed snapshot.
 """Typed optimistic transactions over a round-trip YAML document.
 
 Each store owns an independent memory snapshot. ``snapshot`` never reads disk;
