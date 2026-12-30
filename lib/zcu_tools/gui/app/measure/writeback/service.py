@@ -36,10 +36,8 @@ from .contracts import (
     WrittenItem,
 )
 from .item_draft import (
-    capture_summaries,
     read_parameter_ops,
     snapshot_item_value,
-    summarize_value,
 )
 from .items import (
     ArbAssetWriteback,
@@ -49,7 +47,7 @@ from .items import (
     WritebackItem,
     writeback_kind,
 )
-from .values import destination_path, read_destination_value
+from .values import destination_path, destination_value, read_destination_value
 
 logger = logging.getLogger(__name__)
 
@@ -69,17 +67,13 @@ class _DraftEntry:
     """Writeback's private item/Form association.
 
     ``WritebackItem`` is an adapter proposal and intentionally does not carry
-    an editing Form or presentation summaries. A module item's Form (None for
-    other items and without a captured context) and S2 display-only baseline
-    summaries stay here, owned by ``WritebackDraft``
+    an editing Form. A module item's Form (None for other items and without a
+    captured context) stays here, owned by ``WritebackDraft``
     (app-local read model, not adapter contract).
     """
 
     item: WritebackItem
     form: ModuleEntryForm | None = None
-    # S2 display-only baseline — not on WritebackItem, not persisted/wire.
-    current_summary: str | None = None
-    proposed_summary: str | None = None
     applied: bool = False
 
 
@@ -150,10 +144,12 @@ class WritebackDraft:
             prefix = self._kind_prefix(item)
             item.session_id = self._next_session_id(self._entries, prefix)
             entry = _DraftEntry(item)
-            entry.current_summary, entry.proposed_summary = capture_summaries(
-                item, parameters
-            )
+            # An unusable target fails here, not on the operator's preview.
+            if isinstance(item, ParameterWriteback) and parameters is not None:
+                path = destination_path(item, parameters)
+                destination_value(item, parameters, path)
             if isinstance(item, ModuleWriteback) and parameters is not None:
+                destination_path(item, parameters)
                 entry.form = self._open_form(
                     entry, item.proposal, parameters, arb_names
                 )
@@ -344,16 +340,6 @@ class WritebackDraft:
         if target_name is not None and target_name != item.target_name:
             item.target_name = target_name
             self._mark_unapplied(entry)
-            # Keep the bounded proposed summary in sync for a module retarget.
-            if isinstance(item, ModuleWriteback):
-                # Preserve original current_summary; recompute proposed_summary
-                # from new target (still bounded, not full cfg).
-                is_update = entry.current_summary == "present"
-                action = "update" if is_update else "create"
-                if item.role_id:
-                    entry.proposed_summary = f"{action} {item.role_id}"
-                else:
-                    entry.proposed_summary = f"{action} → {item.target_name}"
         if proposed_value is not UNCHANGED:
             if not isinstance(item, ParameterWriteback):
                 raise InvalidInputError(
@@ -361,7 +347,6 @@ class WritebackDraft:
                 )
             if not self._values_equal(proposed_value, item.proposed_value):
                 item.proposed_value = copy.deepcopy(proposed_value)
-                entry.proposed_summary = summarize_value(proposed_value)
                 self._mark_unapplied(entry)
         if edits is not None:
             self._write_form(entry, edits)
@@ -580,21 +565,6 @@ class WritebackDraft:
     def _module_spec(self, entry: _DraftEntry) -> ModuleSpec:
         """Return the module item's Spec; an invalid Form raises LibraryEntryInvalid."""
         return self._require_form(entry).spec()
-
-    # App-local Qt presentation projection (S2) — not wire/persistence.
-    def get_summaries(self, session_id: str) -> tuple[str | None, str | None]:
-        """Return (current_summary, proposed_summary) for one item."""
-        self._require_active()
-        entry = self._find_draft_entry(session_id)
-        return entry.current_summary, entry.proposed_summary
-
-    def get_all_summaries(self) -> dict[str, tuple[str | None, str | None]]:
-        """Return mapping session_id -> (current, proposed) for the draft."""
-        self._require_active()
-        return {
-            e.item.session_id: (e.current_summary, e.proposed_summary)
-            for e in self._entries
-        }
 
     def get_all_applied(self) -> dict[str, bool]:
         """Return the draft-owned applied state for presentation."""

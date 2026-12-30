@@ -71,6 +71,8 @@ RunRecord 明確配對實驗 cfg 與 Result，framework 不從 opaque handle 猜
 Primary options 在成功 Run／Load 後建立表單時生成一次，post 在 primary 成功後生成一次。
 Schema 查詢、JSON 重建與分析點擊不重跑生成函式。使用者編輯後的物件交給 fn。
 無 options 時表單為空但分析仍可用。
+Options 拋錯時結果照留，該階段停用並顯示錯誤訊息，直到下次重新生成，
+見 [Tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)。
 要核對已發布的 Primary 結果使用哪些 options，見 [Completion and provenance](../../lib/zcu_tools/gui/app/measure/remote/README.md#completion-and-provenance) 的
 `result_params`、`source_operation_id` 與帶 `operation_id` 的 `tab.get_analyze_result`。
 Primary 發布時呼叫 `summary_lines(source)`。回傳有序的純文字 tuple；缺少來源值就省略該行。

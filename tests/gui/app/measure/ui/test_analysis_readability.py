@@ -205,7 +205,7 @@ def test_analysis_parameter_text_remains_readable_after_hydration(
     ctrl.get_adapter_guide.return_value = AdapterGuide(markdown="", resource_dir=None)
     tab = ExpTabWidget("layout", ctrl, AdapterCapabilities())
     if hydration == "static":
-        tab.populate_analyze_params(OptionalParameters())
+        tab.analyze_form.sync(OptionalParameters())
     tab.resize(1700, 1000)
     tab.show()
     flow = AnalysisLayoutDriver(tab)
@@ -214,7 +214,7 @@ def test_analysis_parameter_text_remains_readable_after_hydration(
         if hydration == "dynamic":
             flow.select_tab("Run")
             # Public view delivery while the already-shown Analysis pane is hidden.
-            tab.populate_analyze_params(OptionalParameters())
+            tab.analyze_form.sync(OptionalParameters())
             flow.select_tab("Analysis")
         extents = flow.parameter_text()
         assert {item.text for item in extents} >= {"threshold:", "cutoff:"}
@@ -264,16 +264,16 @@ def test_analysis_parameter_hint_tracks_empty_and_populated_forms(qapp):
         tabs.setCurrentIndex(
             next(i for i in range(tabs.count()) if tabs.tabText(i) == "Analysis")
         )
-        tab.populate_analyze_params(NoParameters())
+        tab.analyze_form.sync(NoParameters())
         qapp.processEvents()
         hint = tab.analyze_form.findChild(QLabel, "analysisNoParameters")
         assert hint is not None
         assert hint.isVisible()
         assert tab.read_analyze_params() == NoParameters()
-        tab.populate_analyze_params(WithParameters())
+        tab.analyze_form.sync(WithParameters())
         qapp.processEvents()
         assert not hint.isVisible()
-        tab.populate_analyze_params(NoParameters())
+        tab.analyze_form.sync(NoParameters())
         qapp.processEvents()
         assert hint.isVisible()
     finally:
@@ -288,7 +288,7 @@ def test_parameter_hint_stays_hidden_before_parameters_are_known(qapp):
     form = AnalyzeFormWidget()
     form.show()
     try:
-        form.populate(WithParameters())
+        form.sync(WithParameters())
         form.clear()
         qapp.processEvents()
         hint = form.findChild(QLabel, "analysisNoParameters")

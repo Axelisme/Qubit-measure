@@ -8,7 +8,7 @@ from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.gui.app.measure.adapter import Adapter, SessionEnv
 from zcu_tools.gui.app.measure.catalog import ExperimentAccess
 from zcu_tools.gui.app.measure.registry import Registry
-from zcu_tools.gui.app.measure.services.guard import GuardService
+from zcu_tools.gui.app.measure.services.guard import GuardService, TabAction
 from zcu_tools.gui.app.measure.services.load import LoadDataError, LoadService
 from zcu_tools.gui.app.measure.state import Session, State
 from zcu_tools.gui.form_adapter import FormContext
@@ -41,9 +41,10 @@ def test_load_value_accepts_native_data_and_keeps_it_when_next_file_is_unsupport
         ),
     )
     service = LoadService(state)
+    guard = GuardService(state, access=ExperimentAccess())
     supported = tmp_path / "supported.h5"
     metadata = write_native_file(supported, tag=SavingCore.RUN_SPEC.tag)
-    GuardService(state, access=ExperimentAccess()).check_load("tab")
+    guard.require_admission("tab", TabAction.LOAD)
     outcome = service.load_result("tab", str(supported))
     retained = require_record(state.get_tab("tab").run)
     assert outcome.cfg_issue is None
@@ -53,7 +54,7 @@ def test_load_value_accepts_native_data_and_keeps_it_when_next_file_is_unsupport
 
     unsupported = tmp_path / "unsupported.h5"
     write_native_file(unsupported, tag="other/experiment")
-    GuardService(state, access=ExperimentAccess()).check_load("tab")
+    guard.require_admission("tab", TabAction.LOAD)
     with pytest.raises(LoadDataError, match="Expected experiment tag") as error:
         service.load_result("tab", str(unsupported))
     assert error.value.reason_code == "invalid_data_file"

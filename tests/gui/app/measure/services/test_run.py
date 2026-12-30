@@ -18,6 +18,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 from zcu_tools.cfg_model import ConfigBase, Expr, Range
 from zcu_tools.device import FakeDevice
 from zcu_tools.experiment.context import RunContext
@@ -45,6 +46,7 @@ from zcu_tools.gui.expected_error import (
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.parameter_capture import restore_parameters
 from zcu_tools.gui.session.types import DocumentSetCapture
+from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 from tests.gui.app.measure._cfg_fakes import parameter_capture
 from tests.gui.app.measure._form_fakes import make_form
@@ -240,6 +242,24 @@ def test_start_run_acquires_lease_and_submits_to_bg():
     assert not any(
         isinstance(payload, TabInteractionChangedPayload) for payload in bg.events
     )
+
+
+def test_a_new_run_releases_the_figures_of_the_previous_one() -> None:
+    released: list[object] = []
+
+    class Host(NonPresentingHost):
+        def release(self, figure: Figure) -> None:
+            released.append(figure)
+
+    state, tab_id, adapter = make_state()
+    svc, _, bg, _ = make_run_service(state)
+    plots = Plots(Host())
+    figure, _ = plots.subplots(num="signal")
+    svc.start_run(make_inputs(state, tab_id, adapter), plots=plots)
+    bg.run_work()
+    assert released == []
+    svc.start_run(make_inputs(state, tab_id, adapter), plots=make_plots())
+    assert released == [figure]
 
 
 def test_worker_executes_permit_after_model_changes_and_releases_lease():

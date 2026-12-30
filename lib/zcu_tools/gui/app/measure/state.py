@@ -103,7 +103,8 @@ class AnalysisPaneState(Generic[T_AnalyzeResult, T_AnalyzeParams]):
     """Primary result and its owned resources.
 
     summary_lines are the authored display lines for this publication, or ().
-    params is the editable input or None; result is the completed payload or None
+    params is the editable input or None; options_error is why they could not be
+    prepared, or None. result is the completed payload or None
     for figures-only output. plots owns presentation, or None without figures.
     writeback_draft is the creating service's draft, or None without proposals.
     source_operation_id identifies publication, or None for untracked setup.
@@ -113,6 +114,7 @@ class AnalysisPaneState(Generic[T_AnalyzeResult, T_AnalyzeParams]):
     """
 
     params: T_AnalyzeParams | None = None
+    options_error: str | None = None
     result: T_AnalyzeResult | None = None
     plots: Plots | None = None
     writeback_draft: WritebackDraft | None = None
@@ -128,7 +130,8 @@ class AnalysisPaneState(Generic[T_AnalyzeResult, T_AnalyzeParams]):
 class PostAnalysisPaneState(Generic[T_AnalyzeResult, T_AnalyzeParams]):
     """Post result and resources, independent from the primary pane.
 
-    params is the editable input or None; result is the completed payload or None
+    params is the editable input or None; options_error is why they could not be
+    prepared, or None. result is the completed payload or None
     for figures-only output. plots owns presentation, or None without figures.
     writeback_draft is the creating service's draft, or None without proposals.
     source_operation_id identifies publication, or None for untracked setup.
@@ -138,6 +141,7 @@ class PostAnalysisPaneState(Generic[T_AnalyzeResult, T_AnalyzeParams]):
     """
 
     params: T_AnalyzeParams | None = None
+    options_error: str | None = None
     result: T_AnalyzeResult | None = None
     plots: Plots | None = None
     writeback_draft: WritebackDraft | None = None
@@ -256,9 +260,6 @@ class Session(Generic[T_Cfg, T_Result, T_AnalyzeResult, T_AnalyzeParams]):
             self.post_analysis.result is not None
             or self.post_analysis.plots is not None
         )
-
-    def has_figure(self) -> bool:
-        return self.analysis.plots is not None and bool(self.analysis.plots)
 
 
 @dataclass(frozen=True)
@@ -532,6 +533,16 @@ class State(SessionState):
             type(instance).__name__,
         )
         self.tabs[tab_id].post_analysis.params = instance
+
+    def fail_analysis_options(
+        self, tab_id: str, stage: Literal["analysis", "post_analysis"], reason: str
+    ) -> None:
+        """Record why stage has no options; replacing its source clears the reason."""
+        self._assert_owner()
+        tab = self.tabs[tab_id]
+        pane = tab.analysis if stage == "analysis" else tab.post_analysis
+        pane.params = None
+        pane.options_error = reason
 
     def commit_save_report(self, tab_id: str, report: SaveReport) -> None:
         """Confirm the Run's identity once one output is saved, and bump its version.

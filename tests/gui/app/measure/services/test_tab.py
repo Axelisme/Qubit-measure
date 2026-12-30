@@ -326,7 +326,7 @@ def test_snapshot_carries_post_analyze_fields() -> None:
     assert snapshot.post_analysis.result is not None
 
 
-def test_initialize_post_analyze_params_seeds_from_primary_result() -> None:
+def test_prepare_post_analysis_seeds_from_primary_result() -> None:
     state = _active_state()
     adapter = MagicMock()
     built = object()
@@ -343,13 +343,11 @@ def test_initialize_post_analyze_params_seeds_from_primary_result() -> None:
     )
     service = make_tab_service(state)
 
-    out = service.initialize_tab_post_analyze_params("tab")
-
-    assert out is built
+    assert service.prepare_post_analysis("tab").has_params
     assert state.get_tab("tab").post_analysis.params is built
 
 
-def test_initialize_post_analyze_params_fast_fails_without_primary_result() -> None:
+def test_prepare_post_analysis_fast_fails_without_primary_result() -> None:
     import pytest
 
     state = _active_state()
@@ -366,7 +364,7 @@ def test_initialize_post_analyze_params_fast_fails_without_primary_result() -> N
     service = make_tab_service(state)
 
     with pytest.raises(RuntimeError, match="primary analyze result"):
-        service.initialize_tab_post_analyze_params("tab")
+        service.prepare_post_analysis("tab")
 
 
 def _native_snapshot(session: NativeSaveSession) -> TabSnapshot:

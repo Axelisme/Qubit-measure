@@ -12,6 +12,7 @@ from zcu_tools.gui.app.measure.writeback import (
     RecordWriteback,
     Submission,
     WritebackEdit,
+    WritebackItem,
     WritebackService,
     WrittenItem,
 )
@@ -111,7 +112,6 @@ def test_drafts_keep_ordered_entries_forms_and_applied_state_independent(session
     assert first.device_snapshot == second.device_snapshot == {"bias": {"value": 0.1}}
     assert first.run_id == second.run_id == "fixed-run"
     assert first.experiment_name == second.experiment_name == "synthetic/independent"
-    assert second.get_summaries("param-1")[1] == "list[2]"
     assert apply_items(service, first, ("ml-1",)) == ["ml-1"]
     first_written = capture_focus(control).library.module_spec(PULSE)
     assert isinstance(first_written, PulseSpec)
@@ -264,6 +264,26 @@ def test_cz_module_writeback_omits_a_gate_with_a_pulse_key(session) -> None:
     assert draft.preview() == []
     (reason,) = draft.unavailable_reasons
     assert "pulse_qubit2" in reason
+
+
+@pytest.mark.parametrize(
+    "proposal",
+    [
+        ParameterWriteback("$nobody.freq", "frequency", proposed_value=1.0),
+        ModuleWriteback("$nobody.pulse", "pulse", pulse_proposal()),
+    ],
+    ids=["parameter", "module"],
+)
+def test_a_proposal_for_an_unbound_role_makes_writeback_unavailable(
+    session, proposal: WritebackItem
+) -> None:
+    _entry, control, service = session
+    draft = service.create_draft(
+        [proposal], parameters=capture_focus(control), experiment_name="synthetic"
+    )
+    assert draft.preview() == []
+    (reason,) = draft.unavailable_reasons
+    assert "nobody" in reason
 
 
 def test_module_preview_proposes_the_spec_in_the_current_shape(session):
@@ -559,48 +579,6 @@ def test_draft_teardown_is_idempotent(session):
     assert draft.is_active is False
     with pytest.raises(FailedPreconditionError):
         draft.preview_values()
-
-
-def test_non_scalar_current_and_proposed_summaries_use_the_same_bounded_shape(session):
-    _entry, control, service = session
-    matrix = [[0.95, 0.03, 0.02], [0.03, 0.95, 0.02], [0.0, 0.0, 1.0]]
-    control.set_parameter(
-        require_target(capture_focus(control)),
-        "general.ext.confusion_matrix",
-        matrix,
-    )
-    draft = service.create_draft(
-        [
-            ParameterWriteback(
-                "general.ext.confusion_matrix", "d", proposed_value=matrix
-            )
-        ],
-        parameters=capture_focus(control),
-        experiment_name="test/writeback",
-    )
-    assert draft.get_summaries("param-1") == ("3 × 3 matrix", "3 × 3 matrix")
-
-
-@pytest.mark.parametrize(
-    ("value", "summary"),
-    [
-        ([], "list[0]"),
-        (((1, 2), (3, 4)), "2 × 2 matrix"),
-        ([[1], [2, 3]], "list[2]"),
-        ([[], []], "list[2]"),
-        ([[{"value": 1}]], "list[1]"),
-        ([1, 2, 3], "list[3]"),
-    ],
-)
-def test_sequence_proposals_have_bounded_shape_summaries(session, value, summary):
-    _entry, control, service = session
-    draft = service.create_draft(
-        [ParameterWriteback("general.ext.sequence", "sequence", proposed_value=value)],
-        parameters=capture_focus(control),
-        experiment_name="test/writeback",
-    )
-    assert draft.get_summaries("param-1")[1] == summary
-    draft.teardown()
 
 
 def test_applied_state_follows_successful_writes_and_content_edits(session):

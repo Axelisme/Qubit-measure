@@ -91,6 +91,7 @@ if TYPE_CHECKING:
     from .services import AppServices
     from .services.operation_control import OperationControlPort
     from .services.run_analyze_control import RunAnalyzeControlPort
+    from .services.tab import AnalysisPreparation
     from .services.tab_control import TabControlPort
     from .services.tab_form import TabFormResources
     from .services.workflow_control import WorkflowControlFacet
@@ -456,26 +457,30 @@ class Controller:
                 fact=TabContentFact.RUN_RESULT_COMMITTED,
             )
         )
+        self._report_preparation("Run", preparation)
+
+    def _report_preparation(
+        self, retained: str, preparation: AnalysisPreparation
+    ) -> None:
         if preparation.error is not None:
             self._notify(
                 "error",
                 "Analysis preparation failed",
-                f"Run result retained. Analysis preparation failed: {preparation.error}",
+                f"{retained} result retained. Analysis preparation failed: "
+                f"{preparation.error}",
             )
 
     def _on_analyze_finished(self, tab_id: str) -> None:
-        # A fresh primary analyze result seeds the post-analysis params (mirrors
-        # how a finished run seeds the analyze params). Only adapters declaring
-        # post_analysis are routed there; the base get_post_analyze_params is a
-        # Fast-Fail guard. The primary result is already in State (AnalyzeService).
-        if self._state.get_tab(tab_id).adapter.capabilities.post_analysis:
-            self._tab_svc.initialize_tab_post_analyze_params(tab_id)
+        # Preparing Post cannot hide the committed Primary: its failure is
+        # reported after the content event, as for a finished Run.
+        preparation = self._tab_svc.prepare_post_analysis(tab_id)
         self._bus.emit(
             TabContentChangedPayload(
                 tab_id=tab_id,
                 fact=TabContentFact.PRIMARY_ANALYSIS_COMMITTED,
             )
         )
+        self._report_preparation("Analyze", preparation)
 
     def _on_post_analyze_finished(self, tab_id: str) -> None:
         # The post result + figure are already in State (PostAnalyzeService);

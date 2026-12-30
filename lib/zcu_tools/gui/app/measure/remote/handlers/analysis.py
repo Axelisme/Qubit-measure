@@ -95,10 +95,6 @@ def h_tab_analyze(
         control.require_run_operation(tab_id, run_operation_id)
     snap = control.get_tab_snapshot(tab_id)
     ap = None if snap.analysis is None else snap.analysis.params
-    if ap is None and adapter.tab_control.analyze_param_definitions(
-        tab_id, stage="primary"
-    ):
-        raise RemoteError(ErrorCode.PRECONDITION_FAILED, "no analyze params available")
     # tolerated(cast): default_object admits a JSON dict or {}; Mapping erases its type.
     raw_updates = cast(dict[str, object], params["updates"])
     updated = _updated_params(ap, raw_updates, label="analyze_params")
@@ -166,12 +162,6 @@ def h_tab_post_analyze(
         control.require_run_operation(tab_id, run_operation_id)
     snap = control.get_tab_snapshot(tab_id)
     pp = None if snap.post_analysis is None else snap.post_analysis.params
-    if pp is None and adapter.tab_control.analyze_param_definitions(
-        tab_id, stage="post"
-    ):
-        raise RemoteError(
-            ErrorCode.PRECONDITION_FAILED, "no post-analysis params available"
-        )
     # tolerated(cast): default_object admits a JSON dict or {}; Mapping erases its type.
     raw_updates = cast(dict[str, object], params["updates"])
     updated = _updated_params(pp, raw_updates, label="post_analyze_params")

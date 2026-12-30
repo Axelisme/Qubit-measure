@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from unittest.mock import MagicMock
 
 from qtpy.compat import isalive
@@ -128,9 +128,14 @@ def apply_window_defaults(ctrl: MagicMock) -> MagicMock:
     return ctrl
 
 
-# Distinguishes "caller did not specify analyze_params" (default to a MagicMock)
+# Distinguishes "caller did not specify analyze_params" (default to empty options)
 # from "caller explicitly wants None" (a non-analysis adapter's snapshot).
 _DEFAULT_PARAMS = object()
+
+
+@dataclass
+class _EmptyOptions:
+    """Analysis options without fields."""
 
 
 def make_tab_snapshot(
@@ -162,7 +167,7 @@ def make_tab_snapshot(
     analysis capabilities. Load is available to every adapter. Run and analysis result flags also
     create distinct opaque pane results; no live acquisition is performed.
 
-    Omitted analyze_params creates a mock; explicit None remains None.
+    Omitted analyze_params creates empty options; explicit None remains None.
     post_analyze_params is passed through. Omitted figure creates a Figure only
     when has_figure and has_analyze_result are true; omitted post_figure creates
     one when has_post_analyze_result is true. Explicit Figures retain identity,
@@ -180,7 +185,7 @@ def make_tab_snapshot(
 
     # Resolve analysis params
     resolved_analyze_params = (
-        MagicMock() if analyze_params is _DEFAULT_PARAMS else analyze_params
+        _EmptyOptions() if analyze_params is _DEFAULT_PARAMS else analyze_params
     )
     # Resolve figures: allow explicit None or Figure override
     if figure is _DEFAULT_PARAMS:

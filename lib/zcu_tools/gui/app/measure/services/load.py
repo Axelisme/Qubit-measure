@@ -77,7 +77,7 @@ class LoadService:
         self._state = state
 
     def load_result(self, tab_id: str, data_path: str) -> LoadTabResultOutcome:
-        """Load data_path into an existing tab after GuardService.check_load.
+        """Load data_path into an existing tab once GuardService admits LOAD.
 
         Call in the owner thread; data_path may be anywhere on disk. Restore
         arrays/cfg and the recorded parameter environment without live point I/O,

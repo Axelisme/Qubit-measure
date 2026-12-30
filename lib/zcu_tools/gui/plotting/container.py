@@ -33,11 +33,17 @@ class FigureContainer:
         placeholder: QWidget,
         *,
         canvas_type: type[FigureCanvasQTAgg] = FigureCanvasQTAgg,
+        select_attached: bool = True,
     ) -> None:
-        """Borrow the stack and placeholder; use canvas_type for new presentations."""
+        """Borrow the stack and placeholder; use canvas_type for new presentations.
+
+        select_attached makes each attached canvas the current page. Pass False when
+        the stack's owner decides which canvas is selected.
+        """
         self._stack = stack
         self._placeholder = placeholder
         self._canvas_type = canvas_type
+        self._select_attached = select_attached
         # Initialise the host bridge on the main thread now (this Container is
         # built on the GUI thread), so a later worker-thread emit marshals
         # correctly instead of taking the worker's affinity.
@@ -99,7 +105,8 @@ class FigureContainer:
     def attach_canvas(self, canvas: QWidget) -> None:
         if self._stack.indexOf(canvas) < 0:
             self._stack.addWidget(canvas)
-        self._stack.setCurrentWidget(canvas)
+        if self._select_attached:
+            self._stack.setCurrentWidget(canvas)
 
     def detach_canvas(self, canvas: QWidget) -> None:
         was_current = self._stack.currentWidget() is canvas

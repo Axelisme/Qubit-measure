@@ -449,15 +449,6 @@ class MainWindow(QMainWindow):
     def view_tab_ids(self) -> list[str]:
         return list(self._tab_widgets)
 
-    def focus_run_result_panel(self, tab_id: str) -> None:
-        tab_w = self._tab_widgets.get(tab_id)
-        if tab_w is None:
-            return
-        snapshot = self._ctrl.tab_control.get_tab_snapshot(tab_id)
-        assert snapshot.interaction is not None  # render snapshot fills live fields
-        if snapshot.interaction.has_run_result:
-            tab_w.focus_result_panel()
-
     # ------------------------------------------------------------------
     # ViewProtocol implementation
     # ------------------------------------------------------------------
@@ -468,18 +459,9 @@ class MainWindow(QMainWindow):
         tab_w = self._tab_widgets.get(tab_id)
         if tab_w is None:
             return
-        current = snapshot or self._ctrl.tab_control.get_tab_snapshot(tab_id)
-        assert current.interaction is not None  # render snapshot fills live fields
-        assert current.capabilities is not None  # render snapshot fills live fields
-        # Branch from declared capabilities and never touch absent controls.
-        if current.capabilities.analysis is AnalysisMode.NONE:
-            return
-        if not current.interaction.has_run_result:
-            tab_w.analyze_form.clear()
-            return
-        if current.analysis is None:
-            raise RuntimeError("Run result has no initialized analyze parameters")
-        tab_w.analyze_form.sync(current.analysis.params)
+        tab_w.sync_analyze_form(
+            snapshot or self._ctrl.tab_control.get_tab_snapshot(tab_id)
+        )
 
     def refresh_tab_post_analyze_form(
         self, tab_id: str, snapshot: TabSnapshot | None = None
@@ -487,15 +469,9 @@ class MainWindow(QMainWindow):
         tab_w = self._tab_widgets.get(tab_id)
         if tab_w is None:
             return
-        current = snapshot or self._ctrl.tab_control.get_tab_snapshot(tab_id)
-        assert current.capabilities is not None  # render snapshot fills live fields
-        # Branch from capabilities; never touch absent post controls.
-        if not current.capabilities.post_analysis:
-            return
-        if current.post_analysis is None or current.post_analysis.params is None:
-            tab_w.sync_post_analyze_params(None)
-            return
-        tab_w.sync_post_analyze_params(current.post_analysis.params)
+        tab_w.sync_post_analyze_form(
+            snapshot or self._ctrl.tab_control.get_tab_snapshot(tab_id)
+        )
 
     def refresh_tab_writeback(
         self, tab_id: str, snapshot: TabSnapshot | None = None
@@ -526,7 +502,7 @@ class MainWindow(QMainWindow):
         assert current.capabilities is not None
         if current.capabilities.analysis is AnalysisMode.NONE:
             return
-        tab_w.show_analysis_figures(current.analysis.figures)
+        tab_w.show_figures("analysis", current.analysis.figures)
 
     def refresh_tab_post_figure(
         self, tab_id: str, snapshot: TabSnapshot | None = None
@@ -539,7 +515,7 @@ class MainWindow(QMainWindow):
         assert current.capabilities is not None
         if not current.capabilities.post_analysis:
             return
-        tab_w.show_post_analysis_figures(current.post_analysis.figures)
+        tab_w.show_figures("post_analysis", current.post_analysis.figures)
 
     def clear_tab_plot(self, tab_id: str) -> None:
         """Clear stale canvases after loading content with no analysis figure."""
@@ -676,19 +652,19 @@ class MainWindow(QMainWindow):
         tab_w = self._tab_widgets.get(tab_id)
         if tab_w is None:
             return None
-        return tab_w.prepare_run_container()
+        return tab_w.prepare_container("run")
 
     def make_analysis_container(self, tab_id: str) -> Any:
         tab_w = self._tab_widgets.get(tab_id)
         if tab_w is None:
             return None
-        return tab_w.prepare_analysis_container()
+        return tab_w.prepare_container("analysis")
 
     def make_post_analysis_container(self, tab_id: str) -> Any:
         tab_w = self._tab_widgets.get(tab_id)
         if tab_w is None:
             return None
-        return tab_w.prepare_post_container()
+        return tab_w.prepare_container("post_analysis")
 
     def present_figures(
         self, tab_id: str, pane: str, figures: FigureCollection
@@ -702,13 +678,7 @@ class MainWindow(QMainWindow):
         tab_w = self._tab_widgets.get(tab_id)
         if tab_w is None:
             return None
-        if pane == "run":
-            return tab_w.get_run_container()
-        if pane == "analysis":
-            return tab_w.get_analysis_container()
-        if pane == "post_analysis":
-            return tab_w.get_post_container()
-        raise ValueError(f"unknown pane {pane!r}")
+        return tab_w.figure_container(pane)
 
     def current_window_size(self) -> tuple[int, int]:
         """Return this caller-owned window's width and height on the Qt thread."""

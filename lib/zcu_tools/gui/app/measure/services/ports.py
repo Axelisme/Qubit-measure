@@ -79,6 +79,8 @@ class AnalysisPaneSnapshot:
     has_writeback_draft: bool = False
     source_operation_id: int | None = None
     result_params: object | None = None
+    # Why the options could not be prepared, or None. params is then None.
+    options_error: str | None = None
     # Why this publication offers no proposals, or () when nothing was omitted.
     unavailable_reasons: tuple[str, ...] = ()
     # This publication replaced a nonempty collection in this Run's same pane.
@@ -102,6 +104,8 @@ class PostAnalysisPaneSnapshot:
     has_writeback_draft: bool = False
     source_operation_id: int | None = None
     result_params: object | None = None
+    # Why the options could not be prepared, or None. params is then None.
+    options_error: str | None = None
     # Why this publication offers no proposals, or () when nothing was omitted.
     unavailable_reasons: tuple[str, ...] = ()
     # This publication replaced a nonempty collection in this Run's same pane.

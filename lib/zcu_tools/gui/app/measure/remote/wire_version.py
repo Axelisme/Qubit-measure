@@ -66,8 +66,9 @@ from __future__ import annotations
 # Workflow status reads finishing from the script's end until its tab is released.
 # resources.versions and view.snapshot are gone.
 # state.readiness replaces state.has_* and context.active; context.labels is gone; soc.connect drops kind; unknown tabs carry reason unknown_tab.
-WIRE_VERSION = 171
+# Analyze and Post starts are refused with reason analysis_options_failed when their options could not be prepared.
+WIRE_VERSION = 172
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 204
+GUI_VERSION = 205

@@ -16,7 +16,6 @@ from zcu_tools.gui.app.measure.services.pane_commit import commit_post_analysis
 from zcu_tools.gui.app.measure.state import PostAnalysisPaneState
 from zcu_tools.gui.app.measure.summary import summarize_analysis
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
-from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.resources.entry.ledger_models import JsonObject
@@ -58,8 +57,8 @@ class PostAnalyzeService(StagedAnalyzeService):
     that never conflicts with hardware. The handle lifecycle + failure path live in
     the shared :class:`StagedAnalyzeService` base.
 
-    Gate: the primary analyze result must exist; ``start_post_analyze`` fast-fails
-    otherwise (the post-analysis builds on the primary fit it carries).
+    Gate: GuardService requires the primary analyze result before admitting
+    POST_ANALYZE; ``start_post_analyze`` does not check it again.
     """
 
     STARTED_FACT = TabInteractionFact.POST_ANALYZE_STARTED
@@ -89,30 +88,22 @@ class PostAnalyzeService(StagedAnalyzeService):
     ) -> int:
         """Begin Post analysis of the selected Primary result; return its token.
 
-        tab_id selects an idle tab with a Primary result. Adapter-specific
+        Call after GuardService admits POST_ANALYZE in the same owner-thread
+        command: the tab is idle and has a Primary result. Adapter-specific
         post_analyze_params_instance and the owned plots supply operation inputs.
         Capture Run/Load parameters and the Primary WritebackDraft.run_id at
         start. The new Post draft retains that identity, including None when the
         Primary draft has none or no draft exists; never infer it from live Run
         metadata or Save state. Later tab/session edits do not replace inputs.
-        Busy/missing Primary raises FailedPreconditionError. A present Primary
-        draft must be WritebackDraft, otherwise raise TypeError before submission.
+        A present Primary draft must be WritebackDraft, otherwise raise TypeError
+        before submission.
         Submission failures propagate after unpublished plot cleanup.
         """
-        if self._state.is_tab_busy(tab_id):
-            raise FailedPreconditionError(f"Tab {tab_id!r} is busy")
-
         tab = self._state.get_tab(tab_id)
         source = tab.run.result
-        if source is None:
-            raise FailedPreconditionError(
-                f"Tab {tab_id!r} has no run result to post-analyze"
-            )
+        # Admission requires a Primary result, which only exists with its Run.
+        assert source is not None
         analyze_result = tab.analysis.result
-        if not tab.has_analyze_result():
-            raise FailedPreconditionError(
-                f"Tab {tab_id!r} has no primary analyze result to post-analyze"
-            )
 
         primary_draft = tab.analysis.writeback_draft
         run_id = primary_draft.run_id if primary_draft is not None else None
@@ -160,7 +151,6 @@ class PostAnalyzeService(StagedAnalyzeService):
                     record_tab_id, result, captured_inputs=captured_inputs
                 ),
                 lambda: discard_unpublished_plots(plots),
-                "post-analyze failed to start",
             )
         except Exception:
             try:

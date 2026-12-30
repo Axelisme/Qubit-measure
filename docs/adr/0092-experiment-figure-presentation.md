@@ -6,7 +6,7 @@ status: accepted
 
 ## Experiment figure area
 
-**規則。** Measure 的實驗 tab 將右側的 Figures、Data 與 Guide 交給一個具體 child widget。Child 不接收整個 tab、Controller 或 State，以具名型別的 callback 取得 root 的圖。兩邊不跨 owner 讀私有狀態，root 不保留搬走的控件別名。Root 仍負責表單、動作、訂閱與 State 投影；Run、Analyze、Load、admission、保存與終局仍由原 owner 處理。這項控件拆分不改公開行為、時序、同步例外、外觀、設定、主窗關閉流程或依賴。
+**規則。** Measure 的實驗 tab 將右側的 Figures、Data 與 Guide 交給一個具體 child widget。Child 不接收整個 tab、Controller 或 State，只收 root 交來的具名圖組，Data 預覽也畫這批圖。兩邊不跨 owner 讀私有狀態，root 不保留搬走的控件別名。Root 仍負責表單、動作、訂閱與 State 投影；Run、Analyze、Load、admission、保存與終局仍由原 owner 處理。這項控件拆分不改公開行為、時序、同步例外、外觀、設定、主窗關閉流程或依賴。
 
 **依據。** 2026-10-19 的 Qt 控件分工將切圖、預覽與 canvas 清理留在同一 owner，不增加抽象層。這項實作未記使用者裁定。見 [Measure UI 的 figure area 和 Data reader](../../lib/zcu_tools/gui/app/measure/ui/README.md)；變更見 Git `02386e6f1`、`ed2afce81`。
 
@@ -78,7 +78,7 @@ Workflow 的每次 operation 呼叫有自己的 Plots，與 workflow 圖共用 h
 | G2 圖形生命週期 | 停止 producer、最後刷新與 release 分開。Release 不銷毀使用者保留的原生 Figure，操作員還能重畫或存檔。見 [Plots 的完成與保留](../../lib/zcu_tools/plotting/README.md#完成與保留)。 |
 | G3 名稱與接管 | 一個操作內一名一圖，不從另一個仍存活的 owner 偷移 canvas。另一 host 可呈現已 release 的 Figure，這不等於把它登記為另一操作的產物。另一操作需要新產物時，從資料重畫。[Plots 的具名 Figure](../../lib/zcu_tools/plotting/README.md#具名-figure)說明重複登記與接管。 |
 | G4 多圖保存 | 保存處理選定的整組分析圖，不依目前選圖；截圖才看選圖。保存逐檔檢查輸出路徑，不預檢整批路徑，也不提供跨檔交易。保存結果對應產物身分，不表示圖形內容的版本；報告替換見 [Measure artifacts〈保存狀態〉](../../lib/zcu_tools/gui/app/measure/artifacts/README.md#保存狀態)。命名與重存見 [ADR-0063〈Run 輸出位置與 writer 權責〉](0063-persistence-ownership.md#run-輸出位置與-writer-權責)；保存用的固定輸出配置見 [Measure artifacts〈輸出規劃〉](../../lib/zcu_tools/gui/app/measure/artifacts/README.md#輸出規劃)。 |
-| G5 晚到結果 | Notebook 允許先啟動、後完成的成功結果取代目前分析，操作順序由使用者負責；來源、實際 options、數值與圖仍成組。GUI 的 tab 在分析結束前拒絕另一次分析、Run 與 Load，見 [AnalyzeService](../../lib/zcu_tools/gui/app/measure/services/analyze.py)，完成的成果必屬於目前工作。 |
+| G5 晚到結果 | Notebook 允許先啟動、後完成的成功結果取代目前分析，操作順序由使用者負責；來源、實際 options、數值與圖仍成組。GUI 的 tab 在分析結束前拒絕另一次分析、Run 與 Load，見 [GuardService](../../lib/zcu_tools/gui/app/measure/services/guard.py)，完成的成果必屬於目前工作。 |
 | G6 Notebook 互動前端 | Notebook 工具擁有自己的呈現和 session。見 [Notebook 的 FluxDepAnalyzer 入口](../../lib/zcu_tools/notebook/README.md#工作家族)，包括何時發布 Done 及何時保留舊成果。 |
 | G7 GUI adapters | GUI 保存實驗定義的 typed 成功輸出、來源與圖。實驗決定要交付哪些重現資訊；框架不反查隱含依賴，不拿終態 options 改寫表單輸入，也不以反射支援兩種分析協議。作者介面見 [分析輸出與 Form cfg](../../zcu_lab/v2/gui-contracts.md#分析輸出與-form-cfg)。 |
 

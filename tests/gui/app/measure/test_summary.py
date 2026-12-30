@@ -1,207 +1,123 @@
-"""Public JSON projection of analysis values, independent of result serializers."""
+"""Analysis results as JSON: the shape, the null values and their paths, the limits."""
+
+from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 from enum import Enum, IntEnum, StrEnum
 from types import MappingProxyType
+from typing import Any
 
 import numpy as np
 import pytest
 from pydantic import BaseModel, field_serializer
-from zcu_tools.experiment.artifacts import AnalysisDocument
-from zcu_tools.gui.app.measure import summary
+from zcu_tools.gui.app.measure.summary import summarize_analysis
 
 
-class Fit(BaseModel):
+class _Fit(BaseModel):
     frequency: float
 
     @field_serializer("frequency")
     def serialize_frequency(self, value: float) -> str:
-        return f"{value} MHz"
-
-
-@dataclass
-class Result:
-    fit: Fit
-    values: object
-
-    def to_summary_dict(self) -> dict[str, str]:
         raise AssertionError("Custom serializers must not run")
 
 
-class FitStatus(StrEnum):
+@dataclass
+class _Result:
+    fit: _Fit
+    values: object
+
+
+class _Status(StrEnum):
     READY = "ready"
 
 
-class FitRank(IntEnum):
+class _Rank(IntEnum):
     SECOND = 2
 
 
-class FitSequence(Enum):
-    HALF = list(range(32))
-    OVERSIZED = list(range(65))
+class _Sequence(Enum):
+    OVERSIZED = tuple(range(65))
 
 
-@pytest.mark.parametrize(
-    ("member", "expected"), [(FitStatus.READY, "ready"), (FitRank.SECOND, 2)]
-)
-def test_summary_projects_enums_to_values_accepted_by_analysis_document(
-    member: Enum, expected: str | int
-) -> None:
-    projected = summary.summarize_analysis(
-        {"top": member, "nested": [{"value": member}]}
+def test_fields_arrays_and_complex_become_json_with_nonfinite_paths() -> None:
+    projected = summarize_analysis(
+        _Result(
+            _Fit(frequency=1250.0),
+            {
+                "grid": np.array([[1.0, np.nan], [np.inf, -np.inf]]),
+                "pair": (np.float32(2.5), complex(4.0, np.nan)),
+                "plain": [0.0, False, None, "text"],
+            },
+        )
     )
-
-    document = AnalysisDocument(
-        pane="analysis", parameters={}, summary=projected.summary
-    )
-
-    assert document.summary == {"top": expected, "nested": [{"value": expected}]}
-    assert projected.invalid == ()
-
-
-def test_summary_projects_fields_arrays_and_complex_with_nonfinite_paths() -> None:
-    result = Result(
-        Fit(frequency=1250.0),
-        {
-            "grid": np.array([[1.0, np.nan], [np.inf, -np.inf]]),
-            "scalar": np.int64(3),
-            "flag": np.bool_(True),
-            "pair": (np.float32(2.5), complex(4.0, np.nan)),
-        },
-    )
-
-    projected = summary.summarize_analysis(result)
-
     assert projected.summary == {
         "fit": {"frequency": 1250.0},
         "values": {
             "grid": [[1.0, None], [None, None]],
-            "scalar": 3,
-            "flag": True,
             "pair": [2.5, {"real": 4.0, "imag": None}],
+            "plain": [0.0, False, None, "text"],
         },
     }
     assert [(issue.path, issue.reason) for issue in projected.invalid] == [
-        ("summary.values.grid[0][1]", "non_finite"),
-        ("summary.values.grid[1][0]", "non_finite"),
-        ("summary.values.grid[1][1]", "non_finite"),
-        ("summary.values.pair[1].imag", "non_finite"),
+        (f"summary.values.{path}", "non_finite")
+        for path in ("grid[0][1]", "grid[1][0]", "grid[1][1]", "pair[1].imag")
     ]
-    assert isinstance(projected.invalid, tuple)
 
 
 @pytest.mark.parametrize(
-    "value",
+    ("value", "expected"),
     [
-        np.arange(65),
+        (_Status.READY, "ready"),
+        (_Rank.SECOND, 2),
+        (np.int64(3), 3),
+        (np.bool_(True), True),
+        (np.array(7), 7),
+        (np.longdouble(2.5), 2.5),
+        (np.clongdouble(2 + 3j), {"real": 2.0, "imag": 3.0}),
+    ],
+)
+def test_enums_and_numpy_scalars_become_plain_values(
+    value: object, expected: object
+) -> None:
+    projected = summarize_analysis(MappingProxyType({"nested": [{"value": value}]}))
+    nested: Any = projected.summary["nested"]
+    [item] = nested
+    assert item == {"value": expected}
+    # json.dumps would accept an IntEnum or StrEnum and hide the difference.
+    assert type(item["value"]) is type(expected)
+    assert projected.invalid == ()
+
+
+@pytest.mark.parametrize(
+    "oversized",
+    [
         np.arange(65).reshape(5, 13),
-        list(range(65)),
-        tuple(range(65)),
         [list(range(13)) for _ in range(5)],
         (list(range(32)), np.arange(33)),
-        pytest.param(FitSequence.OVERSIZED, id="enum-sequence"),
-        pytest.param((FitSequence.HALF, np.arange(33)), id="nested-enum-sequence"),
+        _Sequence.OVERSIZED,
     ],
+    ids=["array", "nested", "mixed", "enum"],
 )
-def test_summary_rejects_oversized_sequences_with_field_path(value: object) -> None:
-    with pytest.raises(ValueError, match=r"summary\.gg\.excitation") as error:
-        summary.summarize_analysis({"gg": {"excitation": value}})
-
-    message = str(error.value)
-    assert "65" in message
-    assert "64" in message
-    assert "analysis return values must not grow with scan size" in message
+def test_a_sequence_may_hold_at_most_64_elements(oversized: object) -> None:
+    accepted = {"a": np.arange(64).reshape(8, 8), "b": [[0] * 32] * 2, "c": []}
+    assert summarize_analysis(accepted).summary["b"] == accepted["b"]
+    with pytest.raises(ValueError, match=r"summary\.gg\.trace: 65 .* limit 64"):
+        summarize_analysis({"gg": {"trace": oversized}})
 
 
 @pytest.mark.parametrize(
-    "value",
+    ("value", "message"),
     [
-        np.arange(64).reshape(8, 8),
-        list(range(64)),
-        tuple(range(64)),
-        [list(range(8)) for _ in range(8)],
-        (list(range(32)), np.arange(32)),
-        [],
-        np.empty((0, 65)),
+        ({"fit": {1: "key"}}, "summary.fit: mapping key 1 is not a string"),
+        ({"fit": [object()]}, "summary.fit[0]: unsupported value type object"),
+        (None, "summary: unsupported value type NoneType"),
+        ([1], "summary: unsupported value type list"),
+        (_Result, "summary: unsupported value type type"),
     ],
 )
-def test_summary_accepts_sequences_up_to_64_flattened_elements(value: object) -> None:
-    projected = summary.summarize_analysis({"value": value})
-    assert projected.invalid == ()
-    assert projected.summary["value"] is not None
-
-
-@pytest.mark.parametrize(
-    "value",
-    [Fit(frequency=1250.0), MappingProxyType({"frequency": 1250.0})],
-)
-def test_summary_projects_model_and_mapping_roots(value: object) -> None:
-    projected = summary.summarize_analysis(value)
-
-    assert projected.summary == {"frequency": 1250.0}
-    assert projected.invalid == ()
-
-
-@pytest.mark.parametrize(
-    ("value", "expected", "paths"),
-    [
-        (None, None, []),
-        (np.array(7), 7, []),
-        (np.longdouble(2.5), 2.5, []),
-        (np.clongdouble(2 + 3j), {"real": 2.0, "imag": 3.0}, []),
-        (float("inf"), None, ["summary.value"]),
-        ([np.float64("nan")], [None], ["summary.value[0]"]),
-        ("ready", "ready", []),
-    ],
-)
-def test_summary_applies_projection_to_nested_values(value, expected, paths) -> None:
-    projected = summary.summarize_analysis({"value": value})
-    assert projected.summary == {"value": expected}
-    assert [issue.path for issue in projected.invalid] == paths
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        None,
-        True,
-        7,
-        2.5,
-        float("nan"),
-        float("inf"),
-        "ready",
-        b"unsupported",
-        [],
-        [1],
-        (1,),
-        np.array(7),
-        np.array([1]),
-        np.int64(3),
-        np.longdouble(2.5),
-        2 + 3j,
-        np.clongdouble(2 + 3j),
-        Result,
-        Fit,
-        object(),
-    ],
-)
-def test_summary_rejects_non_object_roots_with_type_and_path(value: object) -> None:
-    with pytest.raises(TypeError) as error:
-        summary.summarize_analysis(value)
-
-    assert "summary" in str(error.value)
-    assert type(value).__name__ in str(error.value)
-
-
-@pytest.mark.parametrize(
-    ("value", "path"),
-    [
-        ({"fit": {1: "not a string key"}}, "summary.fit"),
-        ({"fit": [object()]}, "summary.fit[0]"),
-        ({1: "not a string key"}, "summary"),
-    ],
-)
-def test_summary_rejects_unsupported_values_with_their_path(value, path) -> None:
-    with pytest.raises(TypeError, match=re.escape(path)):
-        summary.summarize_analysis(value)
+def test_unsupported_values_are_named_with_their_path(
+    value: object, message: str
+) -> None:
+    with pytest.raises(TypeError, match=re.escape(message)):
+        summarize_analysis(value)

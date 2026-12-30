@@ -1,125 +1,57 @@
-"""Immutable value and generated-options declaration seams."""
+"""An experiment declaration is a fixed value that says which stages exist."""
 
-from dataclasses import FrozenInstanceError, dataclass
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError
+from typing import Any, Literal
 
 import pytest
-from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.records import RunRecord
-from zcu_tools.gui.app.measure import adapter
-from zcu_tools.gui.app.measure.registry import Registry
-from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.plotting.plots import NonPresentingHost, Plots
+from zcu_tools.gui.app.measure.adapter import (
+    Adapter,
+    Analysis,
+    AnalysisMode,
+    PostAnalysis,
+)
 
-from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
-
-
-def saving_form(context: FormContext) -> Form[SavingCfg]:
-    del context
-    return Form(SavingCfg, {})
+from tests.gui.app.measure._native_save_support import SavingAdapter
+from tests.gui.app.measure._offline_app import experiment
 
 
-def saving_run(
-    cfg: SavingCfg, *, context: RunContext
-) -> RunRecord[SavingCfg, SavingResult]:
-    return RunRecord(cfg=cfg, result=SavingCore().run(cfg, context=context))
+def _nothing(req: Any, *, plots: Any) -> None:
+    return None
 
 
-@dataclass(frozen=True)
-class Options:
-    scale: float
+@pytest.mark.parametrize("has_post", [False, True])
+@pytest.mark.parametrize("has_primary", [False, True])
+def test_the_declared_stages_are_the_offered_ones(
+    has_primary: bool, has_post: bool
+) -> None:
+    offered = experiment(
+        analysis=Analysis(fn=_nothing) if has_primary else None,
+        post_analysis=PostAnalysis(fn=_nothing) if has_post else None,
+    ).capabilities
+    assert offered.analysis is (AnalysisMode.FIT if has_primary else AnalysisMode.NONE)
+    assert offered.post_analysis is has_post
+    assert offered.load_data
 
 
-@dataclass(frozen=True)
-class Numeric:
-    value: float
+@pytest.mark.parametrize("pane", ["analysis", "post_analysis"])
+def test_a_result_without_numbers_or_options_has_an_empty_document(
+    pane: Literal["analysis", "post_analysis"],
+) -> None:
+    document = experiment().analysis_document(None, None, pane=pane)
+    assert (document.pane, document.parameters, document.summary) == (pane, {}, {})
 
 
-def analyze(
-    req: adapter.AnalyzeRequest[RunRecord[SavingCfg, SavingResult], Options],
-    *,
-    plots: Plots,
-) -> Numeric:
-    del plots
-    return Numeric(
-        float(req.run_result.result.signal.real.sum()) * req.analyze_params.scale
-    )
-
-
-def post_analyze(
-    req: adapter.PostAnalyzeRequest[
-        RunRecord[SavingCfg, SavingResult], Numeric, Options
-    ],
-    *,
-    plots: Plots,
-) -> Numeric:
-    del plots
-    return Numeric(req.analyze_result.value + req.post_analyze_params.scale)
-
-
-def test_registry_publishes_an_immutable_value_and_rejects_invalid_registrations() -> (
-    None
-):
-    definition = adapter.Adapter(
-        spec=SavingCore.RUN_SPEC,
-        make_form=saving_form,
-        run=saving_run,
-        guide=None,
-        analysis=adapter.Analysis(fn=analyze, options=lambda source, env: Options(3.0)),
-    )
-    registry = Registry()
-    registry.register("saving", definition)
-    registry.validate()
-
-    assert registry.create("saving") is definition
-    assert definition.experiment_tag == "test/saving"
-    assert definition.capabilities.analysis is adapter.AnalysisMode.FIT
-    assert definition.capabilities.load_data
-    assert definition.guide().resource_dir is None
-    pytest.raises(TypeError, adapter.Adapter)
-    pytest.raises(FrozenInstanceError, setattr, definition, "run", SavingCore().run)
-    with pytest.raises(ValueError, match="already registered"):
-        registry.register("saving", definition)
-    with pytest.raises(ValueError, match="Invalid adapter name"):
-        registry.register("", definition)
-    with pytest.raises(TypeError, match="Adapter value"):
-        registry.register("invalid", object())
-
-
-def test_generated_options_and_post_options_use_the_declared_source_and_primary() -> (
-    None
-):
-    definition = adapter.Adapter(
-        spec=SavingCore.RUN_SPEC,
-        make_form=saving_form,
-        run=saving_run,
-        guide=None,
-        analysis=adapter.Analysis(fn=analyze, options=lambda source, env: Options(3.0)),
-        post_analysis=adapter.PostAnalysis(
-            fn=post_analyze,
-            options=lambda source, primary, env: Options(primary.value / 9.0),
-        ),
-    )
-    cfg = SavingCfg()
-    source = RunRecord(cfg, SavingCore().run(cfg, context=None))
-    env = adapter.SessionEnv(parameters=None, soc=None, soccfg=None)
-    options = definition.get_analyze_params(source, env)
-    if options is None:
-        pytest.fail("Declared options generator did not produce inputs")
-    edited = adapter.reconstruct_params(type(options), {"scale": 4.0})
-    plots = Plots(NonPresentingHost())
-    try:
-        primary = definition.analyze(
-            adapter.AnalyzeRequest(source, edited, None), plots=plots
-        )
-        assert primary.value == 36.0
-        post_options = definition.get_post_analyze_params(source, primary, env)
-        if post_options is None:
-            pytest.fail("Declared post options generator did not produce inputs")
-        result = definition.post_analyze(
-            adapter.PostAnalyzeRequest(source, primary, post_options, None),
-            plots=plots,
-        )
-        assert result.value == 40.0
-    finally:
-        plots.finish()
-        plots.release()
+@pytest.mark.parametrize("missing", ["spec", "make_form", "run"])
+def test_a_declaration_needs_every_part_and_cannot_change(missing: str) -> None:
+    parts: dict[str, Any] = {
+        "spec": SavingAdapter.spec,
+        "make_form": SavingAdapter.make_form,
+        "run": SavingAdapter.run,
+    }
+    declare: Any = Adapter
+    with pytest.raises(TypeError, match=f"Adapter {missing} is required"):
+        declare(guide=None, **{**parts, missing: None})
+    with pytest.raises(FrozenInstanceError):
+        setattr(SavingAdapter, missing, parts[missing])

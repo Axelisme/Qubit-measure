@@ -25,27 +25,8 @@ SAVE_DPI: int = 150
 DATA_PREVIEW_FIGSIZE: tuple[float, float] = SAVE_FIGSIZE
 DATA_PREVIEW_DPI: float = 160.0 / 3.0
 
-
-def _render_with_fixed_size(
-    fig: Figure,
-    sink: object,
-    figsize: tuple[float, float],
-    dpi: float,
-    **savefig_kwargs: object,
-) -> None:
-    """Pin fig to ``figsize``, savefig to ``sink`` at ``dpi``, then restore.
-
-    ``sink`` is anything ``Figure.savefig`` accepts (a path str or a binary
-    file-like). The original on-screen size is restored in a finally so the
-    GUI-displayed figure is never permanently resized, even if savefig raises.
-    """
-    orig_w, orig_h = (float(v) for v in fig.get_size_inches())
-    try:
-        fig.set_size_inches(*figsize)
-        # tolerated: Matplotlib accepts the forwarded sink and savefig kwargs; this export boundary erases their types.
-        fig.savefig(sink, dpi=dpi, **savefig_kwargs)  # pyright: ignore[reportArgumentType]
-    finally:
-        fig.set_size_inches(orig_w, orig_h)
+# The enlarged Data view rasterizes the same canvas at 1200x900.
+DATA_READING_DPI: float = 100.0
 
 
 def resolve_figure_path(path: str) -> str:
@@ -53,11 +34,6 @@ def resolve_figure_path(path: str) -> str:
     if os.path.splitext(path)[1].lstrip("."):
         return path
     return f"{path.rstrip('.')}.{rcParams['savefig.format']}"
-
-
-def save_figure_to_path(fig: Figure, path: str) -> None:
-    """Save ``fig`` to ``path`` at the full-quality save size/dpi (window-independent)."""
-    _render_with_fixed_size(fig, path, SAVE_FIGSIZE, SAVE_DPI)
 
 
 def render_save_figure_png(fig: Figure) -> bytes:
@@ -85,10 +61,10 @@ def render_figure_preview_png(fig: Figure) -> bytes:
 
 
 def render_figure_reading_png(fig: Figure) -> bytes:
-    """Render a fresh, full 12×9 inch Figure at 100 pixels per inch for reading.
+    """Render a fresh, full 12×9 inch Figure at DATA_READING_DPI for reading.
 
     Call on the Qt owner thread only. The reader fits the whole raster in its
     viewport. Canvas ownership and on-screen size stay unchanged. Rendering
     failures propagate; no file is read or written.
     """
-    return _render_data_png(fig, dpi=100.0)
+    return _render_data_png(fig, DATA_READING_DPI)

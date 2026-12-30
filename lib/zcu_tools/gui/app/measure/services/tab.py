@@ -15,7 +15,7 @@ from zcu_tools.gui.app.measure.writeback import WritebackItem
 from zcu_tools.gui.form import FormPath
 from zcu_tools.gui.form_adapter import Form, FormContext
 
-from ..adapter import AdapterGuide, AnalysisMode
+from ..adapter import AdapterGuide, AnalysisMode, SessionEnv
 from ..writeback import WritebackDraft
 from .pane_commit import retire_resources
 from .ports import (
@@ -155,6 +155,7 @@ class TabService:
                 has_writeback_draft=tab.analysis.writeback_draft is not None,
                 source_operation_id=tab.analysis.source_operation_id,
                 result_params=tab.analysis.result_params,
+                options_error=tab.analysis.options_error,
                 figures_replaced=tab.analysis.figures_replaced,
                 summary_lines=tab.analysis.summary_lines,
             ),
@@ -172,6 +173,7 @@ class TabService:
                 has_writeback_draft=tab.post_analysis.writeback_draft is not None,
                 source_operation_id=tab.post_analysis.source_operation_id,
                 result_params=tab.post_analysis.result_params,
+                options_error=tab.post_analysis.options_error,
                 figures_replaced=tab.post_analysis.figures_replaced,
             ),
             save=SavePaneSnapshot(
@@ -304,38 +306,28 @@ class TabService:
         return self._state.get_tab(tab_id).adapter_name
 
     def prepare_result_analysis(self, tab_id: str) -> AnalysisPreparation:
-        """Seed params from this Run/Load result and its saved source.
+        """Seed Primary options from this Run/Load result and its saved source.
 
-        tab_id selects a tab with a result. Use its publication parameters,
-        including context-free None, never current tab/session bindings.
-        Publish returned params; adapter failure becomes AnalysisPreparation.error
-        without changing the result. Missing result raises RuntimeError.
+        tab_id selects a tab with a result; without one raise RuntimeError. Use the
+        result's own parameters, including context-free None, never current
+        bindings. A failing options callback becomes AnalysisPreparation.error and
+        the pane's options_error; the result stays.
         """
         tab = self._state.get_tab(tab_id)
-        if tab.run.result is None:
+        source = tab.run.result
+        if source is None:
             raise RuntimeError("No run result available to build analyze params")
         if tab.adapter.capabilities.analysis is AnalysisMode.NONE:
             return AnalysisPreparation(has_params=False)
-        try:
-            instance = tab.adapter.get_analyze_params(
-                tab.run.result,
-                replace(self._state.session_env, parameters=tab.run.parameters),
-            )
-        except Exception as exc:
-            logger.exception("Analysis preparation failed for tab %s", tab_id)
-            return AnalysisPreparation(has_params=False, error=str(exc))
-        self._state.update_tab_analyze_param_instance(tab_id, instance)
-        return AnalysisPreparation(has_params=True)
+        return self._prepare_options(
+            tab_id, "analysis", lambda env: tab.adapter.get_analyze_params(source, env)
+        )
 
-    def update_tab_analyze_param_instance(self, tab_id: str, instance: object) -> None:
-        self._state.update_tab_analyze_param_instance(tab_id, instance)
+    def prepare_post_analysis(self, tab_id: str) -> AnalysisPreparation:
+        """Seed Post options from the committed Primary result and its source.
 
-    def initialize_tab_post_analyze_params(self, tab_id: str) -> object:
-        """Seed and store Post params from the primary result and result source.
-
-        tab_id selects a tab with a primary analysis result. Its Run/Load saved
-        parameters supply the source, including None without fallback. Return
-        the stored params. Missing primary result or adapter failure raises.
+        Same source and failure rules as prepare_result_analysis. An adapter
+        without Post has none to prepare; a missing Primary raises RuntimeError.
         """
         tab = self._state.get_tab(tab_id)
         source = tab.run.result
@@ -343,13 +335,41 @@ class TabService:
             raise RuntimeError(
                 "No primary analyze result available to build post-analysis params"
             )
-        instance = tab.adapter.get_post_analyze_params(
-            source,
-            tab.analysis.result,
-            replace(self._state.session_env, parameters=tab.run.parameters),
+        if not tab.adapter.capabilities.post_analysis:
+            return AnalysisPreparation(has_params=False)
+        return self._prepare_options(
+            tab_id,
+            "post_analysis",
+            lambda env: tab.adapter.get_post_analyze_params(
+                source, tab.analysis.result, env
+            ),
         )
-        self._state.update_tab_post_analyze_param_instance(tab_id, instance)
-        return instance
+
+    def _prepare_options(
+        self,
+        tab_id: str,
+        stage: Literal["analysis", "post_analysis"],
+        build: Callable[[SessionEnv], object],
+    ) -> AnalysisPreparation:
+        tab = self._state.get_tab(tab_id)
+        try:
+            options = build(
+                replace(self._state.session_env, parameters=tab.run.parameters)
+            )
+        except Exception as exc:
+            logger.exception("Preparing %s options failed for tab %s", stage, tab_id)
+            # An exception without a message still has to say what failed.
+            reason = str(exc) or repr(exc)
+            self._state.fail_analysis_options(tab_id, stage, reason)
+            return AnalysisPreparation(has_params=False, error=reason)
+        if stage == "analysis":
+            self._state.update_tab_analyze_param_instance(tab_id, options)
+        else:
+            self._state.update_tab_post_analyze_param_instance(tab_id, options)
+        return AnalysisPreparation(has_params=True)
+
+    def update_tab_analyze_param_instance(self, tab_id: str, instance: object) -> None:
+        self._state.update_tab_analyze_param_instance(tab_id, instance)
 
     def update_tab_post_analyze_param_instance(
         self, tab_id: str, instance: object

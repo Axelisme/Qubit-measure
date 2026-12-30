@@ -1,69 +1,34 @@
-"""Markdown loading through the public adapter guide contract."""
+"""What an adapter returns for its declared Guide files."""
 
 from pathlib import Path
 
 import pytest
-from zcu_tools.gui.app.measure.adapter import Adapter, Guide
+from zcu_tools.gui.app.measure.adapter import Guide
 
-from tests.gui.app.measure._synthetic import SampleAdapter
+from tests.gui.app.measure._offline_app import experiment
 
 
-def test_guide_reads_utf8_markdown_and_keeps_resource_directory(tmp_path: Path) -> None:
+def test_a_guide_is_the_file_as_written_with_its_directory_and_schematic(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "guide.md"
-    markdown = "# 自由章節\n\n測量 café，$f_q$。\n\n![pulse](pulse.png)\n"
-    source.write_text(markdown, encoding="utf-8")
-
-    DocumentedAdapter = Adapter(
-        spec=SampleAdapter.spec,
-        make_form=SampleAdapter.make_form,
-        run=SampleAdapter.run,
-        guide=Guide(markdown=source),
-        analysis=SampleAdapter.analysis,
-        post_analysis=SampleAdapter.post_analysis,
-    )
-
-    assert DocumentedAdapter.guide_path == source
-    guide = DocumentedAdapter.guide()
-    assert guide.markdown == markdown
-    assert guide.resource_dir == tmp_path
-    assert guide.schematic is None
-
-
-def test_undeclared_guide_reports_unwritten_and_no_resources() -> None:
-    assert SampleAdapter.guide_path is None
-    guide = SampleAdapter.guide()
-    assert guide.markdown == "(no guide written yet)"
-    assert guide.resource_dir is None
-    assert guide.schematic is None
-
-
-def test_declared_missing_guide_raises_instead_of_using_default(tmp_path: Path) -> None:
-    MissingGuideAdapter = Adapter(
-        spec=SampleAdapter.spec,
-        make_form=SampleAdapter.make_form,
-        run=SampleAdapter.run,
-        guide=Guide(markdown=tmp_path / "missing.md"),
-        analysis=SampleAdapter.analysis,
-        post_analysis=SampleAdapter.post_analysis,
-    )
-
-    assert MissingGuideAdapter.guide_path == tmp_path / "missing.md"
-    with pytest.raises(FileNotFoundError):
-        MissingGuideAdapter.guide()
-
-
-def test_guide_reports_declared_schematic_without_reading_it(tmp_path: Path) -> None:
-    source = tmp_path / "guide.md"
-    source.write_text("# Guide\n", encoding="utf-8")
+    text = "# 自由章節\n\n測量 café，$f_q$。\n\n![pulse](pulse.png)\n"
+    source.write_text(text, encoding="utf-8")
     schematic = tmp_path / "not-created.png"
+    guide = experiment(guide=Guide(markdown=source, schematic=schematic)).guide()
+    assert guide.markdown == text
+    assert (guide.resource_dir, guide.schematic) == (tmp_path, schematic)
 
-    SchematicAdapter = Adapter(
-        spec=SampleAdapter.spec,
-        make_form=SampleAdapter.make_form,
-        run=SampleAdapter.run,
-        guide=Guide(markdown=source, schematic=schematic),
-    )
 
-    guide = SchematicAdapter.guide()
-    assert guide.markdown == "# Guide\n"
-    assert guide.schematic == schematic
+def test_an_unwritten_guide_says_so_and_an_unreadable_one_raises(
+    tmp_path: Path,
+) -> None:
+    unwritten = experiment().guide()
+    assert unwritten.markdown == "(no guide written yet)"
+    assert unwritten.resource_dir is None and unwritten.schematic is None
+    with pytest.raises(FileNotFoundError):
+        experiment(guide=Guide(markdown=tmp_path / "missing.md")).guide()
+    foreign = tmp_path / "foreign.md"
+    foreign.write_bytes(b"\xff\xfe")
+    with pytest.raises(ValueError, match="foreign.md is not UTF-8"):
+        experiment(guide=Guide(markdown=foreign)).guide()

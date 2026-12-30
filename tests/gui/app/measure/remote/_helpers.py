@@ -81,21 +81,6 @@ def make_ctx(root: Path) -> SessionEnv:
     return state.session_env
 
 
-def observe_run_inputs(
-    fx, tab_id: str, invoke: Callable[[str, dict[str, Any]], Any]
-) -> None:
-    """Explicitly read each run dependency; tab cfg exists without a widget."""
-    for method, params in (
-        ("tab.snapshot", {"tab_id": tab_id}),
-        ("draft.read", {"target": {"kind": "tab", "tab_id": tab_id}}),
-        ("soc.info", {"include_cfg": True}),
-    ):
-        invoke(method, params)
-    devices = invoke("device.list", {})["devices"]
-    for device in devices:
-        invoke("device.snapshot", {"name": device["name"]})
-
-
 def make_png() -> bytes:
     """A complete decodable PNG for an in-process render collaborator."""
     buffer = BytesIO()

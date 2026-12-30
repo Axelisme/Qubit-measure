@@ -18,7 +18,7 @@ Measure 接收 lab 注入的實驗定義，管理實驗與 workflow tabs。開�
 
 `AdapterCapabilities` 從此推導能力，不另收旗標。每個 adapter 都可嘗試 Load，由 spec 判斷相容性；Run 一律需要 SoC。能開 tab 不等於能執行，見 [Tab admission](#tab-admission)。`Analysis` 和 `PostAnalysis` 的 options callback 以固定來源產生可編輯選項，Post 另取已採用的 Primary 結果。只有圖而無數值的 Primary 也算已採用；此時 `PostAnalyzeRequest.analyze_result` 是 `None`。宿主準備新來源或 Primary 時建立並保留選項；`options=None` 表示沒有選項表單，不表示沒有能力。簽名見 [`adapter/value.py`](adapter/value.py) 及保留 `context=`、`plots=` 的 [`adapter/hooks.py`](adapter/hooks.py)。
 
-`Guide(markdown, schematic=None)` 是文件宣告；新增文件種類屬於 `Guide`。`Adapter.guide_path` 只回路徑，`Adapter.guide()` 讀 Markdown、不讀示意圖。[ADR-0067〈Adapter capability 與事件〉](../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)記錄不按檔名找文件的裁定；作者簽名見 [Guide 與 Form 的 lab hooks](../../../../../zcu_lab/v2/gui-contracts.md#共用-lifecycle-hooks)。
+`Guide(markdown, schematic=None)` 是文件宣告；新增文件種類屬於 `Guide`。`Adapter.guide()` 讀 Markdown、不讀示意圖；讀不到時拋出含檔名的錯誤。[ADR-0067〈Adapter capability 與事件〉](../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)記錄不按檔名找文件的裁定；作者簽名見 [Guide 與 Form 的 lab hooks](../../../../../zcu_lab/v2/gui-contracts.md#共用-lifecycle-hooks)。
 
 Primary 可用 `summary_lines(source)` 從保留的 `RunRecord` 產生有序文字，無內容回 `()`。[Analysis presentation](remote/README.md#analysis-presentation) 說明採集文字如何和 wire 的 native summary 分開，[R10](../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要)說明該寫哪些資訊。
 
@@ -91,11 +91,11 @@ Run 後的裝置讀回與本次採集證據分開，見 [Run 證據](services/RE
 | --- | --- |
 | `RUN` | active context → cfg → SoC 連線 → tab busy |
 | `LOAD` | tab busy |
-| `ANALYZE` | Run result → analysis capability → tab busy |
-| `POST_ANALYZE` | Primary result → post-analysis capability → tab busy |
+| `ANALYZE` | Run result → analysis capability → 選項已備妥 → tab busy |
+| `POST_ANALYZE` | Primary result → post-analysis capability → 選項已備妥 → tab busy |
 | `WRITEBACK` | opened entry → Primary result → tab busy |
 
-缺分析能力分別回 `no_analysis`、`no_post_analysis`。Load、Analyze 不要求開啟 entry。Run 要，因為按下時就固定存檔位置；分頁開啟時還沒有 entry 的，用當下開著的 entry 和工作點。Save 不用此表，見 [Save 的放行](artifacts/README.md#save-的放行)；Writeback 的各目的地由其 owner 另驗，Post 不能取代 Primary 前提。
+缺分析能力分別回 `no_analysis`、`no_post_analysis`。Options callback 失敗時保留 Run 或 Primary 結果，原因記在該 pane 的 `options_error`，按鈕與 RPC 都以 `analysis_options_failed` 帶同一個原因拒絕。下次 Run 或 Load 重新準備 Analysis 選項，下次 Analyze 成功重新準備 Post 選項。Load、Analyze 不要求開啟 entry。Run 要，因為按下時就固定存檔位置；分頁開啟時還沒有 entry 的，用當下開著的 entry 和工作點。Save 不用此表，見 [Save 的放行](artifacts/README.md#save-的放行)；Writeback 的各目的地由其 owner 另驗，Post 不能取代 Primary 前提。
 
 Run 只透過 `capture_run_inputs` 做一次 admission 並接受當前 cfg。`TabFormResource.run_invalid_reason()` 先報 Form unavailable，再報 model 或 lowering 首因，其餘計為 `(+N more)`。查詢不接受或發布 cfg；resource revocation、lower hook 例外照傳。命令送出後若被資源或重入規則拒絕，保留 `CfgPreconditionError`。同一次還會取檔名前段，adapter 給不出或不合法就回 `unsavable_name`；表中的查詢不先查這項，所以按鈕仍可按。放行不持有 lease，啟動仍由 [ADR-0066〈問題與決策〉](../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)所述 gate 裁決。UI 的額外門檻見 [表單與動作](ui/README.md#表單與動作)，wire reason 見 [Authority and dispatch](remote/README.md#authority-and-dispatch)。
 

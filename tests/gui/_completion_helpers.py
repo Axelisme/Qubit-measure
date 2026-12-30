@@ -5,11 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from zcu_tools.gui.app.measure.events.completion import AnalyzeFailedPayload
-from zcu_tools.gui.app.measure.events.tab import (
-    TabInteractionChangedPayload,
-    TabInteractionFact,
-)
 from zcu_tools.gui.session.events import (
     ConnectionFinishedPayload,
     DeviceOperationFinishedPayload,
@@ -93,58 +88,3 @@ def on_setup_failed(service: Any, callback: Callable[[str, str], object]) -> Non
 
 def on_setup_cancelled(service: Any, callback: Callable[[str], object]) -> None:
     _on_setup(service, "cancelled", lambda payload: callback(payload.name))
-
-
-def on_analyze_finished(
-    service: Any, callback: Callable[[str, object], object]
-) -> None:
-    service._bus.subscribe(
-        TabInteractionChangedPayload,
-        lambda payload: (
-            callback(
-                payload.tab_id, service._state.get_tab(payload.tab_id).analysis.result
-            )
-            if payload.fact is TabInteractionFact.PRIMARY_ANALYZE_SUCCEEDED
-            else None
-        ),
-    )
-
-
-def on_post_analyze_finished(
-    service: Any, callback: Callable[[str, object], object]
-) -> None:
-    service._bus.subscribe(
-        TabInteractionChangedPayload,
-        lambda payload: (
-            callback(
-                payload.tab_id,
-                service._state.get_tab(payload.tab_id).post_analysis.result,
-            )
-            if payload.fact is TabInteractionFact.POST_ANALYZE_SUCCEEDED
-            else None
-        ),
-    )
-
-
-def on_analyze_failed(service: Any, callback: Callable[[str, str], object]) -> None:
-    service._bus.subscribe(
-        AnalyzeFailedPayload,
-        lambda payload: (
-            callback(payload.tab_id, payload.error_message)
-            if payload.stage == "primary"
-            else None
-        ),
-    )
-
-
-def on_post_analyze_failed(
-    service: Any, callback: Callable[[str, str], object]
-) -> None:
-    service._bus.subscribe(
-        AnalyzeFailedPayload,
-        lambda payload: (
-            callback(payload.tab_id, payload.error_message)
-            if payload.stage == "post"
-            else None
-        ),
-    )

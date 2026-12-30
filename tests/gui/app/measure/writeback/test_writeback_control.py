@@ -124,9 +124,7 @@ def control_session(tmp_path: Path) -> ControlSession:
 
 
 @pytest.mark.parametrize("pane", ["analysis", "post_analysis"])
-@pytest.mark.parametrize(
-    "operation", ["form", "edit", "submit", "values", "summaries", "applied"]
-)
+@pytest.mark.parametrize("operation", ["form", "edit", "submit", "values", "applied"])
 def test_foreign_pane_draft_is_rejected_without_effects(
     control_session: ControlSession, pane: WritebackPane, operation: str
 ) -> None:
@@ -150,7 +148,6 @@ def test_foreign_pane_draft_is_rejected_without_effects(
             ],
         ),
         "values": lambda: facet.get_writeback_values_for_pane("tab-1", pane),
-        "summaries": lambda: facet.get_writeback_summaries_for_pane("tab-1", pane),
         "applied": lambda: facet.get_writeback_applied_for_pane("tab-1", pane),
     }
     with pytest.raises(InvalidInputError, match="unknown writeback draft"):
@@ -295,7 +292,6 @@ def test_pane_writeback_requires_an_existing_draft(
     session.state.get_tab("tab-1").post_analysis.writeback_draft = None
     with pytest.raises(FailedPreconditionError, match="No .*writeback draft"):
         session.facet.submit_writeback("tab-1", [PaneWrite(pane)])
-    assert session.facet.get_writeback_summaries_for_pane("tab-1", pane) == {}
     assert session.facet.get_writeback_applied_for_pane("tab-1", pane) == {}
 
 

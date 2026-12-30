@@ -1,14 +1,17 @@
 """SaveLayout destinations and validation through the public entry facade."""
 
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from zcu_tools.resources.entry import (
     ResultEntry,
+    SaveContext,
     SaveLayout,
     WorkflowRoots,
+    default_save_stem,
     new_run_id,
     workflow_roots,
 )
@@ -234,3 +237,10 @@ def test_workflow_roots_reject_symlink_escape_without_publishing(
         )
     assert {path.relative_to(tmp_path) for path in tmp_path.rglob("*")} == before_names
     assert tree_bytes(tmp_path) == before_contents
+
+
+def test_a_default_file_name_joins_the_experiment_and_its_roles() -> None:
+    roles = {"qubit": "Q1", "couplers": ["C1", "C2"], "unbound": ""}
+    context = SaveContext(name="twotone/t1", point="p", roles=roles, cfg={})
+    assert default_save_stem(context) == "twotone.t1_Q1-C1-C2"
+    assert default_save_stem(replace(context, roles={})) == "twotone.t1"

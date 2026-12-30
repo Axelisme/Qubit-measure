@@ -2,7 +2,7 @@
 
 # Measure Qt views
 
-`MainWindow` 將已提交的狀態投影到畫面，命令走控制 facets。`ExpTabWidget` 持有表單、動作、ledger、進度、splitter 寬度和訂閱。右側 `ExperimentFigureArea` 持有 Figure、Data、Guide 的呈現、圖名模型與畫布快取。Tab 的 figure 入口委派給子 widget；Data 預覽透過 tab 可覆寫的公開方法取圖。Child 不接收整個 Controller 或 State，見 [ADR-0092〈ExperimentFigureArea〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#experiment-figure-area)。
+`MainWindow` 將已提交的狀態投影到畫面，命令走控制 facets。`ExpTabWidget` 持有表單、動作、ledger、進度、splitter 寬度和訂閱。右側 `ExperimentFigureArea` 持有 Figure、Data、Guide 的呈現，以及各階段目前顯示的具名圖組。Tab 的 figure 入口委派給子 widget，Data 預覽用同一批圖。Child 不接收整個 Controller 或 State，見 [ADR-0092〈ExperimentFigureArea〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#experiment-figure-area)。
 
 ## 主窗與對話框
 
@@ -23,7 +23,7 @@
 
 FormEditor 將 `TabFormResource.result()` 的診斷與未提交的文字錯誤合併。能對應同一欄位時，以眼前未提交文字為準；未對應的 native 理由仍留在 summary。每個理由只在欄位或 summary 出現，summary 顯示首個沒有可見欄位的錯誤，包括收折、未選欄位及 whole-form error。`run.cfg_error` 隨 `errors_changed` 顯示 `Config invalid: N fields`（單數為 `1 field`）；修完後清空，回到正常 admission。還原原值的拒絕只在狀態列說明拒絕原因及設定未變，不新增 Run blocker，也不要求確認。Refresh 和切 tab 不蓋掉無關狀態文字。依 [ADR-0079](../../../../../../docs/adr/0079-form-field-transitions.md) 處理欄位轉換與拒絕。
 
-Run、Analyze、Post 與 Writeback 透過 `Controller.admit` 投影 [Tab admission](../README.md#tab-admission) 的共用拒絕。Run 的欄位錯誤指回 editor。[`ExpTabWidget`](exp_tab_widget.py) 的 tooltip 寫第一個原因，依序是沒有 entry、表單錯誤（含 editor-local）、其餘 domain 拒絕、startup、其他分頁的 Run 或 workflow；holder 是另一門檻。Workflow 執行中，實驗分頁只停用 Run，表單、Refresh 和 Defaults 照常可用，和另一個實驗在跑時相同（使用者 2026-12-30 裁定）。Run 與 Workflow Start 的停用原因和提示文字由 [`run_admission`](run_admission.py) 統一。Post Writeback 另須有 Post 結果。要查 Defaults 的來源與歷史 Form 重建，見 [Sources and workflow](../README.md#sources-and-workflow)。
+Run、Analyze、Post 與 Writeback 透過 `Controller.admit` 投影 [Tab admission](../README.md#tab-admission) 的共用拒絕。Run 的欄位錯誤指回 editor。[`ExpTabWidget`](exp_tab_widget.py) 的 tooltip 寫第一個原因，依序是沒有 entry、表單錯誤（含 editor-local）、其餘 domain 拒絕、startup、其他分頁的 Run 或 workflow；holder 是另一門檻。Workflow 執行中，實驗分頁只停用 Run，表單、Refresh 和 Defaults 照常可用，和另一個實驗在跑時相同（使用者 2026-12-30 裁定）。Run 與 Workflow Start 的停用原因和提示文字由 [`run_admission`](run_admission.py) 統一。Post Writeback 另須有 Post 結果。Analysis 與 Post 表單在來源結果出現前留白；選項準備失敗時顯示原因，不顯示舊值。要查 Defaults 的來源與歷史 Form 重建，見 [Sources and workflow](../README.md#sources-and-workflow)。
 
 [`AnalyzeFormWidget`](analyze_form.py) 由 `FieldMeta` 取名稱、單位與說明，和 Run 表單一樣把單位放在輸入欄右側、說明放 tooltip；欄位無效時 tooltip 先寫錯誤。它保留無效的 optional scalar 文字，只有空白代表 None。解析失敗指出欄位。Model 建構失敗在欄位下方逐行列出原因，一行一個，前面是畫面上的欄位名稱，和該欄 tooltip 相同；跨欄位的限制只寫原因。兩者都只送 `validity_changed(False)`，不發布 params。有效編輯發布具型別 params 及 `validity_changed(True)`。`clear()` 後 `has_params()` 為 false，只沿用 readiness 和 authority。`sync(None)` 安裝空參數契約，此時 `has_params()` 為 true、`read_params()` 回 `None`。同步後的表單檢查 validity，再與 readiness 和 authority 合併；無效編輯不卸下表單契約。Hydration 不發這兩種訊號；`read_params()` 不可解析時拋 `ValueError`，不能用上一份有效 params 代替。
 
@@ -31,13 +31,13 @@ Run、Analyze、Post 與 Writeback 透過 `Controller.admit` 投影 [Tab admissi
 
 ## 圖面與 Data
 
-Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四張。超過四張時顯示上一頁／下一頁及 `i / N`。換頁選該頁第一張，點圖磚改選；重送同一 collection 保留頁次及目前圖，Workflow 的 Follow latest 另見下節。[`named_figure_presentation`](named_figure_presentation.py)同步圖名與目前圖磚，不另設可見的圖名選單。Screenshot、實驗 `get_current_figure_for_pane` 和 Workflow `get_current_figure()` 只讀所選原生圖。圖磚將完整 12×9 in Figure 等比置中，不因磚形重排。指標位置轉回 renderer 座標。匯出閱讀用 PNG 不改軸位置，Qt 尚未重畫時指標仍對得上。
+Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四張。超過四張時顯示上一頁／下一頁及 `i / N`。換頁選該頁第一張，點圖磚改選；重送同一 collection 保留頁次及目前圖，Workflow 的 Follow latest 另見下節。[`NamedFigurePane`](named_figure_pane.py) 只以疊放區目前的畫布記錄選了哪張，操作途中掛上新圖不改選。Screenshot、實驗 `get_current_figure_for_pane` 和 Workflow `get_current_figure()` 只讀所選原生圖。圖磚將完整 12×9 in Figure 等比置中，不因磚形重排。指標位置轉回 renderer 座標。匯出閱讀用 PNG 不改軸位置，Qt 尚未重畫時指標仍對得上。
 
-進 Data 時先讀目前各 pane 的圖，再切頁並排版；讀圖失敗只清該預覽。Stage 用 [`render_figure_preview_png`](../figure_export.py) 的 640×480 縮圖和同一分頁規則，不裁圖。寬畫面兩欄，有三張 stage 卡時 Run 在左、兩個分析在右；窄畫面單欄，一張卡則全寬。長圖名換行。
+進 Data 時先把各 pane 目前的圖各畫一次，再切頁並排版；某張畫失敗時只在它的圖卡顯示原因。Stage 用 [`render_figure_preview_png`](../figure_export.py) 的 640×480 縮圖和同一分頁規則，不裁圖。寬畫面兩欄，有三張 stage 卡時 Run 在左、兩個分析在右；窄畫面單欄，一張卡則全寬。長圖名換行，圖卡隨之加高。
 
 `View figure`（也可聚焦後按 Space）在同一 Data 頁依原圖幾何渲染，不移動畫布、不存檔。完整 raster 等比置中，長標題換行，不撐寬閱讀面。`Back to previews` 或 Esc 回到原卡、頁次和焦點。圖重新整理、離開 Data 或關 tab 時丟棄 raster；draw 重入只交付最新請求的結果。單張 draw 失敗在該處報錯，不封鎖 Save。Run 無結果或收尾繪圖失敗時清除其預覽和閱讀，不切 pane；要確認資料有沒有保留，看 [Run 證據](../services/README.md#run-證據)，不要看縮圖。存檔驗收幾何見 [R7](../../../../../../zcu_lab/v2/figure-style.md#r7在固定存檔幾何檢查版面)。
 
-選 Guide 時右側顯示 adapter 宣告的示意圖。`SchematicView` 在開 tab 時讀一次；大圖等比縮小，小圖維持原尺寸。無宣告顯示 `(no schematic)`；讀不到則記 warning，顯示可選路徑而不阻止開 tab。
+選 Guide 時右側顯示 adapter 宣告的示意圖。`SchematicView` 在開 tab 時讀一次；大圖等比縮小，小圖維持原尺寸。無宣告顯示 `(no schematic)`；讀不到則記 warning，顯示可選路徑而不阻止開 tab。Markdown 讀不到時同樣照開，左側 Guide 頁顯示檔名與原因。
 
 ## Workflow tabs
 

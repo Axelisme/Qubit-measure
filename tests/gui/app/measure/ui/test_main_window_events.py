@@ -86,9 +86,6 @@ class RecordingHost:
         self._log.add("host", "view_tab_ids")
         return list(self.tab_ids)
 
-    def focus_run_result_panel(self, tab_id: str) -> None:
-        self._log.add("host", "focus_run_result_panel", tab_id)
-
     def refresh_tab_cfg(self, tab_id: str) -> None:
         self._log.add("host", "refresh_tab_cfg", tab_id)
 
@@ -416,7 +413,6 @@ def test_run_finished_refreshes_without_focus_or_navigation(
             call("ctrl", "get_running_tab_id"),
             call("host", "refresh_run_lock", None),
         ]
-        assert all(entry.method != "focus_run_result_panel" for entry in log.calls)
         assert all(record.levelno < logging.ERROR for record in caplog.records)
     finally:
         coordinator.close()
@@ -468,6 +464,8 @@ def test_run_finished_event_preserves_each_selected_subtab(
     from zcu_tools.gui.app.measure.adapter import AdapterCapabilities, AnalysisMode
     from zcu_tools.gui.app.measure.adapter.types import AdapterGuide
     from zcu_tools.gui.app.measure.services import (
+        AnalysisPaneSnapshot,
+        PostAnalysisPaneSnapshot,
         RunPaneSnapshot,
         SavePaneSnapshot,
         TabSnapshot,
@@ -505,6 +503,20 @@ def test_run_finished_event_preserves_each_selected_subtab(
                 has_run_result=True,
             ),
             run=RunPaneSnapshot(result=object(), source_path=None),
+            analysis=AnalysisPaneSnapshot(
+                params=None,
+                result=None,
+                figures=None,
+                writeback_items=(),
+                has_result=False,
+            ),
+            post_analysis=PostAnalysisPaneSnapshot(
+                params=None,
+                result=None,
+                figures=None,
+                writeback_items=(),
+                has_result=False,
+            ),
             save=SavePaneSnapshot(),
         )
     )
@@ -523,15 +535,12 @@ def test_run_finished_event_preserves_each_selected_subtab(
         left_tabs = tab.findChild(QTabWidget)
         assert left_tabs is not None
         assert left_tabs.count() == 5
-        focus_result_panel = MagicMock(wraps=tab.focus_result_panel)
-        monkeypatch.setattr(tab, "focus_result_panel", focus_result_panel)
 
         for index in range(left_tabs.count()):
             left_tabs.setCurrentIndex(index)
             bus.emit(RunFinishedPayload("tab-1", outcome="finished"))
             assert left_tabs.currentIndex() == index
 
-        focus_result_panel.assert_not_called()
         assert all(record.levelno < logging.ERROR for record in caplog.records)
     finally:
         try:

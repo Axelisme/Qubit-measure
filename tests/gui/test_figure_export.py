@@ -12,14 +12,11 @@ from PIL import Image
 from zcu_tools.gui.app.measure.figure_export import (
     DATA_PREVIEW_DPI,
     DATA_PREVIEW_FIGSIZE,
-    SAVE_DPI,
     SAVE_FIGSIZE,
     render_figure_preview_png,
     render_save_figure_png,
-    save_figure_to_path,
 )
 
-_SAVE_PX = (int(SAVE_FIGSIZE[0] * SAVE_DPI), int(SAVE_FIGSIZE[1] * SAVE_DPI))
 _PREVIEW_PX = (
     round(DATA_PREVIEW_FIGSIZE[0] * DATA_PREVIEW_DPI),
     round(DATA_PREVIEW_FIGSIZE[1] * DATA_PREVIEW_DPI),
@@ -79,22 +76,3 @@ def test_native_png_render_failure_restores_display(monkeypatch: pytest.MonkeyPa
         assert figure.canvas is canvas
     finally:
         figure.clear()
-
-
-def test_save_to_path_keeps_full_save_size(tmp_path):
-    assert SAVE_FIGSIZE == (12.0, 9.0)
-    assert SAVE_DPI == 150
-    assert _SAVE_PX == (1800, 1350)
-    fig = Figure()
-    FigureCanvasAgg(fig)
-    ax = fig.subplots()
-    ax.plot([1, 2, 3])
-    fig.set_size_inches(15, 9)
-    out = tmp_path / "plot.png"
-    try:
-        save_figure_to_path(fig, str(out))
-        img = Image.open(out)
-        assert img.size == _SAVE_PX
-        assert tuple(fig.get_size_inches()) == (15.0, 9.0)
-    finally:
-        fig.clear()
