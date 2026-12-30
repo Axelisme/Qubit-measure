@@ -9,8 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 from matplotlib.figure import Figure
 from qtpy.QtCore import QCoreApplication, QEvent, QRect
-from qtpy.QtWidgets import QApplication, QPushButton, QScrollArea, QTabWidget
-from zcu_tools.experiment.artifacts import ArtifactRef
+from qtpy.QtWidgets import QApplication, QScrollArea, QTabWidget
 from zcu_tools.gui.app.measure.adapter import (
     AdapterCapabilities,
     AdapterGuide,
@@ -21,7 +20,12 @@ from zcu_tools.gui.app.measure.state import TabInteractionState
 from zcu_tools.gui.control_identity import ControlIdentity
 
 from tests.gui.app.measure._form_fakes import configure_form_lookup
-from tests.gui.app.measure.artifacts._snapshots import ready_figures, with_artifacts
+from tests.gui.app.measure.artifacts._snapshots import (
+    ready_figures,
+    save_all_button,
+    shown_artifacts,
+    with_artifacts,
+)
 from tests.gui.app.measure.ui._figure_presentation_support import (
     gallery,
     right_page,
@@ -333,16 +337,8 @@ def test_exp_production_reachability_data_gallery_is_active_right_widget(
     assert data_idx is not None
     tab.select_pane("data")
     assert right_stack(tab).currentWidget() is gallery(tab)
-    # The Data pane still submits a whole Run artifact through its Save button.
-    buttons = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
-    ]
-    assert len(buttons) == 3
-    assert buttons[0].isEnabled()
-    buttons[0].click()
-    assert [call.args for call in actions.save_artifact.call_args_list] == [
-        ("reach", ArtifactRef("run", "measurement_data"))
-    ]
+    save_all_button(tab).click()
+    actions.save_all.assert_called_once_with("reach")
     tab.detach()
 
 
@@ -376,27 +372,14 @@ def test_exp_gallery_failure_isolated_and_save_controls_remain_usable(
     assert gallery(tab).card_state("run") == "available"
     assert gallery(tab).card_state("analysis") == "unavailable"
     assert gallery(tab).card_state("post_analysis") == "available"
-    # Raster failure must not disable whole-artifact Save or Save All commands.
-    buttons = [
-        button for button in tab.findChildren(QPushButton) if button.text() == "Save"
+    # Raster failure must not disable Save All.
+    assert shown_artifacts(tab) == [
+        "Measurement data",
+        "Analysis results",
+        "Post-analysis results",
     ]
-    assert len(buttons) == 3
-    assert all(button.isEnabled() for button in buttons)
-    for button in buttons:
-        button.click()
-    assert [call.args for call in actions.save_artifact.call_args_list] == [
-        ("t1", ArtifactRef("run", "measurement_data")),
-        ("t1", ArtifactRef("analysis", "results")),
-        ("t1", ArtifactRef("post_analysis", "results")),
-    ]
-    save_all = next(
-        button
-        for button in tab.findChildren(QPushButton)
-        if button.text() == "Save All"
-    )
-    assert save_all.isEnabled()
-    save_all.click()
-    assert [call.args for call in actions.save_all.call_args_list] == [("t1",)]
+    save_all_button(tab).click()
+    actions.save_all.assert_called_once_with("t1")
     tab.detach()
 
 

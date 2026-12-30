@@ -3,10 +3,11 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 from qtpy.QtWidgets import QApplication
-from zcu_tools.experiment.artifacts import ArtifactRef, SaveReport
+from zcu_tools.experiment.artifacts import SaveReport
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProvenance
 from zcu_tools.experiment.records import RunRecord
@@ -18,11 +19,9 @@ from zcu_tools.gui.app.measure.adapter import (
     PostAnalyzeRequest,
     SessionEnv,
 )
-from zcu_tools.gui.app.measure.artifacts import SaveControlFacet, SaveService
-from zcu_tools.gui.app.measure.events.completion import (
-    SaveArtifactsFinishedPayload,
-    SaveDataFinishedPayload,
-)
+from zcu_tools.gui.app.measure.artifacts import SaveControlFacet
+from zcu_tools.gui.app.measure.catalog import ExperimentAccess
+from zcu_tools.gui.app.measure.events.completion import SaveArtifactsFinishedPayload
 from zcu_tools.gui.app.measure.services.pane_commit import (
     commit_analysis,
     commit_post_analysis,
@@ -42,7 +41,12 @@ from zcu_tools.gui.session.context_types import CommandOrigin
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
-from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.resources.entry import (
+    ResultEntry,
+    SaveContext,
+    SaveLayout,
+    default_save_stem,
+)
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
@@ -135,30 +139,28 @@ class NativeSaveSession:
     context: ContextService
     state: State
     control: SaveControlFacet
-    save_service: SaveService
     handles: OperationHandles
     bus: BaseEventBus
     metadata: RunMetadata
-    completions: list[SaveDataFinishedPayload]
-    artifact_completions: list[SaveArtifactsFinishedPayload]
+    completions: list[SaveArtifactsFinishedPayload]
     background: BackgroundRunner
 
     @property
     def native_data_path(self) -> Path:
         """Return this fixture's canonical native destination, even before Save."""
         sections = self.state.get_artifact_snapshots("tab")
-        return sections[0].artifacts[0].members[0].outputs[0].path
+        return sections[0].files[0].path
 
     def save(self, *, origin: CommandOrigin = GUI_ORIGIN) -> SaveReport:
         """Observe native writes and State publication before the public call returns."""
-        report = self.control.save_data("tab", comment="first note", origin=origin)
+        report = self.control.save_artifacts("tab", comment="first note", origin=origin)
         assert isinstance(report, SaveReport)
         assert not self.state.is_tab_busy("tab")
         return report
 
-    def save_artifacts(self, refs: tuple[ArtifactRef, ...] | None = None) -> SaveReport:
+    def save_artifacts(self, *names: str) -> SaveReport:
         """Observe the complete whole-artifact report from the synchronous command."""
-        report = self.control.save_artifacts("tab", artifacts=refs, origin=GUI_ORIGIN)
+        report = self.control.save_artifacts("tab", names or None, origin=GUI_ORIGIN)
         assert isinstance(report, SaveReport)
         assert not self.state.is_tab_busy("tab")
         return report
@@ -221,49 +223,54 @@ def native_save_session(
             cfg=make_form(adapter.make_form(FormContext(None)), state=state),
         ),
     )
-    service = SaveService(
-        state, bus, result_root=tmp_path / "result", database_root=tmp_path / "Database"
+    record = replace(record, metadata=metadata.model_dump(mode="json"))
+    layout = SaveLayout.for_run(
+        storage.database_path,
+        stem=default_save_stem(
+            SaveContext(
+                name="saving",
+                point="p",
+                roles=metadata.snapshot.roles,
+                cfg=cfg.model_dump(mode="json"),
+            )
+        ),
+        run_id=metadata.run_id,
+        measured_at=datetime(2026, 10, 8, tzinfo=UTC),
     )
     commit_run(
         state,
         "tab",
         RunPaneState(
-            result=replace(record, metadata=metadata.model_dump(mode="json")),
+            result=record,
             storage=captured.storage,
             parameters=captured,
+            layout=layout,
         ),
-        plan_layout=service.plan_layout,
     )
     handles = OperationHandles()
     background = BackgroundRunner()
     control = SaveControlFacet(
         state=state,
-        save=service,
+        bus=bus,
+        access=ExperimentAccess(),
         context=context,
     )
-    completions: list[SaveDataFinishedPayload] = []
-    subscription = bus.subscribe(SaveDataFinishedPayload, completions.append)
-    artifact_completions: list[SaveArtifactsFinishedPayload] = []
-    batch_subscription = bus.subscribe(
-        SaveArtifactsFinishedPayload, artifact_completions.append
-    )
+    completions: list[SaveArtifactsFinishedPayload] = []
+    subscription = bus.subscribe(SaveArtifactsFinishedPayload, completions.append)
     try:
         yield NativeSaveSession(
             entry,
             context,
             state,
             control,
-            service,
             handles,
             bus,
             metadata,
             completions,
-            artifact_completions,
             background,
         )
     finally:
         subscription.unsubscribe()
-        batch_subscription.unsubscribe()
         background.quiesce()
         background.deleteLater()
         qapp.processEvents()
@@ -282,12 +289,10 @@ def declare_panes(
         session.state,
         "tab",
         AnalysisPaneState(result=PaneSummary(), plots=plots, params=PaneParams(2.0)),
-        plan_layout=session.save_service.plan_layout,
     )
     commit_post_analysis(
         session.state,
         "tab",
         PostAnalysisPaneState(result=PostSummary(), plots=None, params=PaneParams(4.0)),
-        plan_layout=session.save_service.plan_layout,
     )
     return plots

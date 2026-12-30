@@ -18,7 +18,6 @@ from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import (
     RunMetadata,
     RunMetadataContent,
-    has_native_metadata,
 )
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.scope import Scope, parse_cancel_scope
@@ -32,10 +31,7 @@ from zcu_tools.gui.app.measure.events.tab import (
     TabInteractionChangedPayload,
     TabInteractionFact,
 )
-from zcu_tools.gui.app.measure.services.pane_commit import (
-    OutputPlanningError,
-    commit_run,
-)
+from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.context_types import CommandOrigin
@@ -50,7 +46,12 @@ from zcu_tools.gui.session.operation_runner import (
 from zcu_tools.gui.session.parameter_capture import capture_parameters
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.scopes import progress_ambient
-from zcu_tools.resources.entry import AcquiredPayload, LedgerEvent, StorageBinding
+from zcu_tools.resources.entry import (
+    AcquiredPayload,
+    LedgerEvent,
+    SaveLayout,
+    StorageBinding,
+)
 
 from .guard import RunInputs
 from .operation_gate import OperationKind
@@ -60,7 +61,6 @@ logger = logging.getLogger(__name__)
 _GUI_ORIGIN = CommandOrigin("gui")
 
 if TYPE_CHECKING:
-    from zcu_tools.gui.app.measure.artifacts import LayoutPlanner
     from zcu_tools.gui.event_bus import BaseEventBus as EventBus
     from zcu_tools.gui.session.ports import ExclusionGate
     from zcu_tools.gui.session.types import DocumentSetCapture
@@ -82,9 +82,11 @@ class _RunOperation:
     tab_id: str
     plots: Plots
     origin: CommandOrigin
-    adapter_name: str
-    storage: StorageBinding | None
-    parameters: DocumentSetCapture | None
+    storage: StorageBinding
+    parameters: DocumentSetCapture
+    stem: str
+    run_id: str
+    started_at: datetime
     stop_requested: threading.Event = field(default_factory=threading.Event)
     request_lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -108,17 +110,14 @@ class RunService:
         gate: ExclusionGate,
         devices: Callable[[], Mapping[str, BaseDevice[Any]]],
         refresh_devices: Callable[[], None],
-        plan_layout: LayoutPlanner | None = None,
     ) -> None:
         """Borrow drivers and a terminal observation command from the session.
 
-        plan_layout supplies Save's planner, or None for unplanned outputs.
         devices supplies connected drivers at admission. refresh_devices runs
         on the owner after terminal handling, on success, failure or cancellation;
         it schedules best-effort reads without changing run evidence or outcome.
         Its owner handles observation failures. No hardware I/O runs here.
         """
-        self._plan_layout = plan_layout
         self._refresh_devices = refresh_devices
         self._state = state
         self._devices = devices
@@ -192,22 +191,18 @@ class RunService:
                 raise RuntimeError("Run result has no active operation")
             pane = RunPaneState(
                 result=result,
-                storage=None if op.parameters is None else op.parameters.storage,
+                storage=op.storage,
+                layout=SaveLayout.for_run(
+                    op.storage.database_path,
+                    stem=op.stem,
+                    run_id=op.run_id,
+                    measured_at=op.started_at,
+                ),
                 source_operation_id=self._active_token,
                 parameters=op.parameters,
                 stop_requested=op.stop_requested.is_set(),
             )
-            try:
-                commit_run(self._state, op.tab_id, pane, plan_layout=self._plan_layout)
-            except OutputPlanningError as error:
-                logger.error(
-                    "Run output planning failed: tab_id=%r",
-                    op.tab_id,
-                    exc_info=error.cause,
-                )
-                if failure is None:
-                    failure = error.cause
-                commit_run(self._state, op.tab_id, pane)
+            commit_run(self._state, op.tab_id, pane)
         except Exception as error:
             logger.exception("Run result publication failed: tab_id=%r", op.tab_id)
             if plots_finished:
@@ -243,21 +238,7 @@ class RunService:
         return False
 
     def _append_acquired(self, op: _RunOperation, result: RunRecord[Any, Any]) -> None:
-        if op.storage is None:
-            logger.warning(
-                "Acquired omitted: tab_id=%r has no saved-point storage "
-                "(unbound, missing storage or no native evidence)",
-                op.tab_id,
-            )
-            return
-        document = result.metadata
-        if not has_native_metadata(document):
-            logger.warning(
-                "Acquired omitted: tab_id=%r has no native acquisition evidence",
-                op.tab_id,
-            )
-            return
-        metadata = RunMetadataContent(document)
+        metadata = RunMetadataContent(result.metadata)
         if metadata.finished_at is None:
             raise ValueError("Acquired requires an acquisition finish timestamp")
         op.storage.ledger.append(
@@ -319,9 +300,7 @@ class RunService:
         # notifications can reenter tab editing and closing.
         self._state.set_tab_running(tab_id, running=True)
         try:
-            commit_run(
-                self._state, tab_id, RunPaneState(), plan_layout=self._plan_layout
-            )
+            commit_run(self._state, tab_id, RunPaneState())
         except Exception:
             self._state.set_tab_running(tab_id, running=False)
             raise
@@ -336,7 +315,7 @@ class RunService:
         """Start the admitted Run and return its asynchronous operation token.
 
         inputs must come from GuardService.capture_run_inputs and fix the exact
-        cfg, source, alias names and saved-point storage. Guard does not read
+        cfg, source, alias names, saved-point storage and file name. Guard does not read
         hardware. After the operation acquires its hardware lease, the worker
         reads get_info once for every connected device before adapter.run.
         Any snapshot read failure prevents adapter execution, without hardware
@@ -348,13 +327,11 @@ class RunService:
         origin attributes acquired to the initiating gui/mcp frontend. The
         result publishes to State before any acquired append, without Save or
         creating a run folder. Run settles finished only when its applicable
-        finalization steps succeed. Missing storage/native evidence skips the
-        append and logs a diagnostic. Plot finalization, output planning and
-        acquired ledger errors settle failed with the first cause, keeping the
-        published result available for Analyze and Save. Plot errors discard the
-        preview; planning errors leave outputs unplanned until Save. A
-        publication failure leaves no new result. No acquired event is retried.
-        Busy, exclusion and submission failures raise before a token is returned.
+        finalization steps succeed. Plot finalization and acquired ledger errors
+        settle failed with the first cause, keeping the published result available
+        for Analyze and Save. Plot errors discard the preview. A publication failure
+        leaves no new result. No acquired event is retried. Busy, exclusion and
+        submission failures raise before a token is returned.
         """
         # Admission checks precede this call; inputs are data, not a proof.
         # Busy and hardware exclusion remain operation-boundary checks.
@@ -362,9 +339,10 @@ class RunService:
         if self._state.is_tab_busy(tab_id):
             raise FailedPreconditionError(f"Tab {tab_id!r} is busy")
 
-        parameter_snapshot = (
-            None if inputs.parameters is None else capture_parameters(inputs.parameters)
-        )
+        # Fix admission identity before submission, even when the worker is delayed.
+        started_at = datetime.now(UTC)
+        run_id = new_run_id(started_at)
+        parameter_snapshot = capture_parameters(inputs.parameters)
         logger.info("start_run: tab_id=%r", tab_id)
         self.release_view_plots(tab_id)
 
@@ -395,42 +373,29 @@ class RunService:
             tab_id=tab_id,
             plots=plots,
             origin=origin,
-            adapter_name=inputs.adapter_name,
             storage=inputs.storage,
             parameters=inputs.parameters,
-        )
-
-        # Fix admission identity before submission, even when the worker is delayed.
-        started_at = datetime.now(UTC)
-        snapshot, experiment_tag = inputs.snapshot, inputs.experiment_tag
-        run_id = (
-            new_run_id(started_at)
-            if snapshot is not None and experiment_tag is not None
-            else None
+            stem=inputs.stem,
+            run_id=run_id,
+            started_at=started_at,
         )
 
         def work(factory: Any) -> RunRecord[Any, Any]:
             # OperationRunner has acquired the hardware lease before submission.
             # A failed read rejects acquisition, including adapters without metadata.
             device_snapshot = capture_device_snapshot(context.devices)
-            metadata = None
             # Provenance uses only software/host and the cached SoC config.
-            if (
-                snapshot is not None
-                and experiment_tag is not None
-                and run_id is not None
-            ):
-                metadata = RunMetadata(
-                    run_id=run_id,
-                    experiment=experiment_tag,
-                    started_at=started_at.isoformat(),
-                    finished_at=None,
-                    completion="partial",
-                    snapshot=snapshot,
-                    provenance=capture_software_provenance(context=context),
-                    device_snapshot=device_snapshot,
-                    parameter_snapshot=parameter_snapshot,
-                )
+            metadata = RunMetadata(
+                run_id=run_id,
+                experiment=adapter.experiment_tag,
+                started_at=started_at.isoformat(),
+                finished_at=None,
+                completion="partial",
+                snapshot=inputs.snapshot,
+                provenance=capture_software_provenance(context=context),
+                device_snapshot=device_snapshot,
+                parameter_snapshot=parameter_snapshot,
+            )
             # Progress alone is ambient; execution dependencies are run-owned.
             with progress_ambient(factory):
                 result = adapter.run(cfg, context=context)
@@ -439,16 +404,13 @@ class RunService:
                 completion = (
                     "stopped" if operation.stop_requested.is_set() else "complete"
                 )
-            finished_at = datetime.now(UTC)
-            if metadata is not None:
-                metadata = metadata.model_copy(
-                    update={
-                        "finished_at": finished_at.isoformat(),
-                        "completion": completion,
-                    }
-                )
-                return replace(result, metadata=metadata.model_dump(mode="json"))
-            return result
+            metadata = metadata.model_copy(
+                update={
+                    "finished_at": datetime.now(UTC).isoformat(),
+                    "completion": completion,
+                }
+            )
+            return replace(result, metadata=metadata.model_dump(mode="json"))
 
         spec = OperationSpec(
             kind=OperationKind.RUN.value,

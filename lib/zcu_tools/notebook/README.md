@@ -43,7 +43,7 @@ Core 正常回傳且呈現成功，才一起發布新 RunRecord 與 evidence。`
 2. 用 [`exp.save_run(point, source=source)`](adapter.py) 保存正式 Run。`source` 必須是該 adapter 最近成功 Run 的同一筆 record。它用 [ADR-0063 的保存契約](../../../docs/adr/0063-persistence-ownership.md#保存目的與-owner) 捕捉已提交文件與量測 evidence。`aliases={...}` 是本次覆寫，不改 alias 檔；解析後的 roles 用於保存的快照、ledger、Labber comment 和命名，不用來組 cfg 或挑寫回元件。輸出主檔的位置、命名 callback 和圖形見[一組產物的保存](../experiment/README.md#保存一組產物)。
 3. 用 [`SavedRun.accept`](saving.py) 明確提交校準。用具體 path、library key 或元件名，不用 `$alias` 或 role。帶 `source=fit.source` 可在寫入前核對 Run。此 handle 固定綁定保存時的文件，即使後來執行另一 Run 或切 point 也不改。Record 的校準內容由 caller 提供；要保存同次 flux frame 和 device snapshot，依 [lab 的 Notebook record policy](../../../zcu_lab/v2/measure-authoring.md#record-policy) 捕捉，不讀取接受時的 live 值。[ADR-0082〈Record 與分析〉](../../../docs/adr/0082-component-flux-frame.md#record-與分析) 說明這個來源限制。
 
-`SavedRun.save()` 重用首次捕捉的文件及 roles。若某項輸出失敗，`PartialSaveError` 帶原 handle 和 report，可修正後再明確保存。Ledger 失敗原樣傳播，不自動 retry。`accept` 的參數可用 `(value, metadata)` 整份替換該 path 的 metadata，光傳值會保留舊 metadata。Module／waveform 要傳具名的持久 Spec，不用 raw dict。
+`SavedRun.save()` 重用首次捕捉的文件及 roles，每次覆寫同一組檔。檔名、cfg 和要寫哪些陣列在第一次存時固定；陣列沒有複製，不要在兩次保存之間就地修改。若某項輸出失敗，`PartialSaveError` 帶原 handle 和 report，可修正後再明確保存。Ledger 失敗原樣傳播，不自動 retry。`accept` 的參數可用 `(value, metadata)` 整份替換該 path 的 metadata，光傳值會保留舊 metadata。Module／waveform 要傳具名的持久 Spec，不用 raw dict。
 
 接受前先結束目的文件的 open edit。[ADR-0008〈Writeback proposal 與提交〉](../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)說明事件如何界定提交；[共用 `apply_writeback`](../resources/entry/README.md#apply_writeback)列出分組順序與部分失敗收據。
 

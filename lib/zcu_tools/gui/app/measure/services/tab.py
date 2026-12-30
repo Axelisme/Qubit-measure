@@ -175,9 +175,8 @@ class TabService:
                 figures_replaced=tab.post_analysis.figures_replaced,
             ),
             save=SavePaneSnapshot(
-                comment=tab.save.comment,
+                comment=tab.run.comment,
                 display_bases=_display_bases(tab.run.storage),
-                saves_to_entry=True,
             ),
             artifacts=self._state.get_artifact_snapshots(tab_id),
         )

@@ -158,7 +158,7 @@ def test_window_rpc_acquisition_saves_iq_and_completion(noise_run, outcome):
     assert terminal["status"] == "finished"
     snapshot = call(sock, "tab.snapshot", {"tab_id": tab})["result"]["tabs"][0]
     assert snapshot["result_state"]["stop_requested"] is (outcome == "stopped")
-    saved = call(sock, "tab.save_data", {"tab_id": tab})
+    saved = call(sock, "tab.save_artifacts", {"tab_id": tab})
     assert saved["ok"], saved
     runs = ctrl.save_control.list_saved_runs()
     assert len(runs) == 1 and runs[0].data_path is not None

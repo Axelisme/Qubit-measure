@@ -42,7 +42,7 @@ from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.services.progress import ProgressService
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
-from zcu_tools.resources.entry import ArtifactKey, JsonObject
+from zcu_tools.resources.entry import JsonObject
 
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui._progress_fakes import DirectProgressTransport
@@ -237,6 +237,7 @@ def analysis_panes(native_session: NativeSaveSession):
             ),
             storage=_pane_capture(state.get_tab(tab_id).run.parameters).storage,
             parameters=_pane_capture(state.get_tab(tab_id).run.parameters),
+            layout=state.get_tab(tab_id).run.layout,
         ),
     )
     bus = EventBus()
@@ -326,15 +327,14 @@ def test_pane_post_uses_adopted_fit_and_projects_separate_artifacts_and_writebac
     assert snapshot.analysis.figures is panes.fit_plots
     assert snapshot.post_analysis.figures is panes.post_plots
     assert {
-        member.key
-        for section in snapshot.artifacts
-        for artifact in section.artifacts
-        for member in artifact.members
+        (item.name, file.path.name)
+        for item in snapshot.artifacts
+        for file in item.files
     } >= {
-        ArtifactKey("analysis", "results", "figure", "fit"),
-        ArtifactKey("post_analysis", "results", "figure", "post"),
-        ArtifactKey("analysis", "results", "analysis", "analysis"),
-        ArtifactKey("post_analysis", "results", "analysis", "post_analysis"),
+        ("analysis", "analysis_results_fit.png"),
+        ("analysis", "analysis.json"),
+        ("post_analysis", "post_analysis_results_post.png"),
+        ("post_analysis", "post_analysis.json"),
     }
 
 

@@ -209,7 +209,8 @@ def test_stopped_script_await_unwinds_author_and_preserves_cleanup_error(
             return Report(count=inputs.count)
         finally:
             unwinding.append(sys.exception())
-            tab.save()
+            with tab.save_on_exit():
+                pass
             if cleanup_fails:
                 raise ValueError("cleanup failed")
 

@@ -168,6 +168,7 @@ class PreparedRunData:
             TypeAdapter(CfgSnapshot).dump_python(self.cfg, mode="json")
         )
         docs["metadata"] = deepcopy(json_object.validate_python(metadata))
+        docs["comment"] = {"text": self.labber_metadata.comment}
         return replace(self.container, docs=docs)
 
 
@@ -423,6 +424,19 @@ def metadata_content_from_container(
         return RunMetadataContent(container.docs["metadata"])
     except KeyError as error:
         raise ValueError(f"/docs/metadata: {error}") from error
+
+
+def comment_from_container(container: Container) -> str:
+    """Return the operator's comment saved with a run, or "" for files without one.
+
+    A comment document without text raises ValueError naming /docs/comment. No I/O.
+    """
+    if "comment" not in container.docs:
+        return ""
+    text = container.docs["comment"].get("text")
+    if not isinstance(text, str):
+        raise ValueError(f"/docs/comment: text must be a string, got {text!r}")
+    return text
 
 
 def metadata_from_container(container: Container) -> RunMetadata:

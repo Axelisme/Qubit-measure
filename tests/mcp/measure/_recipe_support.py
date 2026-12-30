@@ -314,32 +314,26 @@ class LookbackGui:
             assert not self.ran
             self.ran = True
             return {"operation_id": 71}
-        if method == "tab.save_data":
+        if method == "tab.save_artifacts":
             assert params == {"tab_id": "t", "run_operation_id": 71}
             self.raw_saved = True
             return {
                 "run_id": "run-a",
                 "artifacts": {
-                    "raw": {
-                        "data": {
-                            "status": "Saved",
-                            "members": {
-                                "data": [
-                                    {
-                                        "format": "data_h5",
-                                        "path": "/runs/run-a/data.h5",
-                                        "status": "saved",
-                                        "error": None,
-                                    },
-                                    {
-                                        "format": "labber",
-                                        "path": "/labber/raw.hdf5",
-                                        "status": "saved",
-                                        "error": None,
-                                    },
-                                ]
+                    "data": {
+                        "status": "Saved",
+                        "files": [
+                            {
+                                "path": "/runs/run-a/data.h5",
+                                "status": "saved",
+                                "error": None,
                             },
-                        }
+                            {
+                                "path": "/labber/raw.hdf5",
+                                "status": "saved",
+                                "error": None,
+                            },
+                        ],
                     }
                 },
             }
@@ -370,34 +364,25 @@ class LookbackGui:
         if method == "tab.save_artifacts":
             assert params == {
                 "tab_id": "t",
-                "artifacts": [{"section": "analysis", "name": "results"}],
                 "operation_id": 93,
             }
             return {
                 "run_id": "run-a",
                 "artifacts": {
                     "analysis": {
-                        "results": {
-                            "status": "Saved",
-                            "members": {
-                                "analysis:primary": [
-                                    {
-                                        "format": "json",
-                                        "path": "/runs/run-a/analysis/results.json",
-                                        "status": "saved",
-                                        "error": None,
-                                    }
-                                ],
-                                "figure:trace": [
-                                    {
-                                        "format": "png",
-                                        "path": "/runs/run-a/analysis/trace.png",
-                                        "status": "saved",
-                                        "error": None,
-                                    }
-                                ],
+                        "status": "Saved",
+                        "files": [
+                            {
+                                "path": "/runs/run-a/analysis/results.json",
+                                "status": "saved",
+                                "error": None,
                             },
-                        }
+                            {
+                                "path": "/runs/run-a/analysis/trace.png",
+                                "status": "saved",
+                                "error": None,
+                            },
+                        ],
                     }
                 },
             }

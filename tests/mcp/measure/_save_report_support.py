@@ -6,13 +6,7 @@ from zcu_tools.mcp.measure.raw_save import SaveArtifact, SaveOutput, SaveReport
 
 
 def analysis_report(pane: str, names: Sequence[str] = ()) -> SaveReport:
-    """Build one successful results artifact with JSON and all named PNG outputs."""
-    stage = "primary" if pane == "analysis" else "post"
-    members = {
-        f"analysis:{stage}": [
-            SaveOutput("json", f"/actual/{pane}/results.json", "saved")
-        ]
-    }
-    for name in names:
-        members[f"figure:{name}"] = [SaveOutput("png", f"/actual/{name}.png", "saved")]
-    return SaveReport("run-a", {pane: {"results": SaveArtifact("Saved", members)}})
+    """Build one saved artifact named pane: its JSON, then every named PNG."""
+    paths = [f"/actual/{pane}/results.json", *(f"/actual/{name}.png" for name in names)]
+    files = [SaveOutput(path, "saved") for path in paths]
+    return SaveReport("run-a", {pane: SaveArtifact("Saved", files)})

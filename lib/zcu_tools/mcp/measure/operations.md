@@ -234,7 +234,7 @@ Standalone analysis execution 等原 GUI operation 完成，讀結果、保存 a
 來源 superseded 不改讀新 pane，不 retry。
 Standalone 與 recipe 都採 Post start receipt 的 `result_read_timeout_seconds`，缺欄才用 5 秒。GUI receipt 和 handler 的 60 秒上限見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。
 Post 結果讀取失敗時，execution 回覆保留同一份 `recovery`；依 [Runtime 與回覆](execution.md#runtime-與回覆)核對 snapshot 後讀回。
-這個自動保存是 standalone 工具契約。Recipe 作者用 `save_on_exit()` 收尾，或直接呼叫 `tab.save()`。
+這個自動保存是 standalone 工具契約。Recipe 作者用 `save_on_exit()` 收尾。
 
 在 Recipe 傳入分析參數時，查[Recipe 的分析呼叫](recipe-authoring.md#分析)。
 
@@ -273,9 +273,9 @@ Recipe 型別與 execution 投影沿用這些欄位，固定來源與 opaque pat
 元素 index／name 由 lab owner 明確提供，framework 不從 row offset 或 participants 猜 identity。
 Full 查詢保留原生候選與目的地，不把 preview 當成授權。
 
-Standalone 分析的 `artifacts` 保留全部 members、路徑、format、status 與 error。Recipe 的逐檔結果見 [Save 收據](execution.md#保存收據)。
+Standalone 分析的 `artifacts` 逐檔保留路徑、status 與 error。Recipe 的逐檔結果見 [Save 收據](execution.md#保存收據)。
 Reserved 不代表已保存，run_id 存在也不代表任一輸出成功。
-指名產物重存同一 run 會覆寫 native 成員，Labber 另產新檔。
+重存同一 run 會覆寫原來的檔，包括 Labber。
 查詢不 stat 檔案、不補存，也不累積跨次成功路徑。
 Standalone 分析的當次回覆可附記憶體中的 MCP image content。Standalone `status` 回傳已捕捉的摘要與收據。
 之後用 `tab.get_figure` 讀 GUI 當下圖。Recipe 的圖片交付見 [寫回題與審查圖](execution.md#寫回題與審查圖)。

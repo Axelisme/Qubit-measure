@@ -579,17 +579,6 @@ class RecipeTab:
         """
         self._runtime.preview(self.tab, pane)
 
-    def save(self) -> SaveResult:
-        """Synchronously save raw data and completed artifacts not saved yet.
-
-        With everything already saved, write nothing and return no outputs.
-        One RPC finishes on the GUI owner; there is no Save operation to await.
-        Retain its per-file results for this attempt in runs, and propagate
-        transport/admission errors. Per-output failures remain in the results.
-        Repeated saves are independent receipts, not accumulated success claims.
-        """
-        return self._runtime.save(self.tab)
-
     def save_on_exit(self) -> AbstractContextManager[None]:
         """After a Run returns, wrap its analysis and writeback in a Save scope.
 

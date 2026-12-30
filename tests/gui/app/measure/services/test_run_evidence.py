@@ -26,9 +26,7 @@ from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
-    RunRequest,
 )
-from zcu_tools.gui.app.measure.services.guard import RunInputs
 from zcu_tools.gui.app.measure.services.operation_gate import (
     OperationKind,
 )
@@ -95,7 +93,6 @@ def test_run_publishes_record_and_historical_metadata_together(
     inputs = replace(
         make_inputs(state, tab_id, adapter),
         snapshot=snapshot,
-        experiment_tag="test/native",
     )
     settings = FakeDeviceInfo(address="offline", value=1.25)
     state.put_device(
@@ -166,7 +163,6 @@ def test_scoped_acquire_cancel_keeps_run_live_and_publishes_partial_metadata(
     inputs = replace(
         make_inputs(state, tab_id, adapter),
         snapshot=_run_snapshot(),
-        experiment_tag="test/native",
     )
     record = RunRecord(cfg=ConfigBase(), result=SampleResult(np.array([1.0])))
     acquisitions = []
@@ -221,7 +217,7 @@ def test_scoped_acquire_cancel_keeps_run_live_and_publishes_partial_metadata(
 
 
 @pytest.mark.parametrize("frontend_request", [False, True])
-def test_stop_request_without_native_metadata_resets_before_next_run(
+def test_stop_request_resets_before_next_run(
     frontend_request: bool,
 ) -> None:
     state, tab_id, adapter = make_state()
@@ -242,7 +238,6 @@ def test_stop_request_without_native_metadata_resets_before_next_run(
     token = service.start_run(inputs, plots=make_plots())
     background.run_work()
     pane = state.get_tab(tab_id).run
-    assert require_record(pane).metadata == {}
     assert pane.stop_requested is frontend_request
     assert (
         outcome := handles.outcome(token)
@@ -270,7 +265,6 @@ def test_new_run_clears_old_evidence_and_failure_never_publishes_success(
     inputs = replace(
         make_inputs(state, tab_id, adapter),
         snapshot=_run_snapshot(),
-        experiment_tag="test/native",
     )
     service, _gate, background, handles = make_run_service(state)
     service.start_run(inputs, plots=make_plots())
@@ -285,28 +279,6 @@ def test_new_run_clears_old_evidence_and_failure_never_publishes_success(
     assert state.get_tab(tab_id).run.result is None
     outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
-
-
-@pytest.mark.parametrize("has_snapshot", [False, True])
-def test_run_without_native_declaration_or_saved_origin_does_not_invent_evidence(
-    monkeypatch: pytest.MonkeyPatch, has_snapshot: bool
-) -> None:
-    state, tab_id, adapter = make_state()
-    adapter.run.return_value = RunRecord(ConfigBase(), SampleResult(np.array([1.0])))
-    capture = MagicMock(side_effect=RuntimeError("must not capture"))
-    monkeypatch.setattr(
-        "zcu_tools.gui.app.measure.services.run.capture_software_provenance", capture
-    )
-    inputs = replace(
-        make_inputs(state, tab_id, adapter),
-        snapshot=_run_snapshot() if has_snapshot else None,
-        experiment_tag=None if has_snapshot else "test/native",
-    )
-    service, _gate, background, _handles = make_run_service(state)
-    service.start_run(inputs, plots=make_plots())
-    background.run_work()
-    assert require_record(state.get_tab(tab_id).run).metadata == {}
-    capture.assert_not_called()
 
 
 def test_gui_run_publishes_the_typed_record_and_declared_metadata(
@@ -336,17 +308,7 @@ def test_gui_run_publishes_the_typed_record_and_declared_metadata(
     )
     tab = state.get_tab(tab_id)
     tab.adapter = adapter
-    inputs = RunInputs(
-        tab_id=tab_id,
-        adapter_name="test/saving",
-        adapter=adapter,
-        request=RunRequest(
-            soc=state.session_env.soc, soccfg=state.session_env.soccfg, cfg_context=None
-        ),
-        accepted_cfg=tab.cfg.accept(),
-        snapshot=_run_snapshot(),
-        experiment_tag=adapter.experiment_tag,
-    )
+    inputs = replace(make_inputs(state, tab_id, adapter), snapshot=_run_snapshot())
     service, _gate, background, handles = make_run_service(state)
     token = service.start_run(inputs, plots=make_plots())
     background.run_work()
@@ -376,7 +338,6 @@ def test_cancel_after_acquisition_does_not_relabel_completed_measurement_evidenc
     inputs = replace(
         make_inputs(state, tab_id, adapter),
         snapshot=_run_snapshot(),
-        experiment_tag="test/native",
     )
     service, _gate, background, handles = make_run_service(state)
     token = service.start_run(inputs, plots=make_plots())
@@ -414,7 +375,6 @@ def test_run_reads_all_connected_devices_after_lease_before_core() -> None:
     inputs = replace(
         inputs,
         snapshot=_run_snapshot(),
-        experiment_tag=adapter.experiment_tag,
     )
     token = service.start_run(inputs, plots=make_plots())
     assert flux.events == unused.events == []
@@ -479,7 +439,6 @@ def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
             make_inputs(state, "tab", adapter),
             parameters=captured,
             snapshot=replace(session.metadata.snapshot, roles=captured.alias_names()),
-            experiment_tag=adapter.experiment_tag,
         )
         token = service.start_run(inputs, plots=make_plots())
         session.context.apply_aliases(
@@ -496,11 +455,7 @@ def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
         metadata = RunMetadataContent(require_record(state.get_tab("tab").run).metadata)
         assert metadata.snapshot.roles["flux_dev"] == "yoko1"
         report = session.save()
-        path = next(
-            item.output.path
-            for item in report.outputs
-            if item.output.format == "data_h5"
-        )
+        path = next(item.path for item in report.outputs if item.path.name == "data.h5")
         restored = load(path)
         assert metadata_from_container(restored).snapshot.roles["flux_dev"] == "yoko1"
         assert TypeAdapter(CfgSnapshot).validate_python(restored.docs["cfg"]).values[
@@ -525,7 +480,6 @@ def test_gui_save_uses_fixed_run_device_snapshot(
         inputs = replace(
             make_inputs(state, "tab", adapter),
             snapshot=session.metadata.snapshot,
-            experiment_tag=adapter.experiment_tag,
         )
         token = service.start_run(inputs, plots=make_plots())
         background.run_work()
@@ -534,11 +488,7 @@ def test_gui_save_uses_fixed_run_device_snapshot(
         assert flux.events == ["read", "write"]
         flux.read_failure = OSError("Save must not read hardware")
         report = session.save()
-        path = next(
-            item.output.path
-            for item in report.outputs
-            if item.output.format == "data_h5"
-        )
+        path = next(item.path for item in report.outputs if item.path.name == "data.h5")
         restored = load(path)
         device_snapshot = metadata_from_container(restored).device_snapshot
         assert device_snapshot is not None

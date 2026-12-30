@@ -379,9 +379,7 @@ def test_all_event_kinds_round_trip_in_append_order(
             run_id="run-1",
             outputs=(
                 SavedOutput(
-                    artifact="result",
-                    member="data",
-                    format="data_h5",
+                    artifact="data",
                     path="/db/run-1/data.h5",
                     status="saved",
                 ),
@@ -807,20 +805,20 @@ def test_payload_kind_controls_unknown_field_projection(
     entry_records: tuple[ResultEntry, Path], version: str
 ) -> None:
     entry, records = entry_records
+    output = SavedOutput(artifact="data", path="/db/data.h5", status="saved")
     event = LedgerEvent(
         id=str(uuid4()),
         kind="saved",
         at=_AT,
         origin="notebook",
-        payload=SavedPayload(run_id="r", outputs=()),
+        payload=SavedPayload(run_id="r", outputs=(output,)),
     )
     entry.ledger.append(event)
     path = records / "ledger.jsonl"
     data = json.loads(path.read_text())
     data["format_version"] = version
-    data["payload"].update(
-        tab="Spectroscopy", experiment="future-spec", cfg_summary={}, roles={}
-    )
+    data["payload"].update(labber_path="/db/x.hdf5", experiment="spec", roles={})
+    data["payload"]["outputs"][0].update(member="data", format="data_h5")
     raw = json.dumps(data)
     path.write_text(raw + "\n", encoding="utf-8")
     before = path.read_bytes()

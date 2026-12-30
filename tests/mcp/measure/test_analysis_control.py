@@ -188,7 +188,6 @@ def test_cancel_during_admitted_save_retains_the_real_reply(
     def save(params):
         assert params == {
             "tab_id": "t",
-            "artifacts": [{"section": "analysis", "name": "results"}],
             "operation_id": 71,
         }
         saving.set()

@@ -22,6 +22,7 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.gui.app.measure.services.results_index import ResultRun, ResultsIndex
+from zcu_tools.gui.local_time import local_time
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 
@@ -216,7 +217,7 @@ class ResultsGallery(QScrollArea):
                 path.name
                 if all_figures
                 else f"{run.experiment or 'Unknown experiment'} · {run.run_path.name[-6:]}\n"
-                f"{run.entry} / {run.point or 'Global / unknown'} · {run.at or 'Unknown time'}"
+                f"{run.entry} / {run.point or 'Global / unknown'} · {local_time(run.at, 'Unknown time')}"
             )
             self._describe_image(saved.image, run, path)
             saved.frame.setObjectName(f"results.card.{number}")
@@ -235,7 +236,7 @@ class ResultsGallery(QScrollArea):
         image.setToolTip(
             f"{run.entry} / {run.point or 'Global / unknown'}\n"
             f"{run.experiment or 'Unknown experiment'}\n{run.run_path.name}\n"
-            f"{run.at or 'Unknown date'}\n{path}"
+            f"{local_time(run.at, 'Unknown date')}\n{path}"
         )
 
     def original_pixmap(self, run: ResultRun, selector: str) -> QPixmap:

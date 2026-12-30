@@ -2,22 +2,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from zcu_tools.datafile import read_doc
-from zcu_tools.experiment.artifacts import ArtifactRef, SaveReport
+from zcu_tools.experiment.artifacts import SaveReport, record_save
+from zcu_tools.experiment.metadata import validate_run_metadata
+from zcu_tools.gui.app.measure.catalog import ExperimentAccess
+from zcu_tools.gui.app.measure.events.completion import SaveArtifactsFinishedPayload
+from zcu_tools.gui.app.measure.events.tab import (
+    TabInteractionChangedPayload,
+    TabInteractionFact,
+)
 from zcu_tools.gui.expected_error import FailedPreconditionError
+from zcu_tools.gui.local_time import RecordedTime
 from zcu_tools.gui.session.context_types import CommandOrigin
 from zcu_tools.gui.session.services.context import ContextService
 
 if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.state import State
-
-    from .save import SaveService
+    from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 
 
 @dataclass(frozen=True)
@@ -25,8 +34,8 @@ class SavedRunInfo:
     """One existing native file in the opened entry, not proof it can be loaded.
 
     data_path is its exact path. run_id, point, experiment, started_at,
-    finished_at and completion come from RunMetadata/RunSnapshot. Times are
-    recorded strings, or None when unknown. completion is historical
+    finished_at and completion come from RunMetadata/RunSnapshot. Times are the
+    recorded instants, or None when unknown. completion is historical
     progress, including unknown, not a save status. metadata_error is None on a
     successful metadata read. Otherwise it contains the decoding/I/O diagnostic,
     run_id and experiment are empty, and unavailable point/times/completion are
@@ -37,9 +46,9 @@ class SavedRunInfo:
     run_id: str
     point: str | None
     experiment: str
-    started_at: str | None
+    started_at: datetime | None
     data_path: Path
-    finished_at: str | None = None
+    finished_at: datetime | None = None
     completion: Literal["complete", "partial", "stopped", "unknown"] | None = None
     metadata_error: str | None = None
 
@@ -60,41 +69,21 @@ class SaveControlPort(Protocol):
 
     def set_comment(self, tab_id: str, comment: str) -> None: ...
 
-    def save_data(
-        self,
-        tab_id: str,
-        comment: str | None = None,
-        *,
-        origin: CommandOrigin,
-        run_operation_id: int | None = None,
-    ) -> SaveReport:
-        """Save both data formats synchronously on the owner thread.
-
-        tab_id identifies an idle tab with a completed historical result. comment=None
-        retains its annotation. run_operation_id optionally binds the current
-        Run source, not a Save handle. Guards/missing evidence raise
-        FailedPreconditionError before mutation. Output failures are reported;
-        mapping/ledger errors propagate. Return follows State publication.
-        """
-        ...
-
     def save_artifacts(
         self,
         tab_id: str,
+        artifacts: Sequence[str] | None = None,
         *,
-        artifacts: tuple[ArtifactRef, ...] | None = None,
         comment: str | None = None,
         origin: CommandOrigin,
     ) -> SaveReport:
-        """Synchronously save complete selected artifacts and every destination.
+        """Rewrite the named artifacts, or everything the tab holds for None.
 
-        None selects every artifact that is not Saved, plus the measurement data
-        when comment changes its annotation; with nothing to select, return no
-        outputs and write nothing. Explicit refs are written again even if Saved
-        and must be ordered, unique and nonempty. Invalid refs/missing evidence raise
-        FailedPreconditionError before mutation; invalid pane content raises
-        TypeError/ValueError. comment=None retains the annotation. Output errors
-        stay in the complete report; mapping/ledger errors propagate.
+        Synchronous on State's owner thread, without a hardware lease or retry.
+        comment=None retains the current one; an opened file's comment is read-only.
+        Unknown tabs or artifacts, no result, a busy tab, or nothing to save raise
+        FailedPreconditionError before any write. Failed outputs stay in the report;
+        ledger errors propagate without a report.
         """
         ...
 
@@ -110,8 +99,8 @@ class _ListingMetadata(BaseModel):
     run_id: str = Field(min_length=1)
     experiment: str = Field(min_length=1)
     snapshot: _ListingSnapshot | None = None
-    started_at: str | None = None
-    finished_at: str | None = None
+    started_at: RecordedTime | None = None
+    finished_at: RecordedTime | None = None
     completion: Literal["complete", "partial", "stopped", "unknown"] | None = None
 
 
@@ -139,12 +128,14 @@ class SaveControlFacet:
         self,
         *,
         state: State,
-        save: SaveService,
+        bus: EventBus,
+        access: ExperimentAccess,
         context: ContextService,
     ) -> None:
-        """Inject State, Save owners and the current opened-entry context owner."""
+        """Inject State, publication bus, catalog gate and the opened-entry owner."""
         self._state = state
-        self._save = save
+        self._bus = bus
+        self._access = access
         self._context = context
 
     def list_saved_runs(self, *, point: str | None = None) -> tuple[SavedRunInfo, ...]:
@@ -159,34 +150,69 @@ class SaveControlFacet:
     def set_comment(self, tab_id: str, comment: str) -> None:
         """Update an idle tab's annotation and mark saved Run evidence dirty.
 
-        Busy/unavailable tabs raise FailedPreconditionError without mutation;
-        unknown tabs propagate their lookup error.
+        Busy/unavailable tabs and opened files, whose comment is read-only, raise
+        FailedPreconditionError without mutation; unknown tabs propagate their
+        lookup error. An unchanged comment does nothing.
         """
-        self._save.require_save_available(tab_id)
+        self._require_available(tab_id)
+        run = self._state.get_tab(tab_id).run
+        if comment != run.comment and run.source_path is not None:
+            raise FailedPreconditionError("An opened file's comment is read-only")
         self._state.update_tab_comment(tab_id, comment)
-
-    def save_data(
-        self,
-        tab_id: str,
-        comment: str | None = None,
-        *,
-        origin: CommandOrigin,
-        run_operation_id: int | None = None,
-    ) -> SaveReport:
-        """Execute SaveControlPort.save_data's synchronous command contract."""
-        if run_operation_id is not None:
-            self._state.require_run_operation(tab_id, run_operation_id)
-        return self._save.save_data(tab_id, comment=comment, origin=origin)
 
     def save_artifacts(
         self,
         tab_id: str,
+        artifacts: Sequence[str] | None = None,
         *,
-        artifacts: tuple[ArtifactRef, ...] | None = None,
         comment: str | None = None,
         origin: CommandOrigin,
     ) -> SaveReport:
-        """Execute SaveControlPort.save_artifacts's whole-artifact contract."""
-        return self._save.save_artifacts(
-            tab_id, artifacts, comment=comment, origin=origin
+        """Execute SaveControlPort.save_artifacts, then publish the outcome."""
+        if not self._state.has_tab(tab_id):
+            raise FailedPreconditionError(
+                f"Unknown tab: {tab_id!r}", reason_code="unknown_tab"
+            )
+        run = self._state.get_tab(tab_id).run
+        if run.result is None or run.layout is None:
+            raise FailedPreconditionError(
+                "No run result available to save.", reason_code="no_run_result"
+            )
+        self._require_available(tab_id)
+        names = run.saves.select(artifacts)  # refuse before the comment changes
+        metadata = validate_run_metadata(run.result.metadata)
+        if comment is not None:
+            self.set_comment(tab_id, comment)
+        report = SaveReport(metadata.run_id, run.saves.save(names))
+        if run.source_path is None and run.storage is not None:
+            try:
+                record_save(
+                    run.storage.ledger, metadata, report.outputs, origin=origin.origin
+                )
+            except Exception:
+                self._state.mark_unrecorded(tab_id, names)
+                raise
+        self._state.commit_save_report(tab_id, report)
+        failed = [item for item in report.outputs if item.status == "failed"]
+        self._bus.emit(
+            TabInteractionChangedPayload(
+                tab_id=tab_id,
+                fact=(
+                    TabInteractionFact.SAVE_FAILED
+                    if failed
+                    else TabInteractionFact.SAVE_SUCCEEDED
+                ),
+            )
         )
+        error = "\n".join(f"{item.path}: {item.error}" for item in failed)
+        self._bus.emit(
+            SaveArtifactsFinishedPayload(
+                tab_id=tab_id, error=error or None, report=report
+            )
+        )
+        return report
+
+    def _require_available(self, tab_id: str) -> None:
+        self._access.require_available()
+        if self._state.is_tab_busy(tab_id):
+            raise FailedPreconditionError(f"Tab {tab_id!r} is busy")

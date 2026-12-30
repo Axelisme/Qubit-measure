@@ -141,7 +141,8 @@ def test_analysis_summary_retains_owner_raw_save_state_without_saving_raw(
     client = _client(tmp_path, clients, respond)
     reply = client.call("tab_analyze", {"tab": "t"})
     assert reply.data.get("raw_data") == {"run_id": "original-run", "saved": saved}
-    assert "tab.save_data" not in _methods(client)
+    [save] = [p for m, p in client.transport.sent if m == "tab.save_artifacts"]
+    assert "artifacts" not in save and "operation_id" in save
     raw_data["saved"] = not saved
     assert client.call("status", {"execution": reply.data["execution"]})[
         "raw_data"
@@ -193,7 +194,7 @@ def test_analysis_captures_all_owner_writeback_without_live_queries(
             result["operation_state"][f"{pane}_state"]["has_writeback_draft"] = True
             return result
         if method == "tab.save_artifacts":
-            assert params["artifacts"] == [{"section": pane, "name": "results"}]
+            assert "artifacts" not in params and "operation_id" in params
             return asdict(analysis_report(pane))
         raise AssertionError(method)
 
@@ -284,23 +285,15 @@ def test_analysis_initial_wait_and_status_share_the_same_summary(
     pane = "analysis" if stage == "primary" else "post_analysis"
     report = analysis_report(pane, ["fit", "residual"])
     if outcome == "partial":
-        artifact = report.artifacts[pane]["results"]
-        members = dict(artifact.members)
-        members["figure:residual"] = [
-            replace(
-                members["figure:residual"][0],
-                status="failed",
-                error="Destination unavailable",
-            )
-        ]
+        artifact = report.artifacts[pane]
+        *written, residual = artifact.files
+        failed = replace(residual, status="failed", error="Destination unavailable")
         report = replace(
             report,
             artifacts={
-                pane: {
-                    "results": replace(
-                        artifact, status="Partially saved", members=members
-                    )
-                }
+                pane: replace(
+                    artifact, status="Partially saved", files=[*written, failed]
+                )
             },
         )
 
@@ -316,7 +309,7 @@ def test_analysis_initial_wait_and_status_share_the_same_summary(
         if method in {"tab.get_analyze_result", "tab.get_post_analyze_result"}:
             return _result_reply(pane, ["fit", "residual"], {"gain": 2.0})
         if method == "tab.save_artifacts":
-            assert params["artifacts"] == [{"section": pane, "name": "results"}]
+            assert "artifacts" not in params and "operation_id" in params
             return asdict(report)
         if method == "tab.get_figure":
             return {"png_b64": base64.b64encode(_PNG).decode()}
@@ -352,14 +345,11 @@ def test_analysis_initial_wait_and_status_share_the_same_summary(
     if outcome == "partial":
         assert summary["steps"]["analysis_save"][stage]["status"] == "incomplete"
         assert full["save_status"] == "incomplete"
-        assert summary["artifacts"][pane]["results"]["members"]["figure:residual"] == [
-            {
-                "format": "png",
-                "path": "/actual/residual.png",
-                "status": "failed",
-                "error": "Destination unavailable",
-            }
-        ]
+        assert summary["artifacts"][pane]["files"][-1] == {
+            "path": "/actual/residual.png",
+            "status": "failed",
+            "error": "Destination unavailable",
+        }
         assert summary["error"] is None
 
 
@@ -808,14 +798,13 @@ def test_analysis_failure_retains_native_capture_without_replay(
         if method == "tab.save_artifacts":
             assert params == {
                 "tab_id": "t",
-                "artifacts": [{"section": "analysis", "name": "results"}],
                 "operation_id": 71,
             }
             if failure == "save_lost":
                 client.transport.is_open = False
                 raise OSError("socket closed during artifact save")
             if failure == "save_bad_report":
-                return {"run_id": "run-a", "artifacts": {"analysis": {"results": {}}}}
+                return {"run_id": "run-a", "artifacts": {"analysis": {}}}
             if failure == "after_save_eof":
                 client.transport.is_open = False
             return report

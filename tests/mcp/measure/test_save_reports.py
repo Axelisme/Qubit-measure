@@ -29,35 +29,22 @@ def test_analysis_saves_whole_artifact_and_queries_only_local_capture(
         "run_id": "run-a",
         "artifacts": {
             pane: {
-                "results": {
-                    "status": "Partially saved",
-                    "members": {
-                        f"analysis:{stage}": [
-                            {
-                                "format": "json",
-                                "path": f"/runs/run-a/{pane}/results.json",
-                                "status": "saved",
-                                "error": None,
-                            }
-                        ],
-                        "figure:fit": [
-                            {
-                                "format": "png",
-                                "path": f"/runs/run-a/{pane}/fit.png",
-                                "status": "saved",
-                                "error": None,
-                            },
-                            {
-                                "format": "png",
-                                "path": "/copies/fit.png",
-                                "status": "failed",
-                                "error": "copy refused",
-                            },
-                        ]
-                        if has_figure
-                        else [],
+                "status": "Partially saved",
+                "files": [
+                    {
+                        "path": f"/runs/run-a/{pane}/results.json",
+                        "status": "saved",
+                        "error": None,
                     },
-                }
+                    *(
+                        {
+                            "path": f"/runs/run-a/{pane}/fit.png",
+                            "status": "failed",
+                            "error": "disk refused",
+                        }
+                        for _ in range(has_figure)
+                    ),
+                ],
             }
         },
     }
@@ -89,7 +76,6 @@ def test_analysis_saves_whole_artifact_and_queries_only_local_capture(
         if method == "tab.save_artifacts":
             assert params == {
                 "tab_id": "t",
-                "artifacts": [{"section": pane, "name": "results"}],
                 "operation_id": 71,
             }
             return deepcopy(report)
@@ -134,37 +120,31 @@ def test_recipe_save_keeps_each_attempt_in_terminal_and_full_status(
     attempts: list[list[dict[str, str | None]]] = []
 
     def respond(method, params):
-        assert method != "tab.save_data"
         if method != "tab.save_artifacts":
             return gui.respond(method, params)
-        assert params == {"tab_id": "tab-1", "artifacts": "all", "run_operation_id": 1}
-        copy_fails = fail_second_save and bool(attempts)
+        assert params == {"tab_id": "tab-1", "run_operation_id": 1}
+        figure_fails = fail_second_save and bool(attempts)
         attempt = len(attempts) + 1
 
-        def output(output_format: str, name: str, *, failed: bool = False):
+        def output(name: str, *, failed: bool = False):
             return {
-                "format": output_format,
                 "path": f"/synthetic/{attempt}/{name}",
                 "status": "failed" if failed else "saved",
-                "error": "copy refused" if failed else None,
+                "error": "disk refused" if failed else None,
             }
 
-        # A figure has a native PNG and a copy; only the copy can be refused.
-        figure = [
-            output("png", "fit.png"),
-            output("png", "copy/fit.png", failed=copy_fails),
+        files = [
+            output("fit.png", failed=figure_fails),
+            output("data.h5"),
+            output("data.hdf5"),
         ]
-        data = [output("data_h5", "data.h5"), output("labber", "data.hdf5")]
-        attempts.append([*figure, *data])
-        members = {"figure:fit": figure, "data": data}
+        attempts.append(files)
         return {
             "run_id": "native-1",
             "artifacts": {
                 "run": {
-                    "results": {
-                        "status": "Partially saved" if copy_fails else "Saved",
-                        "members": members,
-                    }
+                    "status": "Partially saved" if figure_fails else "Saved",
+                    "files": files,
                 }
             },
         }
@@ -175,10 +155,13 @@ def test_recipe_save_keeps_each_attempt_in_terminal_and_full_status(
         await tab.run()
         if use_save_scope:
             with tab.save_on_exit():
-                tab.save()
+                with tab.save_on_exit():
+                    pass
                 return Report(count=inputs.count)
-        tab.save()
-        tab.save()
+        with tab.save_on_exit():
+            pass
+        with tab.save_on_exit():
+            pass
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
@@ -213,7 +196,8 @@ def test_recipe_save_records_receipt_on_previous_run_when_new_start_is_refused(
         try:
             await tab.run()
         except GuiRpcError:
-            assert tab.save().run_id == "native-1"
+            with tab.save_on_exit():
+                pass
         return Report(count=inputs.count)
 
     def start_run(params: dict[str, object]) -> dict[str, object]:
@@ -329,7 +313,7 @@ def test_save_on_exit_asks_gui_to_save_the_run_captured_on_entry(
             raise
 
     def save(params: dict[str, object]) -> dict[str, object]:
-        assert params == {"tab_id": "tab-1", "artifacts": "all", "run_operation_id": 1}
+        assert params == {"tab_id": "tab-1", "run_operation_id": 1}
         assert gui.runs == 2
         return {
             "ok": False,

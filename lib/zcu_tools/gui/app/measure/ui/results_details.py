@@ -17,6 +17,7 @@ from qtpy.QtWidgets import (
 
 from zcu_tools.datafile import JsonObject
 from zcu_tools.gui.app.measure.services.results_index import ResultRun, ResultsIndex
+from zcu_tools.gui.local_time import local_time
 
 
 class ResultsDetailsTree(QTreeWidget):
@@ -58,7 +59,7 @@ class ResultsDetailsTree(QTreeWidget):
                 "point": run.point,
                 "experiment": run.experiment,
                 "run": run.run_path.name,
-                "time": run.at,
+                "time": local_time(run.at) or None,
                 "roles": roles,
                 "issues": list(run.issues),
             }

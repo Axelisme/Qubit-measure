@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -83,16 +84,18 @@ def populated_browser(
     browser_host: MainWindow, tmp_path: Path, saved_cfg: JsonObject
 ) -> ComponentDriver:
     for entry_name, point, run_id, experiment, day in (
-        ("alpha", "p1", "20261021T010000Z-aaaaaa", "mux/readout", "21"),
-        ("alpha", "p2", "20261022T010000Z-bbbbbb", "mux/readout", "22"),
-        ("beta", "p1", "20261021T010000Z-aaaaaa", "mux/readout", "23"),
+        ("alpha", "p1", "20261021T010000Z-aaaaaa", "mux/readout", 21),
+        ("alpha", "p2", "20261022T010000Z-bbbbbb", "mux/readout", 22),
+        ("beta", "p1", "20261021T010000Z-aaaaaa", "mux/readout", 23),
     ):
+        # Half past midnight here, so a UTC date would differ east of Greenwich.
+        started = datetime(2026, 10, day, 0, 30).astimezone(UTC)
         run = tmp_path / "Database" / entry_name / "runs" / run_id
         (run / "figures").mkdir(parents=True)
         metadata = RunMetadata(
             run_id=run_id,
             experiment=experiment,
-            started_at=f"2026-10-{day}T01:00:00Z",
+            started_at=started.isoformat(),
             finished_at=None,
             completion="unknown",
             snapshot=RunSnapshot(
@@ -196,8 +199,8 @@ def live_ui(
                 if original.run.parameters is None
                 else original.run.parameters.storage,
                 parameters=original.run.parameters,
+                layout=original.run.layout,
             ),
-            plan_layout=session.save_service.plan_layout,
         )
         window = MainWindow(
             ctrl, templates=lambda: {}, dialog_presenter=RecordingDialogPresenter()

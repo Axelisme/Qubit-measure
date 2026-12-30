@@ -61,8 +61,6 @@ type JsonObject = Annotated[
 """A string-key JSON object; no bytes, tuples or non-finite numbers."""
 type Origin = Literal["gui", "notebook", "mcp"]
 """Operation source; offline CLI operations use notebook."""
-type OutputFormat = Literal["data_h5", "labber", "png", "json"]
-"""Serialization format of one saved output."""
 
 
 def _uuid(value: str) -> str:
@@ -94,14 +92,11 @@ class _LedgerModel(BaseModel):
 class SavedOutput(_LedgerModel):
     """One output attempt; path is evidence, not resolved or inspected by ledger.
 
-    artifact names the result artifact. member is data, figure or analysis.
-    format selects serialization. status is saved or failed; error must be a
-    nonempty failure reason for failed and None for saved.
+    artifact names the storage unit the file belongs to. status is saved or failed;
+    error must be a nonempty failure reason for failed and None for saved.
     """
 
     artifact: StrictStr
-    member: Literal["data", "figure", "analysis"]
-    format: OutputFormat
     path: StrictStr
     status: Literal["saved", "failed"]
     error: StrictStr | None = None
@@ -183,14 +178,13 @@ class AcquiredPayload(_LedgerModel):
 
 
 class SavedPayload(_LedgerModel):
-    """Run output attempts; labber_path is an optional successful Labber path.
+    """Run output attempts.
 
     run_id identifies the run; outputs retains each SavedOutput in caller order.
     """
 
     run_id: StrictStr
     outputs: tuple[SavedOutput, ...]
-    labber_path: StrictStr | None = None
 
 
 class AnalyzedPayload(_LedgerModel):

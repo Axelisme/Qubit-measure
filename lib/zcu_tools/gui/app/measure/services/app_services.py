@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from platformdirs import user_cache_dir
 
-from zcu_tools.gui.app.measure.artifacts import SaveControlFacet, SaveService
+from zcu_tools.gui.app.measure.artifacts import SaveControlFacet
 from zcu_tools.gui.app.measure.catalog import ExperimentAccess, ExperimentCatalogLoader
 from zcu_tools.gui.app.measure.startup_context import (
     OwnerCalls,
@@ -113,7 +113,6 @@ class AppServices:
     run: RunService
     analyze: AnalyzeService
     post_analyze: PostAnalyzeService
-    save: SaveService
     save_control: SaveControlPort
     writeback: WritebackService
     writeback_control: WritebackControlPort
@@ -201,14 +200,7 @@ def build_app_services(  # noqa: PLR0913
     tab = TabService(state, registry, tab_forms, form_sources, writeback=writeback)
     workspace = WorkspaceService(state, tab, bus)
     guard = GuardService(state, access=access)
-    save = SaveService(
-        state,
-        bus,
-        result_root=Path(project_root) / "result",
-        database_root=Path(project_root) / "Database",
-        access=access,
-    )
-    load = LoadService(state, plan_layout=save.plan_layout)
+    load = LoadService(state)
     run = RunService(
         state,
         session.runner,
@@ -217,18 +209,14 @@ def build_app_services(  # noqa: PLR0913
         gate=operation_gate,
         devices=device.get_connected_devices,
         refresh_devices=device.refresh_connected_device_info,
-        plan_layout=save.plan_layout,
     )
-    analyze = AnalyzeService(
-        state, session.runner, bus, writeback, handles, plan_layout=save.plan_layout
-    )
+    analyze = AnalyzeService(state, session.runner, bus, writeback, handles)
     post_analyze = PostAnalyzeService(
         state,
         session.runner,
         bus,
         handles,
         writeback=writeback,
-        plan_layout=save.plan_layout,
     )
     run_analyze_control = RunAnalyzeControlFacet(
         state=state,
@@ -253,7 +241,9 @@ def build_app_services(  # noqa: PLR0913
     operation_control = OperationControlFacet(
         handles=handles, progress=session.progress
     )
-    save_control = SaveControlFacet(state=state, save=save, context=context)
+    save_control = SaveControlFacet(
+        state=state, bus=bus, access=access, context=context
+    )
     writeback_control = WritebackControlFacet(
         state=state,
         guard=guard,
@@ -309,7 +299,6 @@ def build_app_services(  # noqa: PLR0913
         # Second analysis layer (post_analysis cap) — handle-only off-main worker,
         # same runner/handles as the primary analyze (ADR-0066).
         post_analyze=post_analyze,
-        save=save,
         save_control=save_control,
         writeback=writeback,
         writeback_control=writeback_control,

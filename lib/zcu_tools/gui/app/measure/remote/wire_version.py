@@ -62,8 +62,9 @@ from __future__ import annotations
 # A library reference is one level: option values are {type: ref, name} or {type: kind}, and error paths have no module segment.
 # tab.writeback_apply replaces writeback_begin, writeback_write, writeback_accept and writeback_receipt.
 # workflow.start takes only tab_id and returns the run_id it generated.
-WIRE_VERSION = 167
+# tab.save_artifacts is the only Save, rewrites everything by default and selects artifacts by name; replies list files per artifact.
+WIRE_VERSION = 168
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 200
+GUI_VERSION = 201

@@ -130,17 +130,13 @@ Global 的 point 為 null，未開 entry 時兩欄皆為 null。Apply 重新取�
 
 ## 保存 Run
 
-`tab.save()` 只同步呼叫一次 `tab.save_artifacts(artifacts="all")`，
-對象是 raw data、Labber 與已完成階段的 JSON／圖。哪些會寫、全部已存時回什麼，見 [Measure artifacts〈保存狀態〉](../../gui/app/measure/artifacts/README.md#保存狀態)。
-RPC 在 GUI owner 同步完成，沒有 Save operation 或 handle 要 await。
+取得 Run 結果後，用 `with tab.save_on_exit():` 包住分析、寫回與回傳報告的程式碼。
+區塊在進入時固定這次 Run，離開時同步保存一次，寫 raw data、Labber 與已完成階段的 JSON／圖。已存的也重寫，見 [Measure artifacts〈保存狀態〉](../../gui/app/measure/artifacts/README.md#保存狀態)。
+GUI 以 `result_superseded` 拒絕已被新結果取代的來源。若 tab 尚無已受理的 Run，進入區塊會拋出 `RuntimeError`。
+
 個別輸出失敗沿 owner report 回報，不阻止其他輸出。
 Transport 失敗會傳遞錯誤，不宣稱任何未收到的 raw 收據。
 寫回題的暫存圖由 `question.evidence.figures` 回報絕對路徑。
-
-取得 Run 結果後，用 `with tab.save_on_exit():` 包住分析、寫回與回傳報告的程式碼。
-區塊在進入時固定這次 Run，離開時同步嘗試保存一次。GUI 以 `result_superseded` 拒絕已被新結果取代的來源。
-若 tab 尚無已受理的 Run，進入區塊會拋出 `RuntimeError`。
-需要立即保存及檢查收據時，可另外呼叫 `tab.save()`。
 
 核對逐檔成功與收尾錯誤時，讀[保存收據](execution.md#保存收據)。
 

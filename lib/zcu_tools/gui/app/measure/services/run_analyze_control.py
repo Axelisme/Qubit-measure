@@ -111,6 +111,14 @@ class RunAnalyzeControlPort(Protocol):
         subtab_id: Literal["analysis", "post_analysis"],
         operation_id: int,
     ) -> None: ...
+    def analysis_artifacts(self, tab_id: str, operation_id: int) -> tuple[str, ...]:
+        """Name the artifacts one Analysis or Post operation can save.
+
+        The caller must be on the owner thread. Unknown tabs raise KeyError.
+        Replaced operations raise FailedPreconditionError.
+        """
+        ...
+
     def analysis_figure_png(
         self,
         tab_id: str,
@@ -200,8 +208,7 @@ class RunAnalyzeControlFacet:
         values and Run evidence share that capture. origin identifies the
         initiating gui/mcp frontend for
         acquired. Native terminal ledger failures settle failed on that token
-        with ERROR diagnostics, retaining the published result for Save;
-        missing saved-point storage emits a diagnostic instead of an event.
+        with ERROR diagnostics, retaining the published result for Save.
         No refresh, focus substitution, Save or automatic retry occurs.
         """
         inputs = self._guard.capture_run_inputs(tab_id)
@@ -256,6 +263,10 @@ class RunAnalyzeControlFacet:
         operation_id: int,
     ) -> None:
         self._state.require_analysis_operation(tab_id, subtab_id, operation_id)
+
+    def analysis_artifacts(self, tab_id: str, operation_id: int) -> tuple[str, ...]:
+        """Implement the owner-thread artifact lookup."""
+        return self._state.analysis_artifacts(tab_id, operation_id)
 
     def analysis_figure_png(
         self,

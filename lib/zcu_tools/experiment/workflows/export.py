@@ -2,18 +2,13 @@
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import (
-    LabberPayload,
-    encode_labber_comment,
-    load,
-    write_labber,
-)
+from zcu_tools.datafile import LabberPayload, load
+from zcu_tools.experiment.artifacts import Artifact, labber_file, save_artifacts
 from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.native_persistence import (
     PreparedRunData,
@@ -22,7 +17,6 @@ from zcu_tools.experiment.native_persistence import (
 )
 from zcu_tools.experiment.run_spec import RunSpec
 from zcu_tools.resources.entry import (
-    ArtifactKey,
     SaveContext,
     SaveLayout,
     default_save_stem,
@@ -92,65 +86,41 @@ def write_outputs(
 ) -> tuple[FluxdepExportOutput, ...]:
     """Write selected outputs independently, without ledger or run mutations.
 
-    Non-None database explicitly requests a fresh SaveLayout Labber date-tree
-    path. None requests no output. Science preparation and
+    Non-None database requests a Labber file in its date tree, dated by the run's
+    start; exporting again rewrites it. None requests no output. Science preparation and
     destination preflight belong to the caller and must precede this function.
-    save_stem receives the workflow name and captured SaveContext; the result
-    is used verbatim. The default joins dotted workflow name, ordered roles
-    and full run_id. Invalid stems and callback errors are allocation failures.
+    save_stem receives the workflow name and captured SaveContext; SaveLayout
+    adds the run ID. The default joins the dotted workflow name and ordered
+    roles. Invalid stems and callback errors are allocation failures.
     Allocation/writer exceptions become typed failed outputs, preserving known
     paths.
     """
-    outputs: list[FluxdepExportOutput] = []
-    if database is not None:
-        path = None
-        try:
-            saved_at = datetime.now(UTC)
-            stem = save_stem(
-                SaveContext(
-                    name=manifest.workflow,
-                    run_id=manifest.identity.run_id,
-                    point=snapshot.point,
-                    roles=snapshot.roles,
-                    cfg=prepared.cfg.values,
-                    saved_at=saved_at,
-                )
-            )
-            layout = SaveLayout(
-                result_path=manifest.roots.metadata_root,
-                database_path=database,
-                stem=stem,
+    if database is None:
+        return ()
+    try:
+        stem = save_stem(
+            SaveContext(
+                name=manifest.workflow,
                 point=snapshot.point,
-                saved_at=saved_at,
+                roles=snapshot.roles,
+                cfg=prepared.cfg.values,
             )
-            output = next(
-                item
-                for item in layout.outputs(
-                    ArtifactKey(section="workflow", name="export", member="data")
-                )
-                if item.format == "labber"
-            )
-            path = output.path
-            path.parent.mkdir(parents=True, exist_ok=True)
-            write_labber(
-                path,
-                prepared.to_labber_container(),
-                metadata=replace(
-                    prepared.labber_metadata,
-                    comment=encode_labber_comment(
-                        prepared.cfg.values,
-                        prepared.labber_metadata.comment,
-                        snapshot=snapshot.to_labber_snapshot(),
-                    ),
-                ),
-                grouped_layout=prepared.labber_layout,
-            )
-            outputs.append(FluxdepExportOutput("labber", path, "saved", None))
-        except Exception as error:
-            logger.exception("Labber output failed: %s", path)
-            outputs.append(
-                FluxdepExportOutput(
-                    "labber", path, "failed", f"{type(error).__name__}: {error}"
-                )
-            )
-    return tuple(outputs)
+        )
+        path = SaveLayout.for_run(
+            database,
+            stem=stem,
+            run_id=manifest.identity.run_id,
+            measured_at=manifest.started_at,
+        ).labber
+        assert path is not None  # for_run always places a Labber file
+    except Exception as error:
+        logger.exception("Naming the Labber output failed")
+        reason = f"{type(error).__name__}: {error}"
+        return (FluxdepExportOutput("labber", None, "failed", reason),)
+    file = labber_file(
+        path, lambda: prepared, snapshot=snapshot, measured_at=manifest.started_at
+    )
+    return tuple(
+        FluxdepExportOutput("labber", item.path, item.status, item.error)
+        for item in save_artifacts((Artifact("labber", (file,)),))
+    )

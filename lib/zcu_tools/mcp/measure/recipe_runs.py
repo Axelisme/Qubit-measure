@@ -86,10 +86,8 @@ class RunAttempt:
         """Retain this Save's per-file results and return an author-owned copy."""
         outputs = tuple(
             output
-            for section in report.artifacts.values()
-            for artifact in section.values()
-            for members in artifact.members.values()
-            for output in members
+            for artifact in report.artifacts.values()
+            for output in artifact.files
         )
         saved = SaveResult(
             "failed"

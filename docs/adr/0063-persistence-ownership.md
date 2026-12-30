@@ -36,11 +36,15 @@ Device snapshot 記 Run 開始前已連線裝置的觀察，不是 Run 後的即
 
 **規則。** Entry 依 `result/<name>/` 定位，不用 UUID。Database 是同名的輸出位置，不決定 entry 存在，也不隨 entry 改名。同名 Database 已有資料就照用，不加另一套綁定或復原規則。Point 表示該實驗語意下環境參數一致的單位；不要求被掃參數固定，例如 flux sweep 的 flux 不決定 point 身分。
 
-`bind_run_outputs` 依目前 Result／Database roots 及 Run record 的歷史身分算目的地，不找原路徑、原 storage、現選 entry 或 point。缺歷史 entry 或 point 的輸出路徑見 [Entry〈bind_run_outputs〉](../../lib/zcu_tools/resources/entry/README.md#bind_run_outputs) 與 [〈SaveLayout〉](../../lib/zcu_tools/resources/entry/README.md#savelayout)。GUI Load 可從任意檔案路徑開啟，不因此改變重存的位置。預覽和 Save 共用規劃規則，預覽不建立目錄。[Measure artifacts](../../lib/zcu_tools/gui/app/measure/artifacts/README.md#輸出規劃)說明預覽規劃失敗時是否替換 pane，以及 Save 如何重新規劃；[Measure services](../../lib/zcu_tools/gui/app/measure/services/README.md#runload-與-pane-提交)說明 Analyze 與 PostAnalyze 的終局；[entry 的 `SaveLayout`](../../lib/zcu_tools/resources/entry/README.md#savelayout) 列出各類產物路徑。
+單次 Run 的存檔位置只算一次。按 Run 時固定 entry、工作點、開始時間、run ID 和檔名前段；量完由 [`SaveLayout`](../../lib/zcu_tools/resources/entry/README.md#savelayout) 算出各檔路徑，之後不重算。預告、Save 和重存用同一組路徑，預告不建立目錄。重存覆寫同一份，Labber 也一樣：資料夾取量測開始那天，檔內時間也是開始時間。GUI 在按 Run 時就拒絕不合法的檔名前段，不開始取數。檔案只放在 entry 的 Database 目錄，不在工作點目錄另放圖副本。
 
-`SaveLayout` 使用 caller 提供的 stem。Adapter 或 Notebook／workflow 的 caller 決定名稱；框架傳入可用的歷史資訊，不替 callback 加 run ID 或前綴。自訂命名者負責避免不同 Run 共用 stem。Writer 只寫指定位置。Native 可明示同名原子覆寫；Labber 不覆寫，名稱避讓由上層負責，見 [Entry〈SaveLayout〉](../../lib/zcu_tools/resources/entry/README.md#savelayout)。選出的路徑不是跨程序保留；`experiment.artifacts` 編排選集及順序、隔離各輸出失敗並回報實際產物；ledger 追加失敗不回滾已保存的檔案。保存不改 acquisition 時間或完成度，也不承諾跨檔交易或掉電復原。各類 writer 與命名 callback 見 [experiment 保存介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
+開啟的檔案由使用者管理，框架不改它。新的分析和圖寫在那個檔旁邊，不寫 Labber 或 ledger，註解只能看。所以打開從別處複製來的檔再存，不會覆寫本機 entry 裡的同一個 Run。
 
-**依據。** 使用者 2026-10-20 裁定 Database 只作輸出，不隨 entry 改名。2026-10-28 裁定以 Result 位置識別 entry、不用 UUID，歷史重存直接算目的地。2026-10-29 確認 global 也能 Run、Save，且首次 Save 前能預覽。使用者 2026-10-27 裁定名稱由 adapter 決定，框架不要加工。Native 同名重存的 agent 選擇經使用者 2026-11-18 過目，仍是建議性先例，不是另一次使用者裁定。
+檔名前段由 adapter 或 Notebook／workflow 的 caller 決定，框架接上完整 run ID。兩個 Run 用了同一個前段，也不會互相覆寫。註解只屬於一個 Run，和數據一起存在 `data.h5` 的 `docs/comment`；`docs/metadata` 量完就不再改。
+
+`experiment.artifacts` 只認得名字、路徑和寫檔函式，不解讀內容，由 GUI、Notebook 和 workflow 匯出共用。每個檔先寫到暫存檔，寫完才替換正式檔，所以重寫失敗時舊檔仍完整。一個檔失敗不擋其他檔。能存哪些種類的檔由框架固定，見 [experiment〈保存一組產物〉](../../lib/zcu_tools/experiment/README.md#保存一組產物)；實驗作者只交內容。Caller 在寫完檔後追加 ledger，追加失敗不回滾已寫的檔。保存不改 acquisition 時間或完成度，也不承諾跨檔交易或掉電復原。GUI 列出哪些檔、何時拒絕 Save，見 [Measure artifacts](../../lib/zcu_tools/gui/app/measure/artifacts/README.md#輸出規劃)。
+
+**依據。** 使用者 2026-10-20 裁定 Database 只作輸出，不隨 entry 改名。2026-10-28 裁定以 Result 位置識別 entry、不用 UUID。2026-10-29 確認 global 也能 Run、Save，且首次 Save 前能預覽。使用者 2026-12-30 裁定位置只算一次、重存覆寫、框架接 run ID、開啟的檔案不改、取消圖副本，以及存檔層只認得名字、路徑和寫檔函式。先前每次存檔都用當下時間重算位置，同一個 Run 重存會多出 Labber 檔，還可能放進另一天的資料夾；由 adapter 接 run ID 時，漏接就會讓兩個 Run 共用檔名。
 
 ## 失敗、路徑與遷移邊界
 

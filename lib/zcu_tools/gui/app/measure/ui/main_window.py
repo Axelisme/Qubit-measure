@@ -32,9 +32,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from zcu_tools.experiment.artifacts import ArtifactRef
 from zcu_tools.gui.app.measure.adapter import AnalysisMode
-from zcu_tools.gui.app.measure.events.completion import SaveDataFinishedPayload
 from zcu_tools.gui.app.measure.events.startup import StartupChangedPayload
 from zcu_tools.gui.app.measure.remote.dialogs import DialogName
 from zcu_tools.gui.app.measure.services.experiment_reload import ReloadReport
@@ -132,12 +130,6 @@ class _MainWindowTabActions:
 
     def apply_post_writeback(self, tab_id: str) -> None:
         self._window.apply_tab_writeback(tab_id, pane="post_analysis")
-
-    def save_artifact(self, tab_id: str, ref: ArtifactRef) -> None:
-        if ref == ArtifactRef("run", "measurement_data"):
-            self._window.save_tab_data(tab_id)
-        else:
-            self._window.save_tab_artifact(tab_id, ref)
 
     def save_all(self, tab_id: str) -> None:
         self._window.save_tab_artifacts(tab_id)
@@ -1175,36 +1167,6 @@ class MainWindow(QMainWindow):
             return
         self.refresh_tab_interaction(tab_w.tab_id)
 
-    def save_tab_data(self, tab_id: str) -> None:
-        """Execute synchronous native data Save using the displayed annotation and GUI origin.
-
-        Unknown tab IDs leave the UI unchanged. Guard/submission failures use
-        the existing save feedback path; the Save report is complete on return.
-        """
-        logger.info("save_tab_data: tab_id=%r", tab_id)
-        tab_w = self._resolve_tab_widget(tab_id, "save_tab_data")
-        if tab_w is None:
-            return
-        comment = tab_w.get_comment()
-        self._dispatch_artifact_save(
-            tab_w,
-            lambda: self._ctrl.save_control.save_data(
-                tab_id, comment=comment, origin=CommandOrigin("gui")
-            ),
-        )
-
-    def save_tab_artifact(self, tab_id: str, ref: ArtifactRef) -> None:
-        """Submit every member of a declared artifact with GUI attribution."""
-        tab_w = self._resolve_tab_widget(tab_id, "save_tab_artifact")
-        if tab_w is None:
-            return
-        self._dispatch_artifact_save(
-            tab_w,
-            lambda: self._ctrl.save_control.save_artifacts(
-                tab_id, artifacts=(ref,), origin=CommandOrigin("gui")
-            ),
-        )
-
     def save_tab_artifacts(self, tab_id: str) -> None:
         logger.info("save_tab_artifacts: tab_id=%r", tab_id)
         tab_w = self._resolve_tab_widget(tab_id, "save_tab_artifacts")
@@ -1216,10 +1178,6 @@ class MainWindow(QMainWindow):
                 tab_id, comment=tab_w.get_comment(), origin=CommandOrigin("gui")
             ),
         )
-
-    def handle_save_data_finished(self, payload: SaveDataFinishedPayload) -> None:
-        tab_id = payload.tab_id
-        self.refresh_tab_interaction(tab_id)
 
     # ------------------------------------------------------------------
     # Dialog API — single entry point shared by UI clicks and remote control

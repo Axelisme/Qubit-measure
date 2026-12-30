@@ -18,7 +18,7 @@ basis:
 
 2026-10-14，使用者裁定設定快照以 `data.h5` 的 `/cfg` 為正本，Notebook 和 GUI 都讀這份檔；只有 Log Browser 讀 Labber，ledger 不再重存 cfg。使用者同意框架依項目種類存檔，adapter 只選項目和給內容；讀回以量測資料為先，具體 cfg 讀不出來時仍保留有效資料。
 
-正式規則見 [ADR-0063 的現行快照位置 `docs/cfg`](../adr/0063-persistence-ownership.md#設定快照與-acquired-事實)、[存檔分工](../adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)及[歷史 Load 與 cfg 相容邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。`docs/cfg` 是 `0751411df` 的通用容器契約，不是本次討論的 `/cfg`。Load 不回填表單，見[翌日修正](#後記2026-10-15)。
+正式規則見 [ADR-0063 的現行快照位置 `docs/cfg`](../adr/0063-persistence-ownership.md#設定快照與-acquired-事實)、[存檔分工](../adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)及[歷史 Load 與 cfg 相容邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。`docs/cfg` 是 `0751411df` 的通用容器契約，不是本次討論的 `/cfg`。Load 不回填表單，見[翌日修正](#後記2026-10-15)。Artifact 的意思和固定種類的位置，已由[2026-12-30 的裁定](#後記2026-12-30)取代。
 
 ## 快照只留一份正本
 
@@ -47,3 +47,12 @@ Workflow 的 `GroupedAxesSpec` builder 讀 cfg 快照；能容忍多少缺失另
 ## 後記（2026-10-15）
 
 原提案把 GUI adapter 解讀 cfg 寫成表單回填，漏了 2026-10-13 已有的裁定。使用者 2026-10-15 確認維持原裁定：Load 只載入結果，設定用 Inspect 檢視。同日由 ADR-0063、ADR-0069 和 ADR-0067 接替草稿。現行條款因後續整理而集中於〈結論〉所連的 ADR-0063 各節。
+
+## 後記（2026-12-30）
+
+使用者重新設計保存，改了上文兩點。
+
+- **Artifact 的意思。** 10 月時一次 Run 是一個 Artifact，資料、圖和分析是裡面固定種類的項目。現在一個 Artifact 是一個名字加上一組檔，一次 Run 有多個。管理保存的模組只看這份名單，不認得項目種類，「全部保存」就是把名單上的檔重寫一遍。
+- **種類在哪裡固定。** 10 月選擇由框架固定種類，是為了統一讀回、失敗隔離和原子替換，不讓約 52 個 adapter 各寫一遍。這個理由仍成立，所以種類還是由框架固定，作者只交內容。不同的是，固定種類的地方移到發布結果的那一層，存檔層只剩名字、路徑和寫檔函式。
+
+同日也裁定註解寫進 `data.h5`、重存覆寫同一份、取消工作點的圖副本。開啟的檔案由使用者管理，框架不改它。一個階段可以有多個 Artifact，但作者如何宣告留待以後設計。現行規則見 [experiment〈保存一組產物〉](../../lib/zcu_tools/experiment/README.md#保存一組產物)和 [ADR-0063〈Run 輸出位置與 writer 權責〉](../adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
