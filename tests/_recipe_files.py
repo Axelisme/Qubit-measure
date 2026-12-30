@@ -1,5 +1,6 @@
 """Expose recipes declared inside a test as files the production loader can run."""
 
+import os
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -21,9 +22,11 @@ def forget_modules_under(directory: Path) -> None:
 
     Call it after closing the session that ran recipes from a test directory.
     """
+    # Thousands of modules are loaded, so compare text; a Path for each takes 0.2 s.
+    below = f"{directory}{os.sep}"
     for name, module in tuple(sys.modules.items()):
         source = getattr(module, "__file__", None)
-        if source is not None and Path(source).is_relative_to(directory):
+        if source is not None and source.startswith(below):
             del sys.modules[name]
 
 
