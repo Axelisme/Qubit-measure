@@ -62,13 +62,6 @@ def h_app_shutdown(
     return {"shutting_down": True, "pid": os.getpid()}
 
 
-def h_view_snapshot(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    del params
-    return render_view(adapter).get_view_snapshot()
-
-
 def h_open_dialog(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:

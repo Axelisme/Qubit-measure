@@ -46,12 +46,12 @@ def test_holder_can_open_focus_and_capture_all_named_windows(
             )
         before = call(client, "view.dialog_screenshot", {"name": "predictor"})
         assert before["error"]["code"] == "precondition_failed"
-        assert call(client, "view.snapshot")["result"]["open_dialogs"] == []
+        assert window.list_open_dialogs() == []
 
         for name in sorted(_NAMES):
             params = {"name": name}
             assert call(client, "view.open_dialog", params)["result"] == params
-            assert name in call(client, "view.snapshot")["result"]["open_dialogs"]
+            assert name in window.list_open_dialogs()
             before = [w for w in window.findChildren(QDialog) if w.isVisible()]
             assert call(client, "view.open_dialog", params)["result"] == params
             assert [w for w in window.findChildren(QDialog) if w.isVisible()] == before
@@ -77,7 +77,6 @@ def test_holder_can_open_focus_and_capture_all_named_windows(
         entry_window.showMinimized()
         rejected = call(client, "view.dialog_screenshot", {"name": "entry"})
         assert rejected["error"]["code"] == "precondition_failed"
-        assert "entry" in call(client, "view.snapshot")["result"]["open_dialogs"]
         assert call(client, "view.open_dialog", {"name": "entry"})["ok"]
         assert QApplication.activeWindow() is entry_window
         assert not entry_window.isMinimized()

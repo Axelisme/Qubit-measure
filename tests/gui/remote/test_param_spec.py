@@ -21,65 +21,6 @@ def _spec(json_type: JsonType, *, required=True, default=None) -> tuple[ParamSpe
     return (ParamSpec("x", json_type, required=required, default=default),)
 
 
-def test_number_pairs_decode_owned_finite_coordinates():
-    from zcu_tools.gui.remote.param_spec import NumberPairs
-
-    raw = [[1, 2.5], [-3.0, 4]]
-    decoded = validate_params(
-        (ParamSpec("vertices", JsonType.NUMBER_PAIRS),), {"vertices": raw}
-    )
-    pairs = decoded["vertices"]
-    assert isinstance(pairs, NumberPairs)
-    assert pairs.values == ((1.0, 2.5), (-3.0, 4.0))
-    raw[0][0] = 99
-    assert pairs.values[0] == (1.0, 2.5)
-    again = validate_params(
-        (ParamSpec("vertices", JsonType.NUMBER_PAIRS),), {"vertices": pairs}
-    )
-    assert again["vertices"] == pairs
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        None,
-        [],
-        "0,1",
-        [[0]],
-        [[0, 1, 2]],
-        [(0, 1)],
-        [[True, 1]],
-        [["0", 1]],
-        [[float("nan"), 1]],
-        [[0, float("inf")]],
-        [[10**1000, 1]],
-        [0, 1],
-    ],
-)
-def test_number_pairs_reject_invalid_wire_values(value):
-    with pytest.raises(RemoteError) as error:
-        validate_params(
-            (ParamSpec("vertices", JsonType.NUMBER_PAIRS),), {"vertices": value}
-        )
-    assert error.value.code == ErrorCode.INVALID_PARAMS
-
-
-def test_number_pairs_schema_is_numeric_nested_array():
-    schema = build_input_schema((ParamSpec("vertices", JsonType.NUMBER_PAIRS),))
-    assert schema["properties"] == {
-        "vertices": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-                "type": "array",
-                "minItems": 2,
-                "maxItems": 2,
-                "items": {"type": "number"},
-            },
-        }
-    }
-
-
 def test_required_string_accepts_non_empty():
     assert validate_params(_spec(JsonType.STRING), {"x": "hi"}) == {"x": "hi"}
 
@@ -275,6 +216,36 @@ def test_numeric_limits_project_without_changing_optional_admission(kind, limits
     assert validate_params((spec,), {}) == {"x": None}
 
 
+@pytest.mark.parametrize(
+    "spec, expected",
+    [
+        (
+            ParamSpec("paths", JsonType.ARRAY, description="some paths"),
+            {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "some paths",
+            },
+        ),
+        (
+            ParamSpec("path", JsonType.ARRAY, array_item_type="path_segment"),
+            {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": ["string", "integer"], "minimum": 0},
+            },
+        ),
+    ],
+)
+def test_array_schema_names_its_type_so_clients_do_not_stringify_it(spec, expected):
+    assert schema_property(spec) == expected
+
+
+def test_stringified_array_is_rejected_instead_of_split():
+    with pytest.raises(RemoteError, match="must be a list"):
+        validate_params(_spec(JsonType.ARRAY), {"x": "['lib/foo', 'lib/bar']"})
+
+
 def test_non_json_schema_property_keeps_its_type():
     # The other kinds still render a concrete "type" (only JSON goes untyped).
     assert schema_property(ParamSpec("n", JsonType.NUMBER)).get("type") == "number"
@@ -296,8 +267,7 @@ def test_validation_reports_first_failure_with_the_complete_param_table(
         ParamSpec("first", JsonType.STRING),
         ParamSpec("mode", JsonType.STRING, enum=("fast", "careful")),
         ParamSpec("preview", JsonType.BOOLEAN, required=False, nullable=True),
-        ParamSpec("payload", JsonType.JSON, required=False, mcp_hidden=True),
-        ParamSpec("vertices", JsonType.NUMBER_PAIRS, required=False),
+        ParamSpec("payload", JsonType.JSON, required=False),
     )
     with pytest.raises(RemoteError) as error:
         validate_params(specs, params)
@@ -309,11 +279,10 @@ def test_validation_reports_first_failure_with_the_complete_param_table(
         {"name": "mode", "type": "string", "required": True},
         {"name": "preview", "type": ["boolean", "null"], "required": False},
         {"name": "payload", "type": "json", "required": False},
-        {"name": "vertices", "type": "array", "required": False},
     ]
     assert error.value.data["unknown"] == []
     assert error.value.message.startswith(message)
-    for detail in ("preview", "boolean", "null", "optional", "required", "vertices"):
+    for detail in ("preview", "boolean", "null", "optional", "required"):
         assert detail in error.value.message
 
 

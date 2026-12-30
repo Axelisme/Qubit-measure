@@ -133,13 +133,7 @@ def make_view() -> MagicMock:
     view.close_dialog = MagicMock(side_effect=_close_dialog)
     view.list_open_dialogs = MagicMock(side_effect=lambda: list(view._open_dialogs))
     view.get_view_snapshot = MagicMock(
-        return_value={
-            "active_tab_id": None,
-            "tab_ids": [],
-            "context_label": "ctx001",
-            "status": "Ready",
-            "open_dialogs": [],
-        }
+        return_value={"active_tab_id": None, "tab_ids": []}
     )
     png = make_png()
     view.take_figure_screenshot_for_subtab = MagicMock(return_value=png)

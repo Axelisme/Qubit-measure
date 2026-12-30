@@ -1,4 +1,4 @@
-"""Remote diagnostics, graceful shutdown and view snapshots over real sockets."""
+"""Remote diagnostics and graceful shutdown over real sockets."""
 
 from __future__ import annotations
 
@@ -76,18 +76,5 @@ def test_app_shutdown_triggers_request_shutdown(fx):
             label="accepted shutdown owner continuation",
         )
         assert fx.view.request_shutdown.called
-    finally:
-        sock.close()
-
-
-def test_view_snapshot_roundtrip(fx):
-    sock = open_client(fx.service.port)
-    try:
-        resp = call(sock, "view.snapshot")
-        assert resp["ok"] is True
-        snap = resp["result"]
-        assert snap["context_label"] == "ctx001"
-        assert snap["status"] == "Ready"
-        assert snap["open_dialogs"] == []
     finally:
         sock.close()

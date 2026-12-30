@@ -59,14 +59,4 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             readonly=True,
         ),
     ),
-    method_entry(
-        "resources.versions",
-        "state_project:h_resources_versions",
-        MethodSpec(
-            5.0,
-            "Snapshot of all resource versions",
-            readonly=True,
-        ),
-        agent=AgentMethodPolicy(exposure="internal"),
-    ),
 )

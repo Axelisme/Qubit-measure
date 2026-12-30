@@ -72,8 +72,6 @@ class WireTransport:
                     "me": True,
                 },
             }
-        elif method == "resources.versions":
-            reply = {"ok": True, "result": {"versions": {}}}
         elif method == "wire.version":
             reply = {
                 "ok": True,

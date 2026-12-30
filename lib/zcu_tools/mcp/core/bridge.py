@@ -15,8 +15,7 @@ own the app's methods, version guard, operations or diagnostics.
   - :class:`MCPBridgeConfig` extends
     :class:`~zcu_tools.mcp.core.stdio_server.McpServerConfig` with the GUI-bridge
     launch knobs (name / port / versions / pid+log file names / Python module name).
-    Tool generation and the MCP stdio loop live in
-    :mod:`zcu_tools.mcp.core.stdio_server`.
+    The MCP stdio loop lives in :mod:`zcu_tools.mcp.core.stdio_server`.
 
 The Measure MCP session wraps ``send_rpc_raw`` to handle errors and track
 operations. It does not subscribe to push events.

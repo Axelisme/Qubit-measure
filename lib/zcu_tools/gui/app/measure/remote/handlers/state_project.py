@@ -35,10 +35,3 @@ def h_soc_info(
 ) -> Mapping[str, object]:
     include_cfg = bool(params["include_cfg"])  # ParamSpec(_bool_default)-validated
     return adapter.ctrl.get_soc_info(include_cfg=include_cfg)
-
-
-def h_resources_versions(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    del params
-    return {"versions": adapter.ctrl.resources_versions()}

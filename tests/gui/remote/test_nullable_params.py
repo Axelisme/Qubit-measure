@@ -26,7 +26,6 @@ from tests.gui._remote_fakes import ImmediateOwnerScheduler
         (JsonType.BOOLEAN, "boolean"),
         (JsonType.OBJECT, "object"),
         (JsonType.ARRAY, "array"),
-        (JsonType.NUMBER_PAIRS, "array"),
     ],
 )
 def test_nullable_schema_keeps_required_key_and_adds_null_value(
