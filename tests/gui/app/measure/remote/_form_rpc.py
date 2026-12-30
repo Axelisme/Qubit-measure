@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 from zcu_tools.gui.app.measure.remote import RemoteControlAdapter
+from zcu_tools.gui.remote.errors import RemoteError
 from zcu_tools.gui.remote.rpc_endpoint import ClientLink
 from zcu_tools.gui.remote.wire import Request
 
@@ -34,3 +35,16 @@ class FormRpc:
     def call(self, method: str, params: dict[str, object]) -> dict[str, Any]:
         self.remote.route(self.link, Request("form-request", method, params))
         return json.loads(self.link.outbound.get(timeout=2.0))
+
+    def result(self, method: str, **params: object) -> dict[str, Any]:
+        """Return the reply's result, or raise its error as an MCP client sees it."""
+        reply = self.call(method, params)
+        if reply["ok"]:
+            return reply["result"]
+        error = reply["error"]
+        raise RemoteError(
+            error["code"],
+            error["message"],
+            reason=error.get("reason"),
+            data=error.get("data"),
+        )

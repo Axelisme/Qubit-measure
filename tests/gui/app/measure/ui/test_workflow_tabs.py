@@ -1,841 +1,270 @@
-"""Workflow hosting through caller registrations and visible mouse/keyboard input."""
+"""Workflow tabs in the main window: which run is where, and what it lets you do."""
 
-import json
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
 
 import pytest
-from qtpy.QtWidgets import QApplication
 from zcu_tools.experiment.workflows import Live, WorkflowEnv, workflow
-from zcu_tools.gui.app.measure.controller import Controller
-from zcu_tools.gui.app.measure.registry import Registry
-from zcu_tools.gui.app.measure.services.workflow_attachment import WorkflowAttachment
 from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
-from zcu_tools.gui.app.measure.state import State
-from zcu_tools.gui.app.measure.ui.main_window import MainWindow
-from zcu_tools.gui.app.measure.ui.workflow_pane import WorkflowPane
-from zcu_tools.gui.app.measure.ui.workflow_tabs import WorkflowTabs
-from zcu_tools.gui.control_identity import ControlStatus
-from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.session.types import SessionEnv
 
-from tests.gui._progress_fakes import DirectProgressTransport
 from tests.gui._qt_waits import qt_until
-from tests.gui._user_input import ComponentDriver
-from tests.gui.app.measure._workflow_ask import (
-    AskAuthor,
-    Choose,
-    Native,
-    OtherAnswer,
-    Values,
-)
-from tests.gui.app.measure._workflow_window import (
-    NativePlan,
-    NativeTunables,
-    Plan,
-    Tunables,
-    host_window,
-    toggle_tab_family,
-)
-from tests.gui.app.measure.services._workflow_harness import run_tab
+from tests.gui.app.measure._workflow_ask import Choose, Native, asking, registration
+from tests.gui.app.measure._workflow_window import WorkflowWindow
 
 
-@dataclass
-class CleanupAttempt:
-    unsubscribe: Callable[[], None]
-    failures_left: int = 0
-    attempts: int = 0
-    successes: int = 0
+def test_same_name_tabs_are_numbered_and_keep_their_own_drafts(
+    workflow_window: WorkflowWindow,
+) -> None:
+    ui = workflow_window
+    ui.open("asking")
+    ui.enter_value("7")
+    ui.control.open("asking")  # A remote client's tab is shown as well.
+    assert ui.tabs("asking (2)").captions == ("asking (1)", "asking (2)")
+    assert ui.tabs("asking (2)").current == "asking (2)"
+    assert ui.value() == "1"
+    ui.select_tab("asking (1)")
+    assert ui.value() == "7"
+    ui.click_tooltip("Close asking (1)")
+    ui.open("asking")
+    assert ui.tabs("asking (3)").captions == ("asking (2)", "asking (3)")
 
-    def __call__(self) -> None:
-        self.attempts += 1
-        if self.failures_left:
-            self.failures_left -= 1
-            raise RuntimeError("subscription release failed")
-        self.unsubscribe()
-        self.successes += 1
-
-
-class CleanupFacet(WorkflowControlFacet):
-    cleanups: list[CleanupAttempt]
-    closed: list[str]
-
-    def subscribe(self, listener: Callable[[], None]) -> Callable[[], None]:
-        cleanup = CleanupAttempt(super().subscribe(listener))
-        self.cleanups.append(cleanup)
-        return cleanup
-
-    def close(self, tab_id: str) -> bool:
-        self.closed.append(tab_id)
-        return super().close(tab_id)
-
-
-class CleanupController(Controller):
-    def __init__(self, root: Path) -> None:
-        state = State(SessionEnv(parameters=None, soc=None, soccfg=None))
-        super().__init__(
-            state,
-            Registry(),
-            None,
-            BaseEventBus(),
-            project_root=str(root),
-            progress_transport=DirectProgressTransport(),
-        )
-        self.workflow = CleanupFacet(state, self.session_services)
-        self.workflow.cleanups = []
-        self.workflow.closed = []
-
-    def workflow_control(self) -> CleanupFacet:
-        return self.workflow
+    assert ui.switch_family() == "Experiment tabs"
+    assert ui.text("workflow.status") is None
+    assert ui.observe(object_name="empty_tabs_hint").visible
+    assert ui.switch_family() == "Workflow tabs"
+    assert ui.text("workflow.status") == "idle"
 
 
 @pytest.fixture
-def cleanup_window(
-    qapp: QApplication, tmp_path: Path
-) -> Iterator[tuple[CleanupFacet, MainWindow]]:
-    ctrl = CleanupController(tmp_path)
-    for _, window in host_window(qapp, ctrl):
-        ctrl.workflow.open("synthetic")
-        yield ctrl.workflow, window
-
-
-def _workflow_tabs(window: MainWindow) -> WorkflowTabs:
-    return window.findChild(WorkflowTabs)
-
-
-def _workflow_pane(tabs: WorkflowTabs) -> WorkflowPane:
-    pane = tabs.widget(0)
-    if not isinstance(pane, WorkflowPane):
-        raise LookupError("No workflow pane mounted")
-    return pane
-
-
-def test_pane_dispose_retries_failed_subscription(cleanup_window):
-    control, window = cleanup_window
-    cleanup = control.cleanups[-1]
-    cleanup.failures_left = 1
-    pane = _workflow_pane(_workflow_tabs(window))
-    # The owner is stopped; only this view's cleanup can now fail.
-    with pytest.raises(RuntimeError, match="subscription release failed"):
-        pane.dispose()
-    pane.dispose()
-    pane.dispose()
-    assert cleanup.successes == 1
-    assert cleanup.attempts == 2
-
-
-def test_tabs_dispose_retries_without_repeating_successful_cleanup(cleanup_window):
-    control, window = cleanup_window
-    control.open("synthetic")
-    cleanup = control.cleanups[-1]
-    cleanup.failures_left = 1
-    tabs = _workflow_tabs(window)
-    with pytest.raises(RuntimeError, match="subscription release failed"):
-        tabs.dispose()
-    tabs.dispose()
-    tabs.dispose()
-    assert [c.successes for c in control.cleanups] == [1, 1, 1]
-    assert cleanup.attempts == 2
-
-
-def test_close_retries_view_cleanup_after_owner_has_closed(cleanup_window):
-    control, window = cleanup_window
-    cleanup = control.cleanups[-1]
-    cleanup.failures_left = 1
-    driver = ComponentDriver(window)
-    driver.click_tooltip("Close synthetic (1)")
-    assert driver.tabs("synthetic (1)").captions == ("synthetic (1)",)
-    driver.click_tooltip("Close synthetic (1)")
-    assert not any(w.object_name == "workflow.status" for w in driver.visible().widgets)
-    assert cleanup.successes == 1
-    assert cleanup.attempts == 2
-    assert len(control.closed) == 1
-
-
-def test_window_dispose_retries_workflow_cleanup(cleanup_window):
-    control, window = cleanup_window
-    cleanup = control.cleanups[-1]
-    cleanup.failures_left = 1
-    with pytest.raises(RuntimeError, match="subscription release failed"):
-        window.dispose_control_watches()
-    window.dispose_control_watches()
-    window.dispose_control_watches()
-    assert all(c.successes == 1 for c in control.cleanups)
-    assert cleanup.attempts == 2
-
-
-def test_full_window_dispose_retries_cleanup_then_destroys_tree(cleanup_window):
-    control, window = cleanup_window
-    control.open("synthetic")
-    cleanup = control.cleanups[-1]
-    cleanup.failures_left = 1
-    destroyed = Event()
-    window.destroyed.connect(destroyed.set)
-
-    with pytest.raises(RuntimeError, match="subscription release failed"):
-        window.dispose()
-    assert not destroyed.is_set()
-    assert [c.successes for c in control.cleanups] == [1, 1, 0]
-
-    window.dispose()
-    assert [c.successes for c in control.cleanups] == [1, 1, 1]
-    assert [c.attempts for c in control.cleanups] == [1, 1, 2]
-    assert destroyed.is_set()
-
-
-def _ready(driver: ComponentDriver) -> None:
-    assert any(
-        a.object_name == "main.more.workflow" for a in driver.menu_actions("More ▾")
-    ), "MainWindow must expose the Experiment/Workflow switch in More"
-
-
-def _text(driver: ComponentDriver, name: str) -> str:
-    return next(w.text for w in driver.visible().widgets if w.object_name == name)
-
-
-def _open(driver: ComponentDriver) -> None:
-    driver.select_menu("New Tab ▾", ("synthetic",))
-
-
-def _status(driver: ComponentDriver, text: str) -> bool:
-    return any(
-        w.object_name == "workflow.status" and w.text == text
-        for w in driver.visible().widgets
-    )
-
-
-def _closable(driver: ComponentDriver, caption: str) -> bool:
-    return next(
-        w.enabled for w in driver.visible().widgets if w.tooltip == f"Close {caption}"
-    )
-
-
-def _controls(driver: ComponentDriver) -> set[str]:
-    return {
-        widget.text
-        for widget in driver.visible().widgets
-        if widget.kind == "QPushButton"
-        and widget.text in {"Refresh", "Defaults", "Start", "Stop"}
-    }
-
-
-def test_more_switch_labels_the_other_tab_family(workflow_window):
-    _, window = workflow_window
-    driver = ComponentDriver(window)
-    for caption in ("Workflow tabs", "Experiment tabs"):
-        actions = driver.menu_actions("More ▾")
-        assert tuple(a.text for a in actions) == (
-            "Reload experiments",
-            caption,
-            "FAST-DRAG designer…",
-        )
-        more = driver.observe(object_name="main.more")
-        inspect = driver.observe("Inspect…")
-        assert more.bounds is not None and inspect.bounds is not None
-        x, y, width, height = inspect.bounds
-        mx, my, _mw, mh = more.bounds
-        assert mx > x + width
-        assert (my, mh) == (y, height)
-        assert more.caption_fits and more.fully_visible
-        driver.select_menu("More ▾", (caption,))
-
-
-def test_toggle_same_name_tabs_forms_and_idle_close(workflow_window):
-    _, window = workflow_window
-    driver = ComponentDriver(window)
-    _ready(driver)
-    toggle_tab_family(driver)
-    _open(driver)
-    assert driver.tabs("synthetic (1)").current == "synthetic (1)"
-    assert driver.tabs("Plan").captions == ("Plan", "Tunables")
-    driver.enter_text(value="7", object_name="form.input.cycles")
-    _open(driver)
-    assert driver.tabs("synthetic (2)").captions == ("synthetic (1)", "synthetic (2)")
-    assert _text(driver, "form.input.cycles") == "1"
-    driver.select_tab("synthetic (1)")
-    assert _text(driver, "form.input.cycles") == "7"
-    driver.select_tab("Tunables")
-    assert _text(driver, "form.input.gain") == "0.25"
-    driver.click_tooltip("Close synthetic (1)")
-    qt_until(
-        lambda: driver.tabs("synthetic (2)").captions == ("synthetic (2)",),
-        label="tab closed",
-    )
-    driver.click_tooltip("Close synthetic (2)")
-    _open(driver)
-    assert driver.observe("Start").enabled
-    toggle_tab_family(driver)
-    assert driver.observe(object_name="empty_tabs_hint").visible
-
-
-def test_workflow_pane_follows_the_live_path_from_operation_to_root(workflow_window):
-    _, window = workflow_window
-    driver = ComponentDriver(window)
-    toggle_tab_family(driver)
-    _open(driver)
-    driver.click("Start")
-    qt_until(lambda: _status(driver, "running"), label="workflow accepted")
-    # The operation scope is published after the lifecycle turns running.
-    qt_until(
-        lambda: (
-            driver.observe(object_name="workflow.live_paths").text
-            == "workflow:synthetic/operation#1"
-        ),
-        label="operation scope published",
-    )
-    assert driver.observe(object_name="workflow.live_paths").visible
-    driver.click("Stop")
-    qt_until(lambda: _status(driver, "cancelled"), label="scope root cancelled")
-    paths = driver.observe(object_name="workflow.live_paths")
-    assert paths.visible and paths.text == "workflow:synthetic"
-
-
-def test_failed_run_shows_author_error_until_the_next_run(workflow_window):
-    ctrl, window = workflow_window
-    endings = iter(("fail", "finish", "wait"))
-
-    @workflow("endings", "Synthetic author endings")
-    async def script(env: WorkflowEnv[None], plan: Native, tun: Live[Native]) -> None:
-        ending = next(endings)
-        if ending == "fail":
-            raise ValueError("Q1 line not found between 4.1 and 4.3 GHz")
-        if ending == "wait":
-            await env.ask(Choose())
-
-    ctrl.workflow_control().configure(
-        (
-            WorkflowAttachment(
-                script=script,
-                plan_model=Values,
-                knobs_model=Values,
-                plan_to_cfg=lambda form, env, snapshot: Native(value=form.value),
-                knobs_to_cfg=lambda form: Native(value=form.value),
-                seed=lambda plan, form: None,
-            ),
-        )
-    )
-    driver = ComponentDriver(window)
-    toggle_tab_family(driver)
-    driver.select_menu("New Tab ▾", ("endings",))
-
-    def run_to(lifecycle: str, *, stop: bool = False) -> str:
-        driver.click("Start")
-        if stop:
-            qt_until(lambda: _status(driver, "waiting"), label="author Ask")
-            driver.click("Stop")
-        qt_until(lambda: _status(driver, lifecycle), label=f"{lifecycle} delivery")
-        return driver.observe(object_name="workflow.message").text
-
-    assert run_to("failed") == "ValueError: Q1 line not found between 4.1 and 4.3 GHz"
-    assert run_to("done") == ""
-    assert run_to("cancelled", stop=True) == ""
-
-
-def test_workflow_pane_lists_each_forked_live_path(workflow_window):
-    ctrl, window = workflow_window
-
-    @workflow("forked", "Synthetic simultaneous live leaves")
-    async def forked(
-        env: WorkflowEnv[None], plan: NativePlan, tun: Live[NativeTunables]
-    ) -> None:
-        with env.child("left"), env.child("right"):
-            await env.ask(Choose(point=1))
-
-    ctrl.workflow_control().configure(
-        (
-            WorkflowAttachment(
-                script=forked,
-                plan_model=Plan,
-                knobs_model=Tunables,
-                plan_to_cfg=lambda form, env, snapshot: NativePlan(cycles=form.cycles),
-                knobs_to_cfg=lambda form: NativeTunables(gain=form.gain),
-                seed=lambda plan, form: None,
-            ),
-        )
-    )
-    driver = ComponentDriver(window)
-    toggle_tab_family(driver)
-    driver.select_menu("New Tab ▾", ("forked",))
-    driver.click("Start")
-    # Ask retains both authored children until the scenario sends Stop.
-    qt_until(lambda: _status(driver, "waiting"), label="forked Ask accepted")
-    leaves = driver.observe(object_name="workflow.live_paths")
-    assert leaves.visible and leaves.text == (
-        "workflow:forked/left#1\nworkflow:forked/right#1"
-    )
-    driver.click("Stop")
-    qt_until(lambda: _status(driver, "cancelled"), label="forked workflow cancelled")
-
-
-def test_running_close_lock_and_badge_navigation(workflow_window):
-    _, window = workflow_window
-    driver = ComponentDriver(window)
-    _ready(driver)
-    driver.select_menu("New Tab ▾", ("experiment",))
-    toggle_tab_family(driver)
-    _open(driver)
-    _open(driver)
-    driver.select_tab("synthetic (1)")
-    driver.click("Start")
-    qt_until(lambda: _status(driver, "running"), label="workflow accepted")
-    assert not _closable(driver, "synthetic (1)")
-    assert _closable(driver, "synthetic (2)")
-    driver.select_tab("synthetic (2)")
-    driver.enter_text(value="7", object_name="form.input.cycles")
-    usable = [driver.observe(b).enabled for b in ("Refresh", "Defaults", "Start")]
-    assert usable == [True, True, False]
-    assert driver.observe("Start").tooltip == "Another tab is running"
-    toggle_tab_family(driver)
-    driver.enter_text(value="0.2", object_name="form.input.gain")
-    run = driver.observe("Run")
-    assert (run.enabled, run.tooltip) == (False, "Another tab is running")
-    assert all(driver.observe(b).enabled for b in ("Refresh", "Defaults"))
-    assert driver.observe(object_name="form.input.gain").text == "0.2"
-    driver.click(object_name="workflow.badge")
-    assert driver.tabs("synthetic (1)").current == "synthetic (1)"
-    driver.select_tab("Tunables")
-    driver.enter_text(value="0.5", object_name="form.input.gain")
-    driver.click("Apply")
-    assert driver.observe(object_name="workflow.message").text == "Applied revision 1"
-    driver.click("Stop")
-    qt_until(lambda: _status(driver, "cancelled"), label="stop delivery")
-    driver.click_tooltip("Close synthetic (1)")
-    qt_until(
-        lambda: driver.tabs("synthetic (2)").captions == ("synthetic (2)",),
-        label="tab closed",
-    )
-    assert driver.observe("Start").enabled
-    toggle_tab_family(driver)
-    assert driver.observe("Run").enabled
-
-
-@pytest.mark.parametrize(
-    ("state", "expected"),
-    [
-        ("idle", {"Refresh", "Defaults", "Start"}),
-        ("running", {"Stop"}),
-        ("waiting", {"Stop"}),
-    ],
-)
-def test_run_state_shows_only_meaningful_controls(workflow_window, state, expected):
-    ctrl, window = workflow_window
-    if state == "waiting":
-        ctrl.workflow_control().configure((AskAuthor().attachment(),))
-    driver = ComponentDriver(window)
-    toggle_tab_family(driver)
-    driver.select_menu("New Tab ▾", ("asking" if state == "waiting" else "synthetic",))
-    if state != "idle":
-        driver.click("Start")
-        # The retained invocation delivers Ask or the synthetic public wait.
-        qt_until(
-            lambda: _status(driver, "waiting" if state == "waiting" else "running"),
-            label="control scenario start delivery",
-        )
-    try:
-        assert _controls(driver) == expected
-    finally:
-        if state != "idle":
-            driver.click("Stop")
-            # Stop releases the synthetic wait or retained Ask before teardown.
-            qt_until(
-                lambda: _status(driver, "cancelled"), label="control scenario stop"
-            )
-
-
-@pytest.fixture
-def asking_window(workflow_window):
-    ctrl, window = workflow_window
-    author = AskAuthor()
-    ctrl.workflow_control().configure((author.attachment(),))
-    return window
-
-
-@pytest.mark.parametrize("reopen", [False, True])
-def test_idle_ask_content_is_hidden_after_open_and_reopen(asking_window, reopen):
-    driver = ComponentDriver(asking_window)
-    toggle_tab_family(driver)
-    driver.select_menu("New Tab ▾", ("asking",))
-    if reopen:
-        driver.click_tooltip("Close asking (1)")
-        driver.select_menu("New Tab ▾", ("asking",))
-    assert driver.tabs("Plan").captions == ("Plan", "Tunables")
-    assert not any(
-        widget.object_name
-        in {"workflow.ask", "workflow.answer", "workflow.answer_status"}
-        for widget in driver.visible().widgets
-    ), "Removing the Ask tab must also hide its page contents"
-
-
-@pytest.mark.parametrize("cancel", [False, True])
-def test_ask_answer_or_cancel_preserves_visible_exchange(asking_window, cancel):
-    driver = ComponentDriver(asking_window)
-    toggle_tab_family(driver)
-    driver.select_menu("New Tab ▾", ("asking",))
-    assert driver.tabs("Plan").captions == ("Plan", "Tunables")
-    driver.click("Start")
-    # Start must yield its question. Badge and pane project separate snapshots;
-    # native waiting alone does not establish that both have rendered the Ask.
-    qt_until(
-        lambda: (
-            _status(driver, "waiting")
-            and any(
-                w.object_name == "workflow.badge" and "等待回答" in w.text
-                for w in driver.visible().widgets
-            )
-            and any(
-                w.object_name == "workflow.ask" and "authored evidence" in w.text
-                for w in driver.visible().widgets
-            )
-        ),
-        label="Ask pane and badge presentation",
-    )
-    assert driver.tabs("Ask").current == "Ask", "Pending question must select Ask"
-    assert "authored evidence" in driver.observe(object_name="workflow.ask").text
-    assert "value" in driver.observe(object_name="workflow.answer_schema").text
-    assert "等待回答" in driver.observe(object_name="workflow.badge").text
-    assert _controls(driver) == {"Stop"}
-    driver.select_tab("Tunables")
-    toggle_tab_family(driver)
-    driver.click(object_name="workflow.badge")
-    assert driver.tabs("Ask").current == "Ask"
-    if cancel:
-        driver.click("Stop")
-        qt_until(lambda: _status(driver, "cancelled"), label="Ask cancellation")
-    else:
-        driver.enter_text(object_name="workflow.answer", value='{"value": 17}')
-        driver.click("Answer")
-        qt_until(lambda: _status(driver, "done"), label="answer completion")
-    assert "authored evidence" in driver.observe(object_name="workflow.ask").text
-    assert not driver.observe("Answer").enabled
-    assert not driver.observe(object_name="workflow.answer").enabled
-    if cancel:
-        assert driver.observe(object_name="workflow.answer_status").text == "提問已取消"
-    else:
-        assert driver.observe(object_name="workflow.answer").text == '{"value": 17}'
-        assert "已回答" in driver.observe(object_name="workflow.answer_status").text
-    assert driver.observe("Start").enabled
-    assert driver.tabs("Ask").captions == ("Plan", "Tunables", "Ask")
-    driver.click_tooltip("Close asking (1)")
-    driver.select_menu("New Tab ▾", ("asking",))
-    assert driver.tabs("Plan").captions == ("Plan", "Tunables")
-
-
-@pytest.fixture
-def restart_questions_window(workflow_window):
-    ctrl, window = workflow_window
-
-    @workflow("restart-questions", "Synthetic fresh-run Ask presentation")
-    async def questions(
-        env: WorkflowEnv[None], plan: Native, tun: Live[Native]
-    ) -> None:
-        # An explicit zero plan makes the entire run question-free.
-        if plan.value:
-            await env.ask(Choose(point=plan.value))
-
-    ctrl.workflow_control().configure(
-        (
-            WorkflowAttachment(
-                script=questions,
-                plan_model=Values,
-                knobs_model=Values,
-                plan_to_cfg=lambda form, env, snapshot: Native(value=form.value),
-                knobs_to_cfg=lambda form: Native(value=form.value),
-                seed=lambda plan, form: None,
-            ),
-        )
-    )
-    return window
-
-
-def test_new_run_hides_retained_exchange_until_new_question(restart_questions_window):
-    driver = ComponentDriver(restart_questions_window)
-    toggle_tab_family(driver)
-    driver.select_menu("New Tab ▾", ("restart-questions",))
-    driver.enter_text(object_name="form.input.value", value="1")
-    assert _text(driver, "form.input.value") == "1"
-    driver.click("Start")
-    # Native waiting can precede the requested question's visible Ask projection.
-    qt_until(
-        lambda: (
-            _status(driver, "waiting")
-            and any(
-                w.object_name == "workflow.ask" and '"point": 1' in w.text
-                for w in driver.visible().widgets
-            )
-        ),
-        label="first run question presentation",
-    )
-    assert driver.tabs("Ask").current == "Ask"
-    assert '"point": 1' in driver.observe(object_name="workflow.ask").text
-    driver.enter_text(object_name="workflow.answer", value='{"value": 17}')
-    driver.click("Answer")
-    qt_until(lambda: _status(driver, "done"), label="first run completion")
-    assert driver.tabs("Ask").captions == ("Plan", "Tunables", "Ask")
-    assert '"point": 1' in driver.observe(object_name="workflow.ask").text
-    assert driver.observe(object_name="workflow.answer").text == '{"value": 17}'
-    assert driver.observe(object_name="workflow.answer_status").text == "已回答"
-    assert not driver.observe("Answer").enabled
-    driver.select_tab("Plan")
-    driver.enter_text(object_name="form.input.value", value="0")
-    assert _text(driver, "form.input.value") == "0"
-    driver.click("Start")
-    qt_until(lambda: _status(driver, "done"), label="question-free run completion")
-    assert driver.tabs("Plan").captions == ("Plan", "Tunables")
-    assert not any(
-        widget.object_name
-        in {"workflow.ask", "workflow.answer", "workflow.answer_status"}
-        for widget in driver.visible().widgets
-    ), "A new run must clear the old exchange and hide its Ask page"
-    driver.enter_text(object_name="form.input.value", value="2")
-    assert _text(driver, "form.input.value") == "2"
-    driver.click("Start")
-    # The third run yields point 2; wait for that fresh Ask to be visible as well.
-    qt_until(
-        lambda: (
-            _status(driver, "waiting")
-            and any(
-                w.object_name == "workflow.ask" and '"point": 2' in w.text
-                for w in driver.visible().widgets
-            )
-        ),
-        label="new run question presentation",
-    )
-    assert driver.tabs("restart-questions (1)").captions == ("restart-questions (1)",)
-    assert driver.tabs("Ask").captions == ("Plan", "Tunables", "Ask")
-    assert driver.tabs("Ask").current == "Ask"
-    assert '"point": 2' in driver.observe(object_name="workflow.ask").text
-    assert driver.observe(object_name="workflow.answer").text == "{}"
-    assert driver.observe(object_name="workflow.answer_status").text == "等待回答"
-    assert driver.observe("Answer").enabled
-    driver.click("Stop")
-    # Stop drains the retained question before the shared window fixture closes.
-    qt_until(lambda: _status(driver, "cancelled"), label="new run question cancelled")
-
-
-@pytest.fixture
-def two_questions_window(workflow_window):
-    ctrl, window = workflow_window
+def held_ending(workflow_window: WorkflowWindow) -> Iterator[Event]:
+    """Offer an asking workflow whose author cannot end before the event is set."""
     release = Event()
 
-    @workflow("two-questions", "Synthetic successive Ask presentation")
-    async def questions(
-        env: WorkflowEnv[None], plan: Native, tun: Live[Native]
-    ) -> None:
-        await env.ask(Choose(point=1))
-        if not release.wait(30):
-            raise TimeoutError("Second question was not released by the scenario")
-        await env.ask(Choose(point=2))
+    def on_finish() -> None:
+        assert release.wait(30)
 
-    ctrl.workflow_control().configure(
-        (
-            WorkflowAttachment(
-                script=questions,
-                plan_model=Values,
-                knobs_model=Values,
-                plan_to_cfg=lambda form, env, snapshot: Native(value=form.value),
-                knobs_to_cfg=lambda form: Native(value=form.value),
-                seed=lambda plan, form: None,
-            ),
-        )
-    )
-    try:
-        yield window, release
-    finally:
-        release.set()
-
-
-def test_next_question_replaces_answer_and_selects_ask(two_questions_window):
-    window, release = two_questions_window
-    driver = ComponentDriver(window)
-    toggle_tab_family(driver)
-    driver.select_menu("New Tab ▾", ("two-questions",))
-    driver.click("Start")
-    # The retained invocation must yield the first synthetic question.
-    qt_until(lambda: _status(driver, "waiting"), label="first question")
-    assert '"point": 1' in driver.observe(object_name="workflow.ask").text
-    driver.enter_text(object_name="workflow.answer", value='{"value": 17}')
-    driver.click("Answer")
-    driver.select_tab("Plan")
+    workflow_window.control.configure((asking(on_finish),))
+    yield release
     release.set()
-    # Releasing the author lets the author continuation yield its second question.
-    qt_until(
-        lambda: any(
-            w.object_name == "workflow.ask" and '"point": 2' in w.text
-            for w in driver.visible().widgets
-        ),
-        label="second question visible",
-    )
-    assert driver.tabs("Ask").current == "Ask"
-    assert driver.observe(object_name="workflow.answer").text == "{}"
-    assert driver.observe(object_name="workflow.answer_status").text == "等待回答"
-    driver.click("Stop")
-    # Stop drains the second retained Ask before fixture shutdown.
-    qt_until(lambda: _status(driver, "cancelled"), label="second question cancelled")
 
 
-@pytest.mark.parametrize("reject_first", [False, True])
-def test_external_answer_projects_accepted_exchange_to_window(
-    asking_window, workflow_window, reject_first
-):
-    ctrl, _window = workflow_window
-    control = ctrl.workflow_control()
-    driver = ComponentDriver(asking_window)
-    toggle_tab_family(driver)
-    driver.select_menu("New Tab ▾", ("asking",))
-    driver.click("Start")
-    # The retained Ask must publish answerable controls.
-    qt_until(
-        lambda: any(w.text == "Answer" and w.enabled for w in driver.visible().widgets),
-        label="external Ask owner delivery",
-    )
-    run_id = control.tabs()[0].run_id
-    assert run_id is not None
-    question = run_tab(control, run_id).pending_question
-    assert question is not None
-    if reject_first:
-        # External callers receive synchronous validation; no worker segment is submitted.
-        with pytest.raises(
-            TypeError, match="Answer must match the question's declared model"
-        ):
-            control.answer(
-                run_id, OtherAnswer(value=99), request_id=question["request_id"]
-            )
-        assert run_tab(control, run_id).pending_question == question
-        assert driver.observe(object_name="workflow.answer_status").text == "等待回答"
-        assert driver.observe("Answer").enabled
-    control.answer(run_id, {"value": 29}, request_id=question["request_id"])
-    # This is deliberately an external-caller seam, not a replacement for the
-    # ComponentDriver local Answer/Stop scenarios. The answered coroutine returns.
-    qt_until(lambda: _status(driver, "done"), label="external answer delivery")
-    assert json.loads(driver.observe(object_name="workflow.answer").text) == {
-        "value": 29
-    }
-    assert driver.observe(object_name="workflow.answer_status").text == "已回答"
-    assert not driver.observe("Answer").enabled
-    assert "authored evidence" in driver.observe(object_name="workflow.ask").text
-    assert not any(
-        w.object_name == "workflow.message"
-        and "Answer must match the question's declared model" in w.text
-        for w in driver.visible().widgets
-    ), "An accepted exchange must not display an answer validation error"
-
-
-def _check_remote_workflow_controls(driver: ComponentDriver) -> None:
-    """Only emergency Stop bypasses the visible Remote mutation gate."""
-    assert driver.observe(object_name="control_indicator").text == (
-        "Remote · workflow-agent · online"
-    )
-    assert driver.observe("Stop").enabled, "Remote must not disable local workflow Stop"
-    assert _controls(driver) == {"Stop"}
-    assert not driver.observe("Answer").enabled
-    driver.select_tab("Tunables")
-    assert not driver.observe("Apply").enabled
-    assert driver.text_input(object_name="form.input.value").read_only
-    driver.select_tab("Ask")
-
-
-def _check_workflow_cancelled(
-    driver: ComponentDriver,
-    ctrl: Controller,
-    run_id: str,
-    token: int,
-    author: AskAuthor,
+def test_a_running_tab_locks_its_plan_and_applies_or_discards_tunables(
+    workflow_window: WorkflowWindow,
 ) -> None:
-    """Terminal delivery settles the original operation and restores admission."""
-    assert driver.observe("Start").enabled
-    assert driver.observe(object_name="workflow.answer_status").text == "提問已取消"
-    assert ctrl.workflow_control().tabs()[0].run_id == run_id
-    assert ctrl.workflow_control().tabs()[0].operation_id is None
-    assert not any(p.kind == "workflow" for p in ctrl.get_hardware_gate_presence())
-    completed = ctrl.operation_control.operation_outcome(token)
-    assert completed is not None and completed.status == "cancelled"
-    assert len(author.finally_threads) == 1
+    ui = workflow_window
+    ui.open("timed")
+    assert ui.commands() == {"Refresh": True, "Defaults": True, "Start": True}
+    ui.start("running")
+    assert ui.commands() == {"Stop": True}
+    ui.enter_value("7")
+    assert ui.value() == "1", "The plan of a running workflow cannot change"
+
+    ui.select_tab("Tunables")
+    assert not ui.observe("Discard").enabled
+    ui.enter_value("5")
+    ui.click("Apply")
+    assert ui.text("workflow.message") == "Applied revision 1"
+    assert not ui.observe("Discard").enabled
+    for unsent in ("6", "not-a-number"):
+        ui.enter_value(unsent)
+        ui.click("Discard")
+        assert ui.value() == "5"
 
 
-def test_remote_workflow_stop_reclaims_before_cancelling_same_operation(
-    workflow_window,
-):
-    ctrl, window = workflow_window
-    control = ctrl.workflow_control()
-    cleanup_entered, release_cleanup = Event(), Event()
+def test_a_stopping_tab_locks_everything_until_its_author_has_ended(
+    workflow_window: WorkflowWindow, held_ending: Event
+) -> None:
+    ui = workflow_window
+    ui.open("asking")
+    ui.start("waiting")
+    ui.select_tab("Tunables")
+    ui.enter_value("5")
+    ui.click("Stop")
+    ui.wait("stopping")
+    ui.enter_value("6")
+    assert ui.value() == "5"
+    assert not ui.observe("Apply").enabled
+    assert not ui.observe("Discard").enabled
+    assert ui.commands() == {"Stop": True}
+    ui.click_tooltip("Close asking (1)")
+    assert ui.text("workflow.status") == "stopping"
 
-    def hold_cleanup() -> None:
-        cleanup_entered.set()
-        # The scenario releases the synthetic author's finite cleanup in finally.
-        assert release_cleanup.wait(30)
+    held_ending.set()
+    ui.wait("cancelled")
+    assert ui.commands() == {"Refresh": True, "Defaults": True, "Start": True}
+    ui.click_tooltip("Close asking (1)")
+    assert ui.text("workflow.status") is None
 
-    author = AskAuthor(on_cancel=hold_cleanup)
-    control.configure((author.attachment(),))
-    driver = ComponentDriver(window)
-    toggle_tab_family(driver)
-    driver.select_menu("New Tab ▾", ("asking",))
-    driver.click("Start")
-    # The submitted retained invocation must deliver its synthetic Ask pause.
-    qt_until(lambda: _status(driver, "waiting"), label="remote Stop Ask pause")
-    token = control.tabs()[0].operation_id
-    run_id = control.tabs()[0].run_id
-    assert token is not None and run_id is not None
-    # Gate presence reports live age; compare only its stable public facts.
-    lease = tuple(
-        (p.kind, p.origin_kind, p.note) for p in ctrl.get_hardware_gate_presence()
+
+def test_other_tabs_wait_for_the_running_one_and_the_badge_leads_back(
+    workflow_window: WorkflowWindow,
+) -> None:
+    ui = workflow_window
+    ui.open("timed")
+    ui.start("running")
+    ui.open("timed")
+    ui.enter_value("7")
+    assert ui.value() == "7"
+    assert ui.commands() == {"Refresh": True, "Defaults": True, "Start": False}
+    assert ui.observe("Start").tooltip == "Another tab is running"
+    ui.switch_family()
+    ui.open("experiment")
+    run = ui.observe("Run")
+    assert (run.enabled, run.tooltip) == (False, "Another tab is running")
+    assert ui.text("workflow.badge") == "timed (1): running"
+
+    ui.click(object_name="workflow.badge")
+    assert ui.tabs("timed (1)").current == "timed (1)"
+    ui.click("Stop")
+    ui.wait("cancelled")
+    assert ui.text("workflow.badge") is None
+    ui.select_tab("timed (2)")
+    assert ui.commands()["Start"]
+
+
+def test_stop_works_under_remote_control_and_takes_control_back(
+    workflow_window: WorkflowWindow, held_ending: Event
+) -> None:
+    ui = workflow_window
+    ui.open("asking")
+    ui.start("waiting")
+    ui.wait_question(1)
+    ui.ctrl.control_identity.connect("client", "agent", "owner")
+    assert ui.text("control_indicator") == "Remote · agent · online"
+    assert ui.commands() == {"Stop": True}
+    assert not ui.observe("Answer").enabled
+    ui.select_tab("Tunables")
+    assert not ui.observe("Apply").enabled
+    assert ui.text_input(object_name="form.input.value").read_only
+
+    ui.click("Stop")
+    assert ui.text("control_indicator") == "Local locked"
+    held_ending.set()
+    ui.wait("cancelled")
+    ui.select_tab("Ask")
+    assert ui.text("workflow.answer_status") == "提問已取消"
+    assert not ui.observe("Answer").enabled
+    assert ui.commands()["Start"]
+
+
+def test_live_paths_show_one_line_per_branch(workflow_window: WorkflowWindow) -> None:
+    ui = workflow_window
+    ui.open("timed")
+    assert ui.text("workflow.live_paths") is None
+    ui.start("running")
+    branches = ("left#1", "right#1", "operation#1")
+    qt_until(
+        lambda: (
+            ui.text("workflow.live_paths")
+            == "\n".join(f"workflow:timed/{branch}" for branch in branches)
+        ),
+        label="every branch on its own line",
     )
-    assert any(kind == "workflow" for kind, _origin, _note in lease)
-    ctrl.control_identity.connect("workflow-client", "workflow-agent", "owner")
-    observed: list[tuple[str, bool, str | None, int | None]] = []
-
-    def observe_authority(status: ControlStatus) -> None:
-        tab = control.tabs()[0]
-        observed.append(
-            (
-                status.holder,
-                status.locked,
-                tab.status.lifecycle if tab.status is not None else None,
-                tab.operation_id,
-            )
-        )
-
-    unwatch = ctrl.control_identity.watch(observe_authority)
-    try:
-        _check_remote_workflow_controls(driver)
-        driver.click("Stop")
-        # Stop must drain the retained Ask into the controlled author cleanup.
-        qt_until(cleanup_entered.is_set, label="remote Stop author cancellation")
-        assert driver.observe(object_name="control_indicator").text == "Local locked"
-        assert _controls(driver) == {"Stop"}
-        assert not _closable(driver, "asking (1)"), "Reclaiming must not unlock it"
-        assert observed == [
-            ("rpc:workflow-agent", False, "waiting", token),
-            ("gui", True, "waiting", token),
-        ], "Reclaim must precede Stop's lifecycle change on the original operation"
-        assert control.tabs()[0].operation_id == token
-        assert control.tabs()[0].run_id == run_id
-        assert (
-            tuple(
-                (p.kind, p.origin_kind, p.note)
-                for p in ctrl.get_hardware_gate_presence()
-            )
-            == lease
-        )
-        assert ctrl.operation_control.operation_outcome(token) is None
-        release_cleanup.set()
-        # Released cleanup returns; the original owner must deliver cancellation.
-        qt_until(lambda: _status(driver, "cancelled"), label="remote Stop delivery")
-        _check_workflow_cancelled(driver, ctrl, run_id, token, author)
-    finally:
-        release_cleanup.set()
-        unwatch()
+    ui.click("Stop")
+    ui.wait("cancelled")
+    assert ui.text("workflow.live_paths") == "workflow:timed"
 
 
-def test_external_facet_open_is_projected_without_gui_selection(workflow_window):
-    ctrl, window = workflow_window
-    driver = ComponentDriver(window)
-    _ready(driver)
-    # This is an external-caller seam test, not a replacement for the driven scenarios above.
-    ctrl.workflow_control().open("synthetic")
-    assert driver.tabs("synthetic (1)").current == "synthetic (1)"
-    ctrl.workflow_control().open("synthetic")
-    assert driver.tabs("synthetic (2)").current == "synthetic (2)"
-    driver.click_tooltip("Close synthetic (2)")
-    assert driver.tabs("synthetic (1)").captions == ("synthetic (1)",)
+def test_a_failure_stays_on_screen_until_the_next_start(
+    workflow_window: WorkflowWindow, tmp_path: Path
+) -> None:
+    @workflow("endings", "Fail, finish, then wait at a question")
+    async def endings(env: WorkflowEnv[None], plan: Native, tun: Live[Native]) -> None:
+        if plan.value == 1:
+            await env.ask(Choose())
+            raise ValueError("Q1 line not found between 4.1 and 4.3 GHz")
+        if plan.value == 3:
+            await env.ask(Choose())
+
+    ui = workflow_window
+    ui.control.configure((registration(endings),))
+    ui.open("endings")
+    # A file where the run directory belongs makes the run fail before its author.
+    blocked = tmp_path / "result/synthetic/workflows"
+    blocked.touch()
+    ui.click("Start")
+    qt_until(
+        lambda: "workflows" in (ui.text("workflow.message") or ""),
+        label="reason the run could not begin",
+    )
+    blocked.unlink()
+    ui.start("waiting")
+    ui.wait_question(1)
+    assert not ui.text("workflow.message")
+    ui.enter_text(object_name="workflow.answer", value="[]")
+    ui.click("Answer")
+    assert "JSON object" in (ui.text("workflow.message") or "")
+    (tab,) = ui.control.tabs()
+    assert tab.run_id is not None and tab.pending_question is not None
+    # An answer from elsewhere ends the run; its failure replaces the answer error.
+    request_id = tab.pending_question["request_id"]
+    ui.control.answer(tab.run_id, {"value": 1}, request_id=request_id)
+    ui.wait("failed")
+    reason = "ValueError: Q1 line not found between 4.1 and 4.3 GHz"
+    assert ui.text("workflow.message") == reason
+    ui.click("Refresh")
+    assert ui.text("workflow.message") == reason
+
+    ui.select_tab("Plan")
+    ui.enter_value("2")
+    ui.start("done")
+    assert not ui.text("workflow.message")
+    ui.enter_value("3")
+    ui.start("waiting")
+    ui.click("Stop")
+    ui.wait("cancelled")
+    assert not ui.text("workflow.message")
+
+
+def _fail_next_unsubscribe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[str], Callable[[], None]]:
+    """Log each view's unsubscribe; the returned call makes the next one fail once."""
+    log: list[str] = []
+    failures: list[str] = []
+    subscribe = WorkflowControlFacet.subscribe
+
+    def logged(
+        control: WorkflowControlFacet, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        unsubscribe = subscribe(control, listener)
+
+        def release() -> None:
+            if failures:
+                log.append(failures.pop())
+                raise RuntimeError("subscription release failed")
+            unsubscribe()
+            log.append("released")
+
+        return release
+
+    monkeypatch.setattr(WorkflowControlFacet, "subscribe", logged)
+    return log, lambda: failures.append("failed")
+
+
+def test_a_failed_cleanup_is_retried_without_repeating_the_finished_ones(
+    workflow_window: WorkflowWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ui = workflow_window
+    log, fail_next = _fail_next_unsubscribe(monkeypatch)
+    ui.open("timed")
+    fail_next()
+    ui.click_tooltip("Close timed (1)")
+    assert ui.control.tabs() == ()
+    assert ui.tabs("timed (1)").captions == ("timed (1)",), "Kept for another try"
+    ui.click_tooltip("Close timed (1)")
+    assert ui.text("workflow.status") is None
+    assert log == ["failed", "released"]
+
+    ui.open("timed")
+    ui.open("timed")
+    fail_next()
+    destroyed = Event()
+    ui.window.destroyed.connect(destroyed.set)
+    with pytest.raises(RuntimeError, match="subscription release failed"):
+        ui.window.dispose()
+    assert not destroyed.is_set()
+    ui.window.dispose()
+    assert destroyed.is_set()
+    assert log[2:] == ["failed", "released", "released"]

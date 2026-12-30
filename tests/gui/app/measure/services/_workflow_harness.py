@@ -39,6 +39,19 @@ def run_tab(control: WorkflowControlFacet, run_id: str) -> Any:
     return next(tab for tab in control.tabs() if tab.run_id == run_id)
 
 
+def start_asking(
+    harness: "StartHarness", control: WorkflowControlFacet, tab: str
+) -> tuple[str, int]:
+    """Start tab on a real worker and wait for its question; return as start_run."""
+    run_id, token = start_run(control, tab)
+    harness.background.start()
+    harness.wait_for(
+        lambda: run_tab(control, run_id).pending_question is not None,
+        label="pending question",
+    )
+    return run_id, token
+
+
 class DeferredBackground:
     """Separate submit, worker return and owner delivery for lifecycle assertions.
 

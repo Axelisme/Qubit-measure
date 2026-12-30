@@ -1,170 +1,99 @@
-"""Native Ask through the registered headless facet and retained operation owner."""
+"""A question and its run hold the board until the owner delivers the ending."""
 
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
-from threading import Event, get_ident
+from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
-from zcu_tools.experiment.workflows import (
-    Actor,
-    QuestionMismatch,
-    RunMismatch,
-)
+from zcu_tools.experiment.workflows import QuestionMismatch, RunMismatch
 from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
-from zcu_tools.gui.form_adapter import LogicalEdit
 from zcu_tools.gui.session.ports import OperationConflictError
-from zcu_tools.resources.entry import ResultEntry
-from zcu_tools.simulators.environment import white_noise
 
 from tests._filesystem import DIRECTORY_OPEN_ERROR
-from tests.gui.app.measure._workflow_ask import AskAuthor, Decision, OtherAnswer
-from tests.program._profiles import load_soccfg
+from tests.gui.app.measure._workflow_ask import asking, prepare_session
 
-from ._workflow_harness import StartHarness, run_tab, start_run
+from ._workflow_harness import StartHarness, run_tab, start_asking
 
 
 @pytest.fixture
-def asking(tmp_path):
+def asked(tmp_path: Path) -> Iterator[SimpleNamespace]:
+    """A run waiting at its only question. Clear cleanup to hold the author's end."""
     harness = StartHarness()
-    entry = ResultEntry.create(
-        "synthetic",
-        result_root=tmp_path / "result",
-        database_root=tmp_path / "database",
-    )
-    entry.new_point("source", description="synthetic")
-    harness.services.context.install_entry(entry)
-    harness.services.context.use_point("source")
-    board = white_noise(load_soccfg(), std_adc=1.0, seed=None, routes=((0, 0),))
-    harness.services.soc_connection.install_soc(board.soc, board.soccfg)
-    author = AskAuthor()
+    prepare_session(harness.services, tmp_path)
+    cleanup, ending = Event(), Event()
+    cleanup.set()
+
+    def on_finish() -> None:
+        ending.set()
+        assert cleanup.wait(30)
+
     control = WorkflowControlFacet(harness.state, harness.services)
-    control.configure((author.attachment(),))
-    tab = control.open("asking")
-    run_id, token = start_run(control, tab)
-    harness.background.start()
-    try:
-        harness.wait_for(
-            lambda: run_tab(control, run_id).pending_question is not None,
-            label="native Ask publication",
-        )
-        yield control, harness, author, tab, run_id, token
-    finally:
-        control.stop(run_id)
-        if harness.background.worker is not None:
-            harness.finish_worker()
-        elif harness.background.work is not None:
-            harness.complete_segment()
-        control.close(tab)
+    control.configure((asking(on_finish),))
+    tab, other = control.open("asking"), control.open("asking")
+    run_id, token = start_asking(harness, control, tab)
 
-
-def workflow_lease_presence(harness: StartHarness) -> tuple[tuple[str, str, str], ...]:
-    # Elapsed seconds are presentation, not lease identity. Pair these public
-    # presence facts with the retained operation token and admission assertions.
-    return tuple(
-        (presence.kind, presence.origin_kind, presence.note)
-        for presence in harness.gate.snapshot()
-        if presence.kind == "workflow"
-    )
-
-
-def test_answer_keeps_invocation_operation_and_lease_until_owner_delivery(asking):
-    control, harness, author, tab, run_id, token = asking
-    lease = workflow_lease_presence(harness)
-    assert lease
-    question = run_tab(control, run_id).pending_question
-    assert question is not None, "Facet must publish the native Ask envelope"
-    assert question["question_type"] == "Choose"
-    assert question["question"] == {"question_type": "authored evidence", "point": 4}
-    assert question["answer_schema"]["properties"]["value"]["type"] == "integer"
-    request_id = question["request_id"]
-    control.apply_tunables(
-        run_id, [LogicalEdit(("value",), 9)], actor=Actor("user", "test")
-    )
-    assert control.answer(run_id, {"value": 23}, request_id=request_id) == token
-    with pytest.raises(QuestionMismatch):
-        control.answer(run_id, {"value": 24}, request_id=request_id)
-    other = control.open("asking")
-    try:
-        harness.wait_for(
-            harness.background.completed.is_set, label="answered worker return"
-        )
-        assert author.captures == [3]
-        assert author.deliveries == [(Decision(value=23), author.deliveries[0][1])]
-        assert author.deliveries[0][1] != get_ident(), (
-            "Answer must not execute author code inline"
-        )
-        assert control.tabs()[0].operation_id == token
-        assert workflow_lease_presence(harness) == lease
-        assert not control.close(tab)
+    def held() -> bool:
+        """Read whether the run still owns its operation, tab and board."""
         with pytest.raises(OperationConflictError):
             control.start(other)
+        unsettled = harness.handles.outcome(token) is None
+        return unsettled and not control.close(tab)
+
+    yield SimpleNamespace(
+        harness=harness,
+        control=control,
+        tab=tab,
+        run_id=run_id,
+        token=token,
+        held=held,
+        cleanup=cleanup,
+        ending=ending,
+    )
+    cleanup.set()
+    if harness.background.worker is not None:
+        control.stop(run_id)
         harness.finish_worker()
-        assert control.tabs()[0].operation_id is None
-        assert workflow_lease_presence(harness) == ()
-        assert control.records(run_id)[0].revision == 0
-        assert control.records(run_id)[0].encoded_record.value == {"value": 23}
-        assert harness.handles.outcome(token).status == "finished"
-        replacement, _ = start_run(control, other)
-        harness.background.start()
-        harness.wait_for(
-            lambda: run_tab(control, replacement).pending_question is not None,
-            label="replacement Ask publication",
-        )
-        control.stop(replacement)
-        harness.finish_worker()
-    finally:
-        control.close(other)
 
 
-def test_wrong_typed_answer_delivery_stays_waiting_and_can_retry(asking, tmp_path):
-    control, harness, author, tab, run_id, token = asking
-    lease = workflow_lease_presence(harness)
-    assert lease
+def test_only_a_valid_answer_ends_the_question_and_delivery_frees_the_board(
+    asked,
+) -> None:
+    control, run_id = asked.control, asked.run_id
     question = run_tab(control, run_id).pending_question
-    assert question is not None
     request_id = question["request_id"]
-    with pytest.raises(
-        TypeError, match="Answer must match the question's declared model"
+    for error, run, answer, request in (
+        (RunMismatch, "stale", {"value": 8}, request_id),
+        (QuestionMismatch, run_id, {"value": 8}, "stale"),
+        (ValidationError, run_id, {"value": "bad"}, request_id),
     ):
-        control.answer(run_id, OtherAnswer(value=7), request_id=request_id)
-    assert run_tab(control, run_id).status.lifecycle == "waiting"
-    assert control.tabs()[0].operation_id == token
-    assert run_tab(control, run_id).pending_question == question
-    assert workflow_lease_presence(harness) == lease
-    assert not control.close(tab)
-    assert harness.handles.outcome(token) is None
-    assert author.deliveries == []
-    assert control.answer(run_id, Decision(value=8), request_id=request_id) == token
-    harness.finish_worker()
-    assert run_tab(control, run_id).status.lifecycle == "done"
-    assert harness.handles.outcome(token).status == "finished"
-    assert workflow_lease_presence(harness) == ()
+        with pytest.raises(error):
+            control.answer(run, answer, request_id=request)
+        assert run_tab(control, run_id).pending_question == question
+        assert asked.held()
 
-
-def test_invalid_json_answer_is_rejected_without_consuming_question(asking):
-    control, harness, author, _tab, run_id, token = asking
-    question = run_tab(control, run_id).pending_question
-    assert question is not None
-    request_id = question["request_id"]
-    with pytest.raises(ValidationError, match="Decision"):
-        control.answer(run_id, {"value": "not an integer"}, request_id=request_id)
-    assert not harness.background.completed.is_set()
-    assert run_tab(control, run_id).pending_question == question
-    assert run_tab(control, run_id).status.lifecycle == "waiting"
-    assert control.tabs()[0].operation_id == token
-    with pytest.raises(RunMismatch):
-        control.answer("stale", {"value": 8}, request_id=request_id)
-    control.answer(run_id, {"value": 8}, request_id=request_id)
-    harness.finish_worker()
+    assert control.answer(run_id, {"value": 8}, request_id=request_id) == asked.token
+    asked.harness.wait_for(
+        asked.harness.background.completed.is_set, label="answered worker return"
+    )
+    assert asked.held(), "The author returned, but the owner has not delivered it"
+    exchange = run_tab(control, run_id).last_exchange
+    assert (exchange.state, exchange.answer) == ("answered", {"value": 8})
     with pytest.raises(QuestionMismatch):
         control.answer(run_id, {"value": 9}, request_id=request_id)
-    assert len(author.deliveries) == 1
+
+    asked.harness.finish_worker()
+    assert asked.harness.handles.outcome(asked.token).status == "finished"
+    assert control.records(run_id)[0].encoded_record.value == {"value": 8}
+    assert control.close(asked.tab)
 
 
 @contextmanager
-def failed_journal_write(tmp_path):
-    """Make the next journal append fail at the filesystem boundary, then restore it."""
-    journal = next(tmp_path.rglob("journal.jsonl"))
+def _failing_journal(root: Path) -> Generator[None]:
+    """Make journal appends fail at the filesystem boundary, then restore it."""
+    journal = next(root.rglob("journal.jsonl"))
     contents = journal.read_bytes()
     journal.unlink()
     journal.mkdir()
@@ -175,53 +104,23 @@ def failed_journal_write(tmp_path):
         journal.write_bytes(contents)
 
 
-@pytest.mark.parametrize("io_failure", [False, True])
-def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
-    asking, tmp_path, io_failure
-):
-    control, harness, author, tab, run_id, token = asking
-    lease = workflow_lease_presence(harness)
-    assert lease
-    assert run_tab(control, run_id).pending_question is not None
-    cleanup_entered, release_cleanup = Event(), Event()
-
-    def hold_cleanup():
-        cleanup_entered.set()
-        # The caller releases this finite author cleanup in finally below.
-        assert release_cleanup.wait(30)
-
-    author.on_finish = hold_cleanup
-    try:
-        if io_failure:
-            with failed_journal_write(tmp_path), pytest.raises(DIRECTORY_OPEN_ERROR):
-                control.stop(run_id)
-        else:
-            assert control.stop(run_id).lifecycle == "stopping"
-        # Stop must reach the retained coroutine's finally without owner delivery.
-        assert cleanup_entered.wait(5), (
-            "Stop must drain author cleanup even after journal failure"
-        )
-        assert author.finally_threads[0] != get_ident()
-        assert control.tabs()[0].operation_id == token
-        assert workflow_lease_presence(harness) == lease
-        assert not control.close(tab)
-        assert harness.handles.outcome(token) is None
-    finally:
-        release_cleanup.set()
-        # A broken baseline may reject Stop before releasing the Ask. Restore the
-        # filesystem first, then retry only for bounded fixture cleanup.
-        if io_failure and not cleanup_entered.is_set():
+@pytest.mark.parametrize("ending", ["cancelled", "failed"])
+def test_stop_holds_the_board_until_the_author_has_cleaned_up(
+    asked, tmp_path, ending
+) -> None:
+    control, run_id = asked.control, asked.run_id
+    asked.cleanup.clear()
+    if ending == "failed":
+        with _failing_journal(tmp_path), pytest.raises(DIRECTORY_OPEN_ERROR):
             control.stop(run_id)
-    harness.wait_for(harness.background.completed.is_set, label="Stop worker return")
-    assert control.tabs()[0].operation_id == token
-    assert workflow_lease_presence(harness) == lease
-    assert not control.close(tab)
-    harness.finish_worker()
-    assert control.tabs()[0].operation_id is None
-    assert workflow_lease_presence(harness) == ()
-    assert run_tab(control, run_id).status.lifecycle == (
-        "failed" if io_failure else "cancelled"
-    )
-    assert harness.handles.outcome(token).status == (
-        "failed" if io_failure else "cancelled"
-    )
+    else:
+        assert control.stop(run_id).lifecycle == "stopping"
+    assert asked.ending.wait(5), "Stop must reach the author even if its record failed"
+    assert asked.held()
+
+    asked.cleanup.set()
+    asked.harness.finish_worker()
+    assert run_tab(control, run_id).status.lifecycle == ending
+    assert asked.harness.handles.outcome(asked.token).status == ending
+    assert run_tab(control, run_id).last_exchange.state == "cancelled"
+    assert control.close(asked.tab)
