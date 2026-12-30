@@ -71,7 +71,10 @@ def t1_arrays(
 
 @lru_cache(maxsize=64)
 def _purcell_t1(
-    params: Params, fluxs: tuple[float, ...], resonator: Params, Temp: float
+    params: Params,
+    fluxs: tuple[float, ...],
+    resonator: tuple[float, float, float],
+    Temp: float,
 ) -> tuple[float, ...]:
     bare_rf, g, kappa = resonator
     limit = calculate_purcell_t1_vs_flux(

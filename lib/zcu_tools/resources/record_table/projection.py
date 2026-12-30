@@ -128,6 +128,8 @@ def _flux_for_record(row: pd.Series, frame: FluxFrame, *, check_units: bool) -> 
             value: object = entry["value"]
             unit: object = entry.get("value_unit")
         else:
+            if not _absent(devices):
+                raise ValueError("devices must be a device mapping")
             column = f"devices.{name}.value"
             if column not in row:
                 continue

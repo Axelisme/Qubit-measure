@@ -18,6 +18,7 @@
 
 | 要做的事 | 函式 |
 | --- | --- |
+| 配對 T1 和 T2 | [`pair_t1_t2`](analysis.py) 保留每一列同時有 T1 和 T2 的樣本，單次 Run 則用磁通配對。 |
 | 看單一機制能否解釋資料 | [`probe_t2`](analysis.py) 算出每個樣本單獨需要的 `A_phi` 或 `n_th`。`known` 先扣掉另一項已知的量。 |
 | 綜合擬合 | [`fit_t2`](analysis.py) 只納入 `init` 列出的機制，回傳 [`NoiseFit`](../fit_tools/noise_fit.py)。`t2e_us` 達到 2·`t1_us` 的列沒有可擬合的退相，會報錯。 |
 | 算純退相速率 | [`t2_rates`](analysis.py) 每個機制一欄，1/µs。[兩種 rate 的公式](../../../simulate/dephasing.py)不含 T1。Photon rate 的 χ 是 qubit 在 0 和 1 時諧振頻率的完整差，不是半差。 |

@@ -221,3 +221,10 @@ def test_zero_period_reports_row_and_field(flatten: bool) -> None:
 
 def test_empty_table_returns_empty_array() -> None:
     assert flux_from_frame(pd.DataFrame()).shape == (0,)
+
+
+def test_devices_of_the_wrong_shape_are_not_read_as_zero() -> None:
+    frame = {"offset": 0.5, "period": {"bias": 1.0}}
+    table = pd.DataFrame([{"flux_frame": frame, "devices": "bad"}], index=["row"])
+    with pytest.raises(ValueError, match=r"row.*devices"):
+        flux_from_frame(table)

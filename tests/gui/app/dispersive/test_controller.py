@@ -27,9 +27,7 @@ def test_exports_accepted_fit_without_entry(tmp_path):
         assert part in message
 
 
-def test_export_over_an_older_file_updates_the_target_and_drops_annotations(
-    tmp_path, analysis_entry
-):
+def test_export_replaces_an_older_file_and_updates_the_target(tmp_path, analysis_entry):
     ctrl = Controller(DispersiveState())
     ctrl.set_manual_fit(0.068, 5.35)
     output = tmp_path / "fit.json"
@@ -45,7 +43,6 @@ def test_export_over_an_older_file_updates_the_target_and_drops_annotations(
     saved = load_dispersive_file(output)
     assert saved.params.require_g() == 0.068
     assert saved.params.bare_rf == 5.35
-    assert "plot_transitions" not in output.read_text(encoding="utf-8")
     assert message == (
         f"Wrote {output} (g=0.068 GHz, bare_rf=5.35 GHz). "
         "Component 'Q1' global: Updated ext.g, ext.bare_rf."

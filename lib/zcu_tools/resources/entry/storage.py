@@ -40,7 +40,7 @@ def bind_record_table(result_path: Path, component: str) -> JsonlRecordTable:
     component is a safe single path segment, never a role alias, and is bound
     into every appended row's component envelope field. Rows live at
     records/components/<component>.jsonl. Unsafe names or symlinks escaping the entry raise
-    ValueError. The returned owner handles append, latest-row read and export.
+    ValueError. The returned owner handles append and latest-row read.
     """
     validate_path_segment(component, field="component")
     path = result_path / "records" / "components" / f"{component}.jsonl"

@@ -33,6 +33,33 @@ type Params = tuple[float, float, float]
 type Dephasing = Literal["A_phi", "n_th"]
 
 
+def pair_t1_t2(samples: pd.DataFrame) -> pd.DataFrame:
+    """Return the T1 and echo T2 measured at the same flux in one row, sorted by flux.
+
+    Every row that has both, as workflows write, is kept. The other rows are
+    single Runs: where their flux agrees to 1e-4 Phi0, the first T1 and the first
+    T2 are joined, each with its own error. A flux with only one of them has NaN
+    for the other. Columns are flux, t1_us, t1_err_us, t2e_us and t2e_err_us;
+    error columns that samples does not have are NaN. Rows without flux are left out.
+    """
+    t1, t2 = ["flux", "t1_us", "t1_err_us"], ["flux", "t2e_us", "t2e_err_us"]
+    missing = {"flux", "t1_us", "t2e_us"} - set(samples)
+    if missing:
+        raise ValueError(f"samples has no {sorted(missing)}")
+    order = [*t1, *t2[1:]]
+    table = samples.reindex(columns=order).astype(np.float64).dropna(subset=["flux"])
+    both = table["t1_us"].notna() & table["t2e_us"].notna()
+    single = table.loc[~both].assign(point=table["flux"].round(4))
+
+    def first(name: str, columns: list[str]) -> pd.DataFrame:
+        rows = single.dropna(subset=[name]).drop_duplicates("point")
+        return rows.set_index("point").loc[:, columns]
+
+    joined = first("t2e_us", t2).combine_first(first("t1_us", t1))
+    pairs = pd.concat([table.loc[both], joined.loc[:, order]])
+    return pairs.sort_values("flux", kind="stable", ignore_index=True)
+
+
 def t2_rates(
     params: Params,
     fluxs: NDArray[np.float64],
@@ -212,7 +239,8 @@ def fit_t2(
     unit = t2_rates(params, fluxs, dict.fromkeys(init, 1.0), resonator)
 
     def model(values: Mapping[str, float]) -> NDArray[np.float64]:
-        return unit.mul(pd.Series(values)).sum(axis=1).to_numpy(np.float64)
+        rates = unit.mul(pd.Series(values))
+        return rates.sum(axis=1, skipna=False).to_numpy(np.float64)
 
     return fit_noise(
         model,
@@ -239,11 +267,12 @@ def t2_curves(
     mechanism, infinite where it causes no dephasing.
     """
     rates = t2_rates(params, fluxs, values, resonator)
+    dephasing = rates.sum(axis=1, skipna=False).to_numpy()
     relaxation = 2 * np.asarray(t1_us, dtype=np.float64)
     curves = pd.DataFrame(
         {
             "flux": fluxs,
-            "t2e_us": 1 / (1 / relaxation + rates.sum(axis=1).to_numpy()),
+            "t2e_us": 1 / (1 / relaxation + dephasing),
             "relaxation": relaxation,
         }
     )

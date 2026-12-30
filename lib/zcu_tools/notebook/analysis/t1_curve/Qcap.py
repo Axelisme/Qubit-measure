@@ -81,7 +81,7 @@ def calc_Qcap_vs_omega(
     T1errs: NDArray[np.float64] | None = None,
     Temp: float | NDArray[np.float64] = 20e-3,
 ) -> NDArray[np.float64] | tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """freqs: GHz, T1s: ns, guess_Temp: K -> 1"""
+    """params: GHz, omegas: rad/ns, T1s: ns, Temp: K -> dimensionless Q_cap"""
     _EJ, _EC, _EL = params
 
     dipoles = calc_cap_dipole(params, n_elements, omegas, Temp)

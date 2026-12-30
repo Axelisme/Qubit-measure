@@ -7,7 +7,7 @@ from zcu_tools.notebook.analysis.fit_tools import (
     Resonator,
 )
 
-from .analysis import Dephasing, fit_t2, probe_t2, t2_curves, t2_rates
+from .analysis import Dephasing, fit_t2, pair_t1_t2, probe_t2, t2_curves, t2_rates
 from .plots import plot_t2, plot_t2_photon_limit, plot_t2_probe, plot_t2_probe_flux
 
 __all__ = [
@@ -17,6 +17,7 @@ __all__ = [
     "NoiseFit",
     "Resonator",
     "fit_t2",
+    "pair_t1_t2",
     "plot_t2",
     "plot_t2_photon_limit",
     "plot_t2_probe",

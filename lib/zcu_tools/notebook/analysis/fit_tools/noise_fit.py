@@ -74,6 +74,29 @@ class NoiseFit:
     """Why the optimizer stopped."""
 
 
+def _limits(
+    start: Mapping[str, float],
+    fixed: tuple[str, ...],
+    given: Mapping[str, tuple[float, float]],
+) -> dict[str, tuple[float, float]]:
+    """Return the range of every parameter; ValueError if a name or start does not fit."""
+    unknown = (set(fixed) | set(given)) - set(start)
+    if unknown:
+        raise ValueError(
+            f"{sorted(unknown)} not in init; init names the parameters to use"
+        )
+    limits = {
+        name: TEMP_BOUNDS if name == "Temp" else (value / 100, value * 100)
+        for name, value in start.items()
+    } | dict(given)
+    for name, (low, high) in limits.items():
+        if not 0 < low <= start[name] <= high or low == high:
+            raise ValueError(
+                f"{name} = {start[name]:g} must be positive and within {low:g}..{high:g}"
+            )
+    return limits
+
+
 def fit_noise(
     model: Callable[[Mapping[str, float]], NDArray[np.float64]],
     residual: Callable[[NDArray[np.float64]], NDArray[np.float64]],
@@ -87,14 +110,16 @@ def fit_noise(
     sample's deviation in units of its error; weighting then scales it. observed
     supplies the measured columns of the result table, including flux. options are
     the FitOptions. A parameter missing from init, or a start value outside its
-    range, raises ValueError; an unknown option raises TypeError.
+    range, raises ValueError, and so does a model that is not finite at the
+    result; an unknown option raises TypeError.
     """
     # Python itself lets a misspelled name through **options.
     misspelled = options.keys() - FitOptions.__annotations__.keys()
     if misspelled:
         raise TypeError(f"unknown fit options {sorted(misspelled)}")
     start = {name: float(value) for name, value in init.items()}
-    fixed, given = tuple(options.get("fixed", ())), dict(options.get("bounds") or {})
+    fixed = tuple(options.get("fixed", ()))
+    limits = _limits(start, fixed, options.get("bounds") or {})
     max_nfev = options.get("max_nfev")
     weights = build_flux_residual_weights(
         observed["flux"].to_numpy(np.float64), options.get("weighting")
@@ -104,20 +129,6 @@ def fit_noise(
     def weigh(modelled: NDArray[np.float64]) -> NDArray[np.float64]:
         return residual(modelled) * weights.residual_weights
 
-    unknown = (set(fixed) | set(given)) - set(start)
-    if unknown:
-        raise ValueError(
-            f"{sorted(unknown)} not in init; init names the parameters to use"
-        )
-    limits = {
-        name: TEMP_BOUNDS if name == "Temp" else (value / 100, value * 100)
-        for name, value in start.items()
-    } | given
-    for name, (low, high) in limits.items():
-        if not 0 < low <= start[name] <= high or low == high:
-            raise ValueError(
-                f"{name} = {start[name]:g} must be positive and within {low:g}..{high:g}"
-            )
     free = tuple(name for name in start if name not in fixed)
 
     values = start
@@ -166,6 +177,8 @@ def fit_noise(
 
     modelled = model(values)
     residuals = weigh(modelled)
+    if not np.isfinite(residuals).all():
+        raise ValueError(f"the model or its residual is not finite at {values}")
     return NoiseFit(
         values=values,
         stderr=stderr,

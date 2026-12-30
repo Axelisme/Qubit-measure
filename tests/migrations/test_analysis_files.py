@@ -114,7 +114,8 @@ def test_preview_reports_each_item_without_writing(
     entry: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     params = _write(tmp_path / "params.json", PARAMS)
-    _write(entry / "records/components/Q4.jsonl", {"run_id": "a", "t1": {"us": 1.0}})
+    old = {"source": "workflow:a", "t1": {"us": 1.0}}
+    _write(entry / "records/components/Q4.jsonl", old)
     before = _files(tmp_path)
 
     options = [str(entry), "--component", "Q4", "--params", str(params), *DEVICE]
@@ -196,6 +197,7 @@ def test_workflow_rows_get_single_run_columns_and_others_keep_their_bytes(
     diagnostics = {"status": "accepted", "reason": None, "models": [{"name": "exp"}]}
     coherence = {
         "run_id": "flux/0",
+        "source": "workflow:abc",
         "flux": {"device": "bias", "value": 1e-3, "unit": "A"},
         "frequency": {"status": "accepted", "freq_mhz": 4000.0, "err_mhz": 0.1},
         "t1": {**diagnostics, "us": 20.0, "err_us": 1.0},
@@ -203,15 +205,17 @@ def test_workflow_rows_get_single_run_columns_and_others_keep_their_bytes(
         "t2echo": {**diagnostics, "us": None, "err_us": None},
     }
     single = {"run_id": "single", "flux": 0.5, "t1_us": 30.0, "t1_err_us": 2.0}
-    path = _write(entry / "records/components/Q4.jsonl", single, coherence)
-    single_line = path.read_bytes().splitlines()[0]
+    noted = {"run_id": "mine", "source": "manual", "t1": {"us": 30.0}}
+    path = _write(entry / "records/components/Q4.jsonl", single, noted, coherence)
+    others = path.read_bytes().splitlines()[:2]
 
     assert _convert(entry) == 0
 
-    first, second = path.read_bytes().splitlines()
-    assert first == single_line
-    assert json.loads(second) == {
+    *kept, last = path.read_bytes().splitlines()
+    assert kept == others
+    assert json.loads(last) == {
         "run_id": "flux/0",
+        "source": "workflow:abc",
         "flux_setpoint": coherence["flux"],
         "freq_mhz": 4000.0,
         "freq_err_mhz": 0.1,
@@ -231,17 +235,18 @@ def test_workflow_rows_get_single_run_columns_and_others_keep_their_bytes(
 @pytest.mark.parametrize(
     ("line", "reason"),
     [
-        ('{"run_id": "b", "t1": ', "line 2"),
-        ('{"run_id": "b", "t1": {"us": 1.0}, "t1_us": 2.0}', "line 2: both"),
+        ('{"run_id": "b", "t1": \n', "line 2"),
+        ('{"source": "workflow:b", "t1": {"us": 1.0}, "t1_us": 2.0}\n', "line 2: both"),
+        ('{"run_id": "b", "t1_us": 2.0}', "line 2: incomplete tail"),
     ],
 )
 def test_unreadable_sample_leaves_the_whole_file(
     entry: Path, capsys: pytest.CaptureFixture[str], line: str, reason: str
 ) -> None:
     path = _write(
-        entry / "records/components/Q4.jsonl", {"run_id": "a", "t1": {"us": 1.0}}
+        entry / "records/components/Q4.jsonl", {"source": "workflow:a", "t1": {"us": 1}}
     )
-    path.write_text(path.read_text() + line + "\n")
+    path.write_text(path.read_text() + line)
     before = path.read_bytes()
 
     assert _convert(entry) == 1
@@ -251,7 +256,8 @@ def test_unreadable_sample_leaves_the_whole_file(
 
 
 def test_a_different_backup_is_never_overwritten(entry: Path) -> None:
-    path = _write(entry / "records/components/Q4.jsonl", {"t1": {"us": 1.0}})
+    old = {"source": "workflow:a", "t1": {"us": 1.0}}
+    path = _write(entry / "records/components/Q4.jsonl", old)
     before = path.read_bytes()
     kept = _write(entry.parent / "backup/records/components/Q4.jsonl", {"other": 1})
     earlier = kept.read_bytes()
@@ -264,3 +270,16 @@ def test_a_different_backup_is_never_overwritten(entry: Path) -> None:
 def test_backup_inside_the_entry_is_refused(entry: Path) -> None:
     with pytest.raises(ValueError, match="outside"):
         main([str(entry), "--component", "Q4", "--backup", str(entry / "backup")])
+
+
+def test_a_component_name_cannot_leave_the_entry_folders(entry: Path) -> None:
+    outside = _write(
+        entry / "records/Q4.jsonl", {"source": "workflow:a", "t1": {"us": 1}}
+    )
+    (entry / "records/components").mkdir()
+    before = outside.read_bytes()
+
+    with pytest.raises(ValueError, match="single path component"):
+        main([str(entry), "--component", "../Q4", "--backup", str(entry.parent / "b")])
+
+    assert outside.read_bytes() == before

@@ -30,12 +30,7 @@ samples = samples.drop_duplicates("run_id", keep="last")  # 重存過的 Run 取
 samples["flux"] = flux_from_frame(samples)
 ```
 
-單次 Run 的 T1 和 T2 在不同列，用磁通配對：
-
-```python
-columns = ["flux", "t1_us", "t1_err_us", "t2e_us", "t2e_err_us"]
-pairs = samples.groupby(samples.flux.round(4), as_index=False)[columns].first()
-```
+單次 Run 的 T1 和 T2 在不同列，用 [`pair_t1_t2`](../../notebook/analysis/t2_curve/analysis.py) 依磁通配對。
 
 **依據。** 使用者 2026-12-30 裁定，適用全 repo，長期有效。以前工作流把數值放在巢狀欄位，分析函式讀不到，要另外攤平改名。
 

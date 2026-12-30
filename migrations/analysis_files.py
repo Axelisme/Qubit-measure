@@ -17,6 +17,7 @@ from zcu_tools.resources.dispersive_file import (
     DispersiveParams,
     save_dispersive_file,
 )
+from zcu_tools.resources.entry.storage import bind_record_table
 from zcu_tools.resources.predictor_file import (
     PredictorFile,
     PredictorFlux,
@@ -158,13 +159,15 @@ def convert_entry(
     Without backup nothing is written. With backup, each replaced file is first
     copied there under its path relative to entry. params is never changed.
     Every item converts independently and reports its own Outcome. Raise
-    ValueError for a backup inside entry, and for a missing entry directory.
+    ValueError for a backup inside entry, a missing entry directory, and a
+    component that is not a single path component.
     Close programs that write to the entry first.
     """
     if not entry.is_dir():
         raise ValueError(f"{entry} is not a directory")
     if backup is not None and backup.resolve().is_relative_to(entry.resolve()):
         raise ValueError("the backup directory must be outside the entry")
+    bind_record_table(entry, component)  # refuses names that lead elsewhere
     outcomes: list[Outcome] = []
     if params is not None:
         outcomes += _convert_params(
@@ -260,6 +263,8 @@ def _upgrade_samples(content: bytes) -> bytes | None:
     changed = False
     for number, line in enumerate(content.splitlines(keepends=True), start=1):
         try:
+            if not line.endswith(b"\n"):
+                raise ValueError("incomplete tail: expected LF")
             row = TypeAdapter(JsonRow).validate_json(line)
             converted = _flat_row(row)
         except ValueError as error:
@@ -273,6 +278,8 @@ def _upgrade_samples(content: bytes) -> bytes | None:
 
 def _flat_row(row: JsonRow) -> JsonRow:
     """Move the values of an old workflow row to columns; return others as they are."""
+    if not str(row.get("source")).startswith("workflow:"):
+        return row
     result = dict(row)
     columns: JsonRow = {}
     for member, column in _LIFETIMES.items():

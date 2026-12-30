@@ -128,3 +128,15 @@ def test_misspelled_option_is_rejected() -> None:
     misspelled: dict[str, Any] = {"bound": {"slope": (0.5, 2.0)}}
     with pytest.raises(TypeError, match="unknown fit options"):
         fit_line({"slope": 1.0}, **misspelled)
+
+
+@pytest.mark.parametrize("fixed", [(), ("slope",)])
+def test_a_model_without_finite_values_is_refused(fixed: tuple[str, ...]) -> None:
+    with pytest.raises(ValueError, match="not finite at .*slope"):
+        fit_noise(
+            lambda values: np.full(X.size, np.nan),
+            lambda y: y,
+            pd.DataFrame({"flux": FLUX}),
+            {"slope": 1.0},
+            fixed=fixed,
+        )

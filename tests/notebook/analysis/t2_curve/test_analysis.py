@@ -12,6 +12,7 @@ from zcu_tools.notebook.analysis.fit_tools import (
 from zcu_tools.notebook.analysis.t2_curve import (
     Dephasing,
     fit_t2,
+    pair_t1_t2,
     probe_t2,
     t2_curves,
     t2_rates,
@@ -31,6 +32,40 @@ def make_samples(values: dict[str, float]) -> pd.DataFrame:
     return pd.DataFrame(
         {"flux": FLUXS, "t1_us": t1, "t2e_us": 1 / (1 / (2 * t1) + rate)}, index=labels
     )
+
+
+def test_pairing_keeps_every_round_and_joins_single_runs_with_their_own_errors() -> (
+    None
+):
+    nan = np.nan
+    samples = pd.DataFrame(
+        [
+            (0.52, 50.0, 2.0, 25.0, 1.0),  # two workflow rounds at one flux
+            (0.52, 50.0, 2.0, 30.0, 1.0),
+            (0.50, 20.0, nan, nan, nan),  # single Runs: T1 twice, then T2
+            (0.50, 40.0, 4.0, nan, nan),
+            (0.50002, nan, nan, 15.0, 0.5),
+            (0.51, nan, nan, 10.0, 0.5),  # T2 without T1
+            (nan, 30.0, 1.0, 10.0, 0.5),  # not calibrated
+        ],
+        columns=["flux", "t1_us", "t1_err_us", "t2e_us", "t2e_err_us"],
+    ).assign(run_id="run")
+
+    pairs = pair_t1_t2(samples)
+
+    expected = pd.DataFrame(
+        [
+            (0.50002, 20.0, nan, 15.0, 0.5),
+            (0.51, nan, nan, 10.0, 0.5),
+            (0.52, 50.0, 2.0, 25.0, 1.0),
+            (0.52, 50.0, 2.0, 30.0, 1.0),
+        ],
+        columns=["flux", "t1_us", "t1_err_us", "t2e_us", "t2e_err_us"],
+    )
+    pd.testing.assert_frame_equal(pairs, expected)
+    without_errors = pair_t1_t2(samples.drop(columns=["t1_err_us", "t2e_err_us"]))
+    assert without_errors["t2e_us"].tolist() == [15.0, 10.0, 25.0, 30.0]
+    assert np.isnan(without_errors["t1_err_us"].to_numpy()).all()
 
 
 def test_rates_follow_the_published_formulas() -> None:
@@ -152,6 +187,11 @@ def test_fit_names_rows_above_twice_t1_and_needs_a_mechanism() -> None:
         fit_t2(samples, PARAMS, {"A_phi": 1e-6})
     with pytest.raises(ValueError, match="init needs"):
         fit_t2(samples, PARAMS, {})
+
+
+def test_a_nan_value_does_not_vanish_from_the_total() -> None:
+    curves = t2_curves(PARAMS, {"A_phi": np.nan}, FLUXS, np.full(FLUXS.size, 50.0))
+    assert np.isnan(curves["t2e_us"].to_numpy()).all()
 
 
 def test_curves_add_the_limits_as_rates() -> None:
