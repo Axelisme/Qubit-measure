@@ -1,8 +1,5 @@
 """Display working units in the Writeback ledger and scalar editor."""
 
-import json
-import os
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -25,7 +22,7 @@ from tests.gui.app.measure._form_fakes import configure_form_lookup
     "caption", ["Analysis", "Post-Analysis"], ids=["analysis", "post_analysis"]
 )
 def test_static_units_display_once_after_stderr_without_converting_values(
-    qapp: QApplication, tmp_path: Path, caption: str
+    qapp: QApplication, caption: str
 ) -> None:
     rows = [
         ("Q1.duration", 0.125, 0.25, 0.015, "us"),
@@ -60,7 +57,6 @@ def test_static_units_display_once_after_stderr_without_converting_values(
         driver = ComponentDriver(tab)
         driver.select_tab(caption)
         assert driver.tabs(caption).current == caption
-        evidence = Path(os.environ.get("WRITEBACK_UNIT_EVIDENCE", str(tmp_path)))
         snapshot = driver.visible()
         observed = {
             name: [
@@ -70,9 +66,6 @@ def test_static_units_display_once_after_stderr_without_converting_values(
             ]
             for name in ("writebackCurrent", "writebackProposed")
         }
-        (evidence / f"{caption.lower()}.json").write_text(
-            json.dumps(observed, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
         assert observed["writebackCurrent"] == [
             (text, text) for text in ("0.125 µs", "—", "0.5 µs", "19.8 MHz", "7.0")
         ]
@@ -89,7 +82,7 @@ def test_static_units_display_once_after_stderr_without_converting_values(
 
 
 def test_scalar_duration_editor_displays_microseconds_without_converting_input(
-    qapp: QApplication, tmp_path: Path
+    qapp: QApplication,
 ) -> None:
     item = ParameterWriteback("Q1.duration", "Duration", 0.25, stderr=0.015)
     item.session_id = "param-1"
@@ -111,11 +104,7 @@ def test_scalar_duration_editor_displays_microseconds_without_converting_input(
         driver = ComponentDriver(widget)
         driver.click("Edit")
         dialog = driver.dialog("Edit value — Q1.duration")
-        evidence = Path(os.environ.get("WRITEBACK_UNIT_EVIDENCE", str(tmp_path)))
         texts = [w.text for w in dialog.visible().widgets if w.text]
-        (evidence / "scalar-editor.json").write_text(
-            json.dumps(texts, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
         assert dialog.observe(object_name="writebackCurrentReadonly").text == "0.125 µs"
         assert dialog.text_input(object_name="writebackValue").text == "0.25"
         assert "µs" in texts

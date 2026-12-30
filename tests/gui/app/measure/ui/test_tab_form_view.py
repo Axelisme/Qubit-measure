@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -185,15 +184,8 @@ def open_tab(qapp: QApplication) -> Iterator[Callable[..., TabView]]:
     qapp.processEvents()
 
 
-def capture_step(ui: ComponentDriver, folder: Path, name: str) -> None:
-    """Write what the window shows after one user interaction."""
-    (folder / f"{name}.json").write_text(
-        json.dumps(asdict(ui.visible()), indent=2), encoding="utf-8"
-    )
-
-
 def test_run_blocker_counts_resource_errors_with_component_driver(
-    open_tab: Callable[..., TabView], tmp_path: Path
+    open_tab: Callable[..., TabView],
 ) -> None:
     class TwoFields(ConfigBase):
         first: float
@@ -211,23 +203,20 @@ def test_run_blocker_counts_resource_errors_with_component_driver(
     view.tab.resize(1200, 850)
     view.tab.show()
     ui = ComponentDriver(view.tab)
-    capture_step(ui, tmp_path, "cfg-two-errors")
     assert not ui.observe("Run").enabled
     assert ui.observe("Run").tooltip == "See the configuration form for errors"
     assert ui.observe(object_name="run.cfg_error").text == "Config invalid: 2 fields"
     ui.enter_text(object_name="form.input.first", value="1")
-    capture_step(ui, tmp_path, "cfg-one-error")
     assert not ui.observe("Run").enabled
     assert ui.observe("Run").tooltip == "See the configuration form for errors"
     assert ui.observe(object_name="run.cfg_error").text == "Config invalid: 1 field"
     ui.enter_text(object_name="form.input.second", value="2")
-    capture_step(ui, tmp_path, "cfg-valid")
     assert ui.observe("Run").enabled
     assert ui.observe("Run").tooltip == ""
 
 
 def test_run_shows_domain_decision_before_hardware_gate(
-    open_tab: Callable[..., TabView], tmp_path: Path
+    open_tab: Callable[..., TabView],
 ) -> None:
     class RequiredValue(ConfigBase):
         value: float
@@ -250,18 +239,16 @@ def test_run_shows_domain_decision_before_hardware_gate(
     view.tab.resize(1200, 850)
     view.tab.show()
     ui = ComponentDriver(view.tab)
-    capture_step(ui, tmp_path, "domain-before-startup")
     assert not ui.observe("Run").enabled
     assert ui.observe("Run").tooltip == "See the configuration form for errors"
 
     ui.enter_text(object_name="form.input.value", value="1")
-    capture_step(ui, tmp_path, "startup-after-admission")
     assert not ui.observe("Run").enabled
     assert ui.observe("Run").tooltip == "Startup script is running"
 
 
 def test_run_retains_editor_local_parse_before_hardware_gate(
-    open_tab: Callable[..., TabView], tmp_path: Path
+    open_tab: Callable[..., TabView],
 ) -> None:
     view = open_tab()
     current = snapshot()
@@ -276,15 +263,12 @@ def test_run_retains_editor_local_parse_before_hardware_gate(
     view.tab.resize(1200, 850)
     view.tab.show()
     ui = ComponentDriver(view.tab)
-    capture_step(ui, tmp_path, "parse-initial-startup")
     assert ui.observe("Run").tooltip == "Startup script is running"
     ui.enter_text(object_name="form.input.reps", value="many")
-    capture_step(ui, tmp_path, "parse-local-error")
     assert not ui.observe("Run").enabled
     assert ui.observe(object_name="form.input.reps").text == "many"
     assert ui.observe("Run").tooltip == "See the configuration form for errors"
     ui.enter_text(object_name="form.input.reps", value="7")
-    capture_step(ui, tmp_path, "parse-repaired-startup")
     assert not ui.observe("Run").enabled
     assert ui.observe("Run").tooltip == "Startup script is running"
 

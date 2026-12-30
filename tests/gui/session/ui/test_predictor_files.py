@@ -1,6 +1,5 @@
 """Predictor file selection and detached editing through visible keyboard/mouse UI."""
 
-import os
 from pathlib import Path
 
 import pytest
@@ -209,7 +208,6 @@ def test_multidevice_calibrate_and_save_as_visible_flow(
 ):
     ui, source, params = multidevice_trial
     original = source.read_bytes()
-    evidence = Path(os.environ.get("PREDICTOR_MULTI_EVIDENCE", str(tmp_path)))
     destination = tmp_path / "saved-trial.json"
     ui.click("Load")
     qt_until(
@@ -260,10 +258,6 @@ def test_multidevice_calibrate_and_save_as_visible_flow(
     qt_until(
         lambda: any(axis.visible_curves for axis in ui.plots().axes),
         label="calibrated curves",
-    )
-    (evidence / "calibration-publication.txt").write_text(
-        f"Offset text before success status: {calibration_publications[0]}\n",
-        encoding="utf-8",
     )
     assert abs(float(ui.observe(object_name="predictor_offset").text) - 0.23) < 1e-5
     assert source.read_bytes() == original

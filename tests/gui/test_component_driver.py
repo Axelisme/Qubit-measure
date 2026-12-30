@@ -126,29 +126,22 @@ def test_label_input_enter_commits_and_tab_click_changes_visible_page(surface) -
         driver.select_tab("Unknown")
 
 
-def test_enter_empty_text_clears_a_filled_field(surface, tmp_path: Path) -> None:
+def test_enter_empty_text_clears_a_filled_field(surface) -> None:
     driver = _user_input.ComponentDriver(surface)
-    driver.screenshot(tmp_path / "before-clear.png")
     driver.enter_text("Sample name:", "")
-    driver.screenshot(tmp_path / "after-clear.png")
     assert driver.observe(object_name="sample_name").text == ""
     assert driver.status().text == "Committed: "
 
 
-def test_disabled_and_hidden_actions_leave_visible_status_unchanged(
-    surface, tmp_path: Path
-) -> None:
+def test_disabled_and_hidden_actions_leave_visible_status_unchanged(surface) -> None:
     driver = _user_input.ComponentDriver(surface)
-    driver.screenshot(tmp_path / "01-before.png")
     button = driver.observe("Unavailable")
     assert button.visible and not button.enabled
     assert button.tooltip == "No result yet"
     driver.click("Unavailable")
-    driver.screenshot(tmp_path / "02-disabled.png")
     assert driver.status().text == "Ready"
     assert not driver.observe(object_name="hidden_action").visible
     driver.click(object_name="hidden_action")
-    driver.screenshot(tmp_path / "03-hidden.png")
     assert driver.status().text == "Ready"
 
 
@@ -737,7 +730,7 @@ def test_file_chooser_valid_path_unavailable_opener_is_noop(
     ("caption", "fits"), [("One", True), ("A very long choice " * 12, False)]
 )
 def test_observe_native_dialog_combo_reports_caption_and_clipping(
-    qapp, tmp_path: Path, editable: bool, caption: str, fits: bool
+    qapp, editable: bool, caption: str, fits: bool
 ) -> None:
     dialog = QInputDialog()
     dialog.setWindowTitle("Native choice")
@@ -752,7 +745,6 @@ def test_observe_native_dialog_combo_reports_caption_and_clipping(
         dialog.show()
         qapp.processEvents()
         driver = _user_input.ComponentDriver(dialog)
-        driver.screenshot(tmp_path / "native-choice.png")
         observed = driver.observe(object_name="native_choice")
         assert observed.visible
         assert observed.text == caption
@@ -788,7 +780,7 @@ def choice_surface(qapp) -> Generator[QWidget]:
 
 
 def test_choose_option_interacts_with_active_modal_popup_but_not_blocked_window(
-    choice_surface, qapp, tmp_path: Path
+    choice_surface, qapp
 ) -> None:
     dialog = QDialog(choice_surface)
     dialog.setWindowTitle("Modal selection")
@@ -804,11 +796,9 @@ def test_choose_option_interacts_with_active_modal_popup_but_not_blocked_window(
     qapp.processEvents()
     driver = _user_input.ComponentDriver(choice_surface)
     try:
-        driver.screenshot(tmp_path / "modal-before.png")
         driver.choose_option(object_name="choice", value="Two")
         assert driver.observe(object_name="choice").text == "One"
         driver.choose_option(object_name="modal_choice", value="Three")
-        driver.screenshot(tmp_path / "modal-after.png")
         assert driver.observe(object_name="modal_choice").text == "Three"
         driver.click("Dismiss")
         driver.choose_option(object_name="choice", value="Two")
@@ -819,23 +809,20 @@ def test_choose_option_interacts_with_active_modal_popup_but_not_blocked_window(
 
 
 def test_choose_option_selects_existing_item_in_editable_combo(
-    choice_surface, qapp, tmp_path: Path
+    choice_surface, qapp
 ) -> None:
     combo = choice_surface.findChild(QComboBox, "choice")
     combo.setEditable(True)
     combo.setCurrentText("")
     qapp.processEvents()
     driver = _user_input.ComponentDriver(choice_surface)
-    driver.screenshot(tmp_path / "01-empty-editable-choice.png")
     assert driver.observe(object_name="choice").text == ""
 
     driver.choose_option("Selection:", "Three")
-    driver.screenshot(tmp_path / "02-selected-existing-option.png")
     assert driver.observe(object_name="choice").text == "Three"
     assert driver.observe(object_name="choice_status").text == "Three"
 
     driver.choose_option(object_name="choice", value="One")
-    driver.screenshot(tmp_path / "03-changed-existing-option.png")
     assert driver.observe(object_name="choice").text == "One"
     assert driver.observe(object_name="choice_status").text == "One"
 
@@ -893,7 +880,7 @@ class _BlockComboOpening(QObject):
 
 @pytest.mark.parametrize("blockade", ["opening", "disabled_popup"])
 def test_choose_option_leaves_selection_unchanged_without_interactable_popup(
-    choice_surface, blockade: str, tmp_path: Path
+    choice_surface, blockade: str
 ) -> None:
     driver = _user_input.ComponentDriver(choice_surface)
     combo = choice_surface.findChild(QComboBox, "choice")
@@ -904,26 +891,21 @@ def test_choose_option_leaves_selection_unchanged_without_interactable_popup(
         combo.installEventFilter(opening_filter)
     else:
         view.setEnabled(False)
-    driver.screenshot(tmp_path / "before-blocked-selection.png")
     assert driver.observe(object_name="choice").enabled
     assert driver.observe(object_name="choice").visible
 
     driver.choose_option("Selection:", "Three")
-    driver.screenshot(tmp_path / "after-blocked-selection.png")
     assert driver.observe(object_name="choice").text == "One"
     assert driver.observe(object_name="choice_status").text == "Ready"
 
     combo.removeEventFilter(opening_filter)
     view.setEnabled(True)
     driver.choose_option("Selection:", "Three")
-    driver.screenshot(tmp_path / "after-restored-selection.png")
     assert driver.observe(object_name="choice").text == "Three"
     assert driver.observe(object_name="choice_status").text == "Three"
 
 
-def test_choose_option_does_not_mutate_viewport_clipped_combo(
-    surface, qapp, tmp_path: Path
-) -> None:
+def test_choose_option_does_not_mutate_viewport_clipped_combo(surface, qapp) -> None:
     scroll = QScrollArea()
     content = QWidget()
     content.setFixedSize(500, 1200)
@@ -937,27 +919,23 @@ def test_choose_option_does_not_mutate_viewport_clipped_combo(
     surface.statusBar().showMessage("Unchanged")
     qapp.processEvents()
     driver = _user_input.ComponentDriver(surface)
-    driver.screenshot(tmp_path / "before-clipped-selection.png")
     assert not driver.observe(object_name="clipped_choice").visible
 
     driver.choose_option(object_name="clipped_choice", value="Three")
-    driver.screenshot(tmp_path / "after-clipped-selection.png")
     assert driver.status().text == "Unchanged"
 
     bar = scroll.verticalScrollBar()
     assert bar is not None
     bar.setValue(bar.maximum())
     qapp.processEvents()
-    driver.screenshot(tmp_path / "after-revealing-choice.png")
     assert driver.observe(object_name="clipped_choice").text == "One"
     driver.choose_option(object_name="clipped_choice", value="Three")
-    driver.screenshot(tmp_path / "after-visible-selection.png")
     assert driver.observe(object_name="clipped_choice").text == "Three"
     assert driver.status().text == "Three"
 
 
 def test_object_name_prefers_visible_tab_without_weakening_ambiguity_or_hidden_gates(
-    surface, qapp, tmp_path
+    surface, qapp
 ) -> None:
     tabs = surface.centralWidget()
     hidden_page = QWidget()
@@ -973,11 +951,9 @@ def test_object_name_prefers_visible_tab_without_weakening_ambiguity_or_hidden_g
     driver = _user_input.ComponentDriver(surface)
     assert driver.observe(object_name="sample_name").text == "original"
     driver.enter_text(object_name="sample_name", value="visible edit")
-    driver.screenshot(tmp_path / "01-visible-edit.png")
     assert driver.status().text == "Committed: visible edit"
     driver.click(object_name="first")
     driver.select_tab("Other")
-    driver.screenshot(tmp_path / "02-other-tab.png")
     assert driver.observe(object_name="sample_name").text == "hidden draft"
     # Two simultaneously visible controls still cannot be selected by this name.
     duplicate = QLineEdit("second visible")
@@ -994,5 +970,4 @@ def test_object_name_prefers_visible_tab_without_weakening_ambiguity_or_hidden_g
     assert not driver.observe(object_name="hidden_action").visible
     driver.click(object_name="hidden_action")
     driver.select_tab("Run")
-    driver.screenshot(tmp_path / "03-hidden-noop.png")
     assert driver.status().text == "Committed: visible edit"

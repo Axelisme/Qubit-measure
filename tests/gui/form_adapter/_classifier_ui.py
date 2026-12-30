@@ -1,9 +1,6 @@
 """Replayable synthetic readout and writeback component scenarios."""
 
-import json
 from contextlib import contextmanager
-from dataclasses import asdict
-from pathlib import Path
 from unittest.mock import MagicMock
 
 from qtpy.QtCore import QCoreApplication, QEvent, Qt
@@ -97,34 +94,23 @@ def plan_editor(app: QApplication, *, mux: bool):
         app.processEvents()
 
 
-def capture(driver: ComponentDriver, output: Path, name: str) -> None:
-    (output / f"{name}.json").write_text(json.dumps(asdict(driver.visible()), indent=2))
-
-
-def exercise_pulse(app: QApplication, output: Path) -> None:
+def exercise_pulse(app: QApplication) -> None:
     with plan_editor(app, mux=False) as driver:
-        capture(driver, output, "pulse-01-closed")
         driver.click(object_name="form.fold.readout")
-        capture(driver, output, "pulse-02-advanced-closed")
         driver.click(object_name="form.fold.group.readout.Advanced")
-        capture(driver, output, "pulse-03-none")
         assert (
             driver.observe(object_name="form.input.readout.classifier").text == "None"
         )
         driver.choose_option(
             object_name="form.input.readout.classifier", value="circle"
         )
-        capture(driver, output, "pulse-04-circle")
         driver.click(object_name="form.fold.readout.classifier")
-        capture(driver, output, "pulse-04b-circle-expanded")
         driver.enter_text(
             object_name="form.input.readout.classifier.g_center", value="1+2j"
         )
-        capture(driver, output, "pulse-05-ground")
         driver.enter_text(
             object_name="form.input.readout.classifier.e_center", value="3+4j"
         )
-        capture(driver, output, "pulse-06-excited")
         assert (
             driver.observe(object_name="form.input.readout.classifier.g_center").text
             == "(1+2j)"
@@ -132,15 +118,12 @@ def exercise_pulse(app: QApplication, output: Path) -> None:
         driver.choose_option(
             object_name="form.input.readout.classifier", value="linear"
         )
-        capture(driver, output, "pulse-07-linear")
         driver.enter_text(
             object_name="form.input.readout.classifier.angle", value="0.5"
         )
-        capture(driver, output, "pulse-08-angle")
         driver.enter_text(
             object_name="form.input.readout.classifier.threshold", value="2"
         )
-        capture(driver, output, "pulse-09-threshold")
         assert (
             float(
                 driver.observe(
@@ -152,41 +135,30 @@ def exercise_pulse(app: QApplication, output: Path) -> None:
         driver.choose_option(
             object_name="form.input.readout.classifier", value="circle"
         )
-        capture(driver, output, "pulse-10-back-to-circle")
         assert driver.observe(
             object_name="form.input.readout.classifier.g_center"
         ).visible
 
 
-def exercise_mux(app: QApplication, output: Path) -> None:
+def exercise_mux(app: QApplication) -> None:
     with plan_editor(app, mux=True) as driver:
-        capture(driver, output, "mux-01-closed")
         driver.click(object_name="form.fold.readout")
-        capture(driver, output, "mux-02-readout")
         driver.click(object_name="form.fold.readout.tones")
-        capture(driver, output, "mux-03-tones")
         driver.click(object_name="form.fold.group.readout.tones.0.Advanced")
-        capture(driver, output, "mux-04-none-a")
         driver.choose_option(
             object_name="form.input.readout.tones.0.classifier", value="linear"
         )
-        capture(driver, output, "mux-05-linear-a")
         driver.click(object_name="form.fold.readout.tones.0.classifier")
-        capture(driver, output, "mux-05b-linear-expanded")
         driver.enter_text(
             object_name="form.input.readout.tones.0.classifier.angle",
             value="0.75",
         )
-        capture(driver, output, "mux-06-angle-a")
         driver.enter_text(
             object_name="form.input.readout.tones.0.classifier.threshold",
             value="4",
         )
-        capture(driver, output, "mux-07-threshold-a")
         driver.choose_option(object_name="form.picker.readout.tones", value="1: B")
-        capture(driver, output, "mux-08-tone-b")
         driver.click(object_name="form.fold.group.readout.tones.1.Advanced")
-        capture(driver, output, "mux-09-none-b")
         assert (
             driver.observe(object_name="form.input.readout.tones.1.classifier").text
             == "None"
@@ -194,16 +166,12 @@ def exercise_mux(app: QApplication, output: Path) -> None:
         driver.choose_option(
             object_name="form.input.readout.tones.1.classifier", value="circle"
         )
-        capture(driver, output, "mux-10-circle-b")
         driver.click(object_name="form.fold.readout.tones.1.classifier")
-        capture(driver, output, "mux-10b-circle-expanded")
         driver.enter_text(
             object_name="form.input.readout.tones.1.classifier.g_center",
             value="5+6j",
         )
-        capture(driver, output, "mux-11-ground-b")
         driver.choose_option(object_name="form.picker.readout.tones", value="0: A")
-        capture(driver, output, "mux-12-tone-a-retained")
         assert (
             driver.observe(object_name="form.input.readout.tones.0.classifier").text
             == "linear"
@@ -218,7 +186,7 @@ def exercise_mux(app: QApplication, output: Path) -> None:
         )
 
 
-def exercise_writeback(app: QApplication, output: Path) -> None:
+def exercise_writeback(app: QApplication) -> None:
     spec = pulse_spec()
     form = ModuleEntryForm(spec, parameter_capture(), arb_names=())
     item = ModuleWriteback(
@@ -249,26 +217,18 @@ def exercise_writeback(app: QApplication, output: Path) -> None:
     app.processEvents()
     driver = ComponentDriver(window)
     try:
-        capture(driver, output, "writeback-01-ledger")
         driver.click("Edit")
-        capture(driver, output, "writeback-02-dialog")
         driver.click(object_name="form.fold.group.Advanced")
         driver.press_key(Qt.Key.Key_PageDown, object_name="form.fold.group.Advanced")
-        capture(driver, output, "writeback-03-none")
         assert driver.observe(object_name="form.input.classifier").text == "None"
         driver.choose_option(object_name="form.input.classifier", value="linear")
-        capture(driver, output, "writeback-04-linear")
         driver.click(object_name="form.fold.classifier")
-        capture(driver, output, "writeback-04b-linear-expanded")
         driver.enter_text(object_name="form.input.classifier.angle", value="0.25")
-        capture(driver, output, "writeback-05-angle")
         driver.enter_text(object_name="form.input.classifier.threshold", value="1.5")
-        capture(driver, output, "writeback-06-threshold")
         assert (
             driver.observe(object_name="form.input.classifier.threshold").text == "1.5"
         )
         driver.click("Save")
-        capture(driver, output, "writeback-07-saved")
         assert not driver.dialogs()
         proposed = driver.observe(object_name="writebackProposed")
         assert "classifier.mode  — → 'linear'" in proposed.tooltip
@@ -282,9 +242,8 @@ def exercise_writeback(app: QApplication, output: Path) -> None:
         app.processEvents()
 
 
-def run_scenarios(app: QApplication, output: Path) -> None:
-    """Replay user input and save each visible step, without live I/O."""
-    output.mkdir(parents=True, exist_ok=True)
-    exercise_pulse(app, output)
-    exercise_mux(app, output)
-    exercise_writeback(app, output)
+def run_scenarios(app: QApplication) -> None:
+    """Replay user input without live I/O."""
+    exercise_pulse(app)
+    exercise_mux(app)
+    exercise_writeback(app)
