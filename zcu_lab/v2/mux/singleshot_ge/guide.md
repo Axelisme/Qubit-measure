@@ -30,8 +30,8 @@ In `mux_singleshot_ge`, omission retains settings. Null `participants` leaves a 
 
 Primary preselection checks joint-fit quality for every included tone. If it is unchecked, read the **Writeback** note. Post must also have a finite condition number ≤ 10 to be preselected.
 
-Writeback proposes the readout settings this Run used, including any frequency, gain or ADC change made in the form, for the group's readout module: Primary adds fitted g/e centers to each successful tone's classifier; Post adds centers, radius and confusion matrix. Failed tones keep the classifiers the Run used. If applying separately, applying Primary after Post removes radius and matrix.
+Writeback proposes the readout settings this Run used, including any frequency, gain or ADC change made in the form, for the group's readout module: Primary adds fitted g/e centers to each successful tone's classifier; Post includes the Primary result and adds radius and confusion matrix. You can apply Primary on its own. A tone that failed only in Post keeps its new Primary centers without radius and matrix. A tone that failed in Primary keeps the classifier the Run used. Each Apply writes the whole module, so applying Primary after Post removes radius and matrix.
 
-Both proposals replace `metadata.fidelity` with one entry per readout tone, in module order rather than Participants order. Each updated tone gets its Primary prepared-label assignment fidelity. Tones without a classifier update in that proposal get `null`, not their previous scores. Other metadata keys stay as the Run used them.
+Both proposals replace `metadata.fidelity` with one entry per readout tone, in module order rather than Participants order. Each updated tone gets its Primary prepared-label assignment fidelity. Tones that failed in Primary get `null`, not their previous scores. Other metadata keys stay as the Run used them.
 
 Changing readout settings does not invalidate stored classifiers automatically; run GE and Post again before trusting them. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

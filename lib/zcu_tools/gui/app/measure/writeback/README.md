@@ -14,6 +14,10 @@ Run 留下的資料不足以提案時，draft 不含任何提案，`unavailable_
 
 `metadata.<key>` 更新單個 literal key，保留 Run cfg 帶的其他 key；readout 若在表單轉成 inline，cfg 就不帶原 module 的 metadata；值須是有限 JSON。其餘更新透過 model field path，完成後驗整份 Spec。Builder 不讀 live library。Apply 用完整提案替換，所以被替換的舊 metadata 不會自動合併，後 Apply 的完整提案也可移除前一筆寫入的欄位。**Changes from library** 比對目前與提案的葉，含 metadata 新增和移除；布林與數字分開，含點的 key 用如 `metadata["fit.ci"]` 的表示。
 
+**規則。** Analyze 和 Post-Analysis 都寫同一個 module 時，兩筆各自完整，可以只套用 Analyze。Post 的輸入有 Analyze 結果，所以它的提案也要包含 Analyze 會寫回的內容，再加上自己的結果。例如 mux GE 有一個 tone 只在 Post 失敗，Post 仍提出它的新中心。每次 Apply 都寫整個 module，後套用的取代先套用的，框架不鎖定順序。
+
+**依據。** 使用者 2026-12-30 裁定，適用於所有兩段都寫回的實驗。只寫個別欄位的做法未採用：GE 兩段都寫 `classifier`，只寫欄位仍會互相覆寫，也得另外核對其他設定和 Run 相同。自動取消 Analyze 的勾選因機制太複雜而否決。
+
 ## Dialog lifetime
 
 Ledger 經 `detach()` 結束 `LifetimeScope` 和尚開的 editor。`ExpTabWidget` 為兩個分析 pane 都登記清理。Dialog 完成前移除 callback 與 Form 訂閱，不等 Qt 子元件刪除。Module Edit 編輯獨立的表單輸入與 metadata，[與 Inspect 共用的 Metadata editor](../../../session/README.md#inspect-的編輯與範本)按 OK 後只改副本的預覽。Cancel、Esc、關窗或 owner 退役捨棄副本，不改 shared draft 或 Apply-as。
