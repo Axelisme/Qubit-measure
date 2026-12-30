@@ -24,6 +24,9 @@ from zcu_tools.resources.entry.schema import (
 from tests.gui._user_input import ComponentDriver
 from tests.gui.widgets.form._clock import Clock
 
+# A slow machine must not reach the 500 ms idle commit between two keys.
+pytestmark = pytest.mark.usefixtures("clock")
+
 INPUT = "form.input.amount"
 
 
