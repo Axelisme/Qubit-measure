@@ -223,10 +223,14 @@ class SelectorWidget(QtWidgets.QWidget):
         self.canvas.draw_idle()
 
     def set_preview_paused(self, *, paused: bool) -> None:
-        """Suspend gestures and new background work while hidden; redock Display."""
+        """Suspend gestures and new background work while hidden.
+
+        Redock Display, and hide a floating toolbar until the page returns.
+        """
         if self._scope.closed or paused == self._paused:
             return
         self._paused = paused
+        self._toolbar.set_page_active(active=not paused)
         if paused:
             self._plot.highlight(None)
             self._view.cancel_drag()

@@ -10,10 +10,18 @@
 
 ### 框架 UI
 
-1. 在 owning module 的 `tests/` 用合成 adapter 建情境。啟動與 teardown 可用公開 fixture；操作與判定只經 [`ComponentDriver` 的公開操作與快照](gui/_user_input/driver.py)，直接呼叫 Controller／`MainWindow` 指令的 smoke 不算。
+1. 在 owning module 的 `tests/` 用合成 adapter 建情境。長期測試依[測試分工](README.md#測試分工)每個操作留一案，其餘走查情境不必留下。啟動與 teardown 可用公開 fixture；操作與判定只經 [`ComponentDriver` 的公開操作與快照](gui/_user_input/driver.py)，直接呼叫 Controller／`MainWindow` 指令的 smoke 不算。
 2. 依使用者可見文字或既有 objectName 操作，送真鍵盤／滑鼠事件。不繞過 disabled、hidden 或全被 scroll viewport 裁掉的元件；可見區域依 Qt，不偵測其他 OS 視窗遮蔽。下拉選項 tooltip 要先開選單，再用 `hover_option` 在可見選項停留，不選取。
-3. 判定具名可見狀態，如底部 status、元件可用性、tooltip、對話框、欄位值、圖例、軸標及可見曲線數。不讀 Controller、state store、私有屬性或結果資料。圖磚可比較 Figure 邏輯大小與成像像素邊界，包含 Data 縮圖及 `View figure`；曲線觀察只讀公開 Matplotlib artist 的可見狀態，仍看 PNG。背景完成用 [Qt owner-loop 等待](gui-lifecycle.md#qt-owner-loop-等待)。
-4. 每步把視窗 PNG 存到呼叫端的 task scratch 或 `tmp_path`。回報驗證結果（`review-done`）前親自看過每張圖，留下重跑命令、路徑與判讀。使用者走查外觀及操作手感，不代替行為驗證。
+3. 判定具名可見狀態，如底部 status、元件可用性、tooltip、對話框、欄位值、圖例、軸標及可見曲線數。不讀 Controller、state store、私有屬性或結果資料。圖磚可比較 Figure 邏輯大小與成像像素邊界，包含 Data 縮圖及 `View figure`；曲線觀察只讀公開 Matplotlib artist 的可見狀態。背景完成用 [Qt owner-loop 等待](gui-lifecycle.md#qt-owner-loop-等待)。
+4. 依[走查截圖](#走查截圖)決定要不要截圖。回報驗證結果（`review-done`）時留下重跑命令，有截圖就附路徑與判讀。使用者走查外觀及操作手感，不代替行為驗證。
+
+#### 走查截圖
+
+**規則。** 改動讓畫面看起來不一樣時，每個改到的畫面狀態截一張，存到 task scratch 並親自看過。看控制項有沒有擠壓、重疊或截斷，顏色與標記分不分得出來，圖的標題、圖例與軸標有沒有互相蓋住。只改行為就不截圖。例如把 Reset 按鈕移到別處，截移動後的那一頁；只改 Reset 還原哪些參數，就不截。
+
+走查時暫時在情境裡加一行 `ComponentDriver.screenshot`，看完就刪。沒料到會變的畫面若跑版，這個做法可能看不到。
+
+**依據。** 使用者 2026-12-30 裁定。這取代 2026-10-16 [每步親自看截圖](../docs/discussions/2026-10-16-agent-ui-e2e.md)的做法。每步存圖會留下大量幾乎相同的圖，也讓截圖呼叫跟著情境寫進長期測試。
 
 ### 實驗定義
 

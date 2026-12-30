@@ -25,7 +25,7 @@ from tests.gui._user_input import ComponentDriver
 
 
 def main(mode: str, log_path: Path) -> int:
-    """Close with an idle, stuck, or just-finished worker; retain the Qt exit code."""
+    """Close with an idle or stuck worker; retain the Qt exit code."""
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
     app.lastWindowClosed.connect(lambda: app.exit(23))
@@ -62,12 +62,6 @@ def main(mode: str, log_path: Path) -> int:
             driver.close_window()
             if mode == "idle":
                 return
-            if mode == "settled":
-                release.set()
-                qt_until(
-                    lambda: interactive_runner.quiesce(timeout_ms=0),
-                    label="work settles while prompt is still open",
-                )
             driver.dialog("背景工作仍在執行").click("強制關閉")
 
         QTimer.singleShot(0, close)

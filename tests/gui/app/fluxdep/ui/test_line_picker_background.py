@@ -1,117 +1,70 @@
-"""Line-picker background projections match the corresponding spectrum editors."""
-
-from __future__ import annotations
+from collections.abc import Generator
+from contextlib import contextmanager
 
 import numpy as np
-import pytest
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.image import AxesImage
+from qtpy.QtWidgets import QApplication
 from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
-from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
-
-from tests.gui.app.fluxdep._window import close_discarding_changes, editor, stage_button
-
-
-def _background(widget) -> tuple[np.ndarray, tuple[float, float]]:
-    """Image array and colour limits of the first axes of an editor's figure."""
-    image = widget.figure.axes[0].get_images()[0]
-    return np.asarray(image.get_array()), image.get_clim()
+from zcu_tools.gui.app.fluxdep.controller import Controller
+from zcu_tools.gui.app.fluxdep.ui.interactive.base import InteractiveMplWidget
+from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
+from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
+from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import ResultPreviewWidget
 
 
-def test_onetone_line_picker_draws_the_sample_picker_background(
-    qapp, onetone_controller
+@contextmanager
+def _background(view: InteractiveMplWidget) -> Generator[AxesImage]:
+    try:
+        yield view.figure.axes[0].get_images()[0]
+    finally:
+        if isinstance(view, (LinePickerWidget, OneToneWidget)):
+            view.teardown()
+        view.close()
+        view.deleteLater()
+        QApplication.processEvents()
+
+
+def test_onetone_align_sample_and_preview_share_dip_background(
+    qapp, onetone_controller: Controller
 ):
-    from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
-    from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
-
-    ctrl = onetone_controller
-    win = MainWindow(ctrl)
-    try:
-        stage_button(win, "sample").click()
-        sample = editor(win)
-        assert isinstance(sample, OneToneWidget)
-        expected, expected_clim = _background(sample)
-        stage_button(win, "align").click()
-        lines = editor(win)
-        assert isinstance(lines, LinePickerWidget)
-        background, clim = _background(lines)
-        np.testing.assert_allclose(background, expected)
-        assert clim == pytest.approx(expected_clim)
-    finally:
-        close_discarding_changes(win)
-        win.deleteLater()
-        qapp.processEvents()
-
-
-def _background_at_coordinates(
-    canvas: FigureCanvasQTAgg,
-    dev_values: np.ndarray,
-    freqs: np.ndarray,
-    clim: tuple[float, float],
-) -> np.ndarray:
-    """Sample the public image raster without grid or marker overlays."""
-    axes = canvas.figure.axes[0]
-    image = axes.get_images()[0]
-    assert image.get_cmap().name == "gray_r"
-    original_clim = image.get_clim()
-    try:
-        # Compare projections, not the editors' independently chosen contrast.
-        image.set_clim(*clim)
-        canvas.draw()
-        rgba, left, bottom, _ = image.make_image(canvas.get_renderer())
-        assert rgba is not None
-        colours = []
-        for dev in dev_values:
-            for freq in freqs:
-                x, y = axes.transData.transform((dev, freq))
-                ix, iy = int(x - left), int(y - bottom)
-                assert 0 <= ix < rgba.shape[1] and 0 <= iy < rgba.shape[0]
-                colours.append(rgba[iy, ix])
-        return np.asarray(colours)
-    finally:
-        image.set_clim(*original_clim)
+    owner = onetone_controller.interactive
+    entry = onetone_controller.state.get_spectrum("one")
+    with (
+        _background(
+            LinePickerWidget(owner.begin_line_pick("one"), onetone=True)
+        ) as align,
+        _background(OneToneWidget(owner.begin_onetone_pick("one"))) as sample,
+        _background(ResultPreviewWidget(entry)) as preview,
+    ):
+        dip = np.asarray(sample.get_array())
+        assert int(np.unravel_index(dip.argmax(), dip.shape)[0]) == 10
+        assert dip.max() > 0.8
+        assert np.median(dip) < 0.1
+        np.testing.assert_allclose(np.asarray(align.get_array()), dip)
+        # Preview uses the scan order, while NonUniformImage uses ascending bins.
+        np.testing.assert_allclose(np.asarray(preview.get_array())[:, ::-1], dip)
+        assert align.get_clim() == sample.get_clim() == preview.get_clim()
+        assert (
+            align.get_cmap().name
+            == sample.get_cmap().name
+            == preview.get_cmap().name
+            == "gray_r"
+        )
 
 
-def test_twotone_line_picker_keeps_the_phase_projection_of_its_preview(
-    qapp, twotone_line_controller
+def test_twotone_align_matches_preview_phase_projection_in_native_order(
+    qapp, twotone_line_controller: Controller
 ):
-    from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
-    from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import (
-        ResultPreviewWidget,
-    )
-
-    ctrl = twotone_line_controller
-    entry = ctrl.state.spectrums["two"]
-    devs, freqs = entry.raw["dev_values"], entry.raw["freqs"]
-    # Probe actual sample centres, excluding the preview's clipped endpoints.
-    probe_devs, probe_freqs = devs[1:-1], freqs[1:-1]
-    preview = ResultPreviewWidget(entry)
-    try:
-        image = preview.figure.axes[0].get_images()[0]
-        values = np.asarray(image.get_array())
-        clim = float(values.min()), float(values.max())
-        expected = _background_at_coordinates(
-            preview.canvas, probe_devs, probe_freqs, clim
-        )
-        # A magnitude-only regression must remain distinguishable after raster
-        # quantization; comparing two equally wrong backgrounds is not enough.
-        image.set_data(cast2real_and_norm(entry.raw["signals"], use_phase=False).T)
-        magnitude = _background_at_coordinates(
-            preview.canvas, probe_devs, probe_freqs, clim
-        )
-        assert not np.allclose(expected, magnitude, rtol=0, atol=1)
-    finally:
-        preview.deleteLater()
-    ctrl.interactive.begin_line_pick("two")
-    win = MainWindow(ctrl)
-    try:
-        stage_button(win, "align").click()
-        lines = editor(win)
-        assert isinstance(lines, LinePickerWidget)
-        background = _background_at_coordinates(
-            lines.canvas, probe_devs, probe_freqs, clim
-        )
-        np.testing.assert_allclose(background, expected, rtol=0, atol=1)
-    finally:
-        close_discarding_changes(win)
-        win.deleteLater()
-        qapp.processEvents()
+    owner = twotone_line_controller.interactive
+    entry = twotone_line_controller.state.get_spectrum("two")
+    with (
+        _background(
+            LinePickerWidget(owner.begin_line_pick("two"), onetone=False)
+        ) as align,
+        _background(ResultPreviewWidget(entry)) as preview,
+    ):
+        projection = np.asarray(preview.get_array())
+        magnitude = cast2real_and_norm(entry.raw["signals"], use_phase=False).T
+        assert not np.allclose(projection, magnitude)
+        np.testing.assert_allclose(np.asarray(align.get_array()), projection[:, ::-1])
+        assert align.get_cmap().name == preview.get_cmap().name == "gray_r"

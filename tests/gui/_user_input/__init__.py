@@ -8,3 +8,4 @@ from .driver import ComponentDriver as ComponentDriver
 from .input import key_click as key_click
 from .input import mouse_click as mouse_click
 from .input import type_text as type_text
+from .menus import deliver_file_choice as deliver_file_choice

@@ -1,89 +1,95 @@
-"""Exercise the recovery advice at the app's error-message boundary."""
+from pathlib import Path
 
-from __future__ import annotations
-
+import pytest
 from zcu_tools.gui.app.fluxdep.ui.error_messages import (
     friendly_fit_message,
-)
-from zcu_tools.gui.app.fluxdep.ui.error_messages import (
-    friendly_io_message as _friendly_io_message,
+    friendly_io_message,
 )
 
 
-def test_missing_file():
-    exc = FileNotFoundError(
-        "[Errno 2] Unable to synchronously open file (unable to open file: "
-        "name = '/x/y.hdf5')"
-    )
-    msg = _friendly_io_message("Load", "/x/y.hdf5", exc)
-    assert "File not found" in msg
-    assert "y.hdf5" in msg
-    assert "Details:" in msg  # raw error preserved
+@pytest.mark.parametrize(
+    ("action", "exc", "head", "advice"),
+    [
+        pytest.param(
+            "Load",
+            FileNotFoundError("missing pathname"),
+            "File not found: 'scan.h5'",
+            "Check the path",
+            id="missing",
+        ),
+        pytest.param(
+            "Load",
+            OSError("file signature not found"),
+            "'scan.h5' is not a valid HDF5 file",
+            "",
+            id="bad-hdf5",
+        ),
+        pytest.param(
+            "Open",
+            ValueError("expected v3"),
+            "'scan.h5' is not a valid Fluxdep v3 session",
+            "Add spectrum…",
+            id="raw-instead-of-work-file",
+        ),
+        pytest.param(
+            "Export",
+            FileNotFoundError("unable to open file"),
+            "Could not write 'scan.h5'",
+            "pick a different location",
+            id="unwritable",
+        ),
+        pytest.param(
+            "Load",
+            ValueError("no frequency axis"),
+            "'scan.h5' is not a 2D spectrum",
+            "device-value × frequency",
+            id="no-frequency-axis",
+        ),
+        pytest.param(
+            "Save",
+            RuntimeError("disk failed"),
+            "Save of 'scan.h5' failed",
+            "",
+            id="unknown",
+        ),
+    ],
+)
+def test_file_error_keeps_reason_and_identifies_next_step(
+    tmp_path: Path,
+    action: str,
+    exc: Exception,
+    head: str,
+    advice: str,
+) -> None:
+    msg = friendly_io_message(action, str(tmp_path / "scan.h5"), exc)
+    diagnosis, details = msg.split("\n", maxsplit=1)
+    assert diagnosis.startswith(head)
+    if advice:
+        assert advice in diagnosis
+    assert details.strip() == f"Details: {exc}"
 
 
-def test_not_an_hdf5(tmp_path):
-    f = tmp_path / "bogus.hdf5"
-    f.write_text("not hdf5")
-    exc = OSError("Unable to synchronously open file (file signature not found)")
-    msg = _friendly_io_message("Load", str(f), exc)
-    assert "not a valid HDF5 file" in msg
-
-
-def test_opening_a_wrong_hdf5_format_points_to_add():
-    msg = _friendly_io_message("Open", "raw.h5", ValueError("expected v3"))
-    assert "Fluxdep v3 session" in msg
-    assert "Add spectrum…" in msg
-    assert "expected v3" in msg
-
-
-def test_export_unwritable():
-    exc = FileNotFoundError(
-        "[Errno 2] Unable to synchronously create file (unable to open file: "
-        "name = '/proc/x.hdf5')"
-    )
-    msg = _friendly_io_message("Export", "/proc/x.hdf5", exc)
-    assert "Could not write" in msg
-    assert "not writable" in msg
-
-
-def test_no_frequency_axis():
-    msg = _friendly_io_message(
-        "Load", "/tmp/x.hdf5", ValueError("'/tmp/x.hdf5' has no frequency axis")
-    )
-    assert "not a 2D spectrum" in msg
-
-
-def test_unknown_error_falls_back_gracefully():
-    msg = _friendly_io_message("Load", "/tmp/weird.hdf5", RuntimeError("boom"))
-    assert "Load of 'weird.hdf5' failed" in msg
-    assert "boom" in msg  # raw error still shown
-
-
-# --- search messages ---------------------------------
-
-
-def test_fit_no_database():
-    msg = friendly_fit_message("Search", "no database path set (call set_params first)")
-    assert "Select a search DB" in msg
-
-
-def test_fit_mirror_needs_sample_f():
-    msg = friendly_fit_message("Search", "sample_f is required for mirror transitions")
-    assert "sample_f" in msg
-    assert "mirror" in msg
-
-
-def test_fit_no_candidate():
-    msg = friendly_fit_message(
-        "Search",
-        "No valid candidate found in database (all parameter bounds infeasible).",
-    )
-    assert "No match found" in msg
-    assert "Widen" in msg
-
-
-def test_fit_accepts_both_string_and_exception():
-    from_str = friendly_fit_message("Search", "no selected points to fit")
-    from_exc = friendly_fit_message("Search", ValueError("no selected points to fit"))
-    assert "select points" in from_str.lower()
-    assert from_str.split("\n")[0] == from_exc.split("\n")[0]
+@pytest.mark.parametrize(
+    ("reason", "advice"),
+    [
+        ("no database path", "Select a search DB before searching."),
+        (
+            "sample_f is required for mirror",
+            "Set sample_f, or remove the mirror transitions.",
+        ),
+        ("no valid candidate found in database", "Widen the EJ / EC / EL bounds"),
+        (
+            "no parameters within the bounds explain",
+            "Check the points and transitions, or widen the bounds.",
+        ),
+        ("no selected points to fit", "select points on a spectrum first."),
+    ],
+)
+def test_search_error_keeps_reason_and_suggests_recovery(
+    reason: str, advice: str
+) -> None:
+    for source in (reason, ValueError(reason)):
+        message = friendly_fit_message("Search", source)
+        diagnosis, details = message.split("\n", maxsplit=1)
+        assert advice in diagnosis
+        assert details.strip() == f"Details: {reason}"
