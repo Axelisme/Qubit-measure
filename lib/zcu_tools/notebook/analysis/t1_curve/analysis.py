@@ -11,7 +11,7 @@ from typing import Literal, Unpack
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
-from scipy.optimize import minimize
+from scipy.optimize import minimize_scalar
 
 from zcu_tools.notebook.analysis.fit_tools import (
     FitOptions,
@@ -162,7 +162,9 @@ def _pointwise(
     noise: Noise,
     Temp: Temperature,
     purcell: Resonator | None,
+    omega_range: tuple[float | None, float | None],
 ) -> pd.DataFrame:
+    """Return the probe_t1 table, which may be empty."""
     fluxs, T1s, errors = t1_arrays(samples)
     f01 = predict_f01_mhz(params, fluxs)
     if "freq_mhz" in samples:
@@ -184,7 +186,7 @@ def _pointwise(
         )
         quality, dipole = calc_Qqp_vs_omega, calc_qp_dipole
     Q, Q_err = quality(params, omega, T1s, elements, errors, Temp)
-    return pd.DataFrame(
+    table = pd.DataFrame(
         {
             "flux": fluxs,
             "omega": omega,
@@ -196,10 +198,16 @@ def _pointwise(
         },
         index=samples.index,
     )
+    low, high = omega_range
+    return table.loc[
+        np.isfinite(table["Q"])
+        & (table["Q"] > 0)
+        & (table["omega"] >= (-np.inf if low is None else low))
+        & (table["omega"] <= (np.inf if high is None else high))
+    ]
 
 
-# tolerated: Each keyword is one independent choice of the notebook author.
-def probe_t1(  # noqa: PLR0913
+def probe_t1(
     samples: pd.DataFrame,
     params: Params,
     noise: Noise,
@@ -207,42 +215,47 @@ def probe_t1(  # noqa: PLR0913
     Temp: Temperature,
     purcell: Resonator | None = None,
     omega_range: tuple[float | None, float | None] = (None, None),
-    Temp_bounds: tuple[float, float] | None = None,
-) -> tuple[pd.DataFrame, Temperature]:
-    """Explain every T1 with one mechanism; return the table and the Temp used.
+) -> pd.DataFrame:
+    """Explain every T1 with one mechanism alone.
 
     The table keeps the row labels and has flux, omega (rad/ns), t1_us and
     t1_err_us after Purcell subtraction, dipole and Q with Q_err; x_qp is 1/Q.
     Q inverts the 0-1 pair lifetime, so treat it as a start value when higher
     levels take part. Rows outside omega_range and rows that Purcell alone
     explains are dropped; ValueError if none remain. Temp is one value or one
-    per row. Temp_bounds searches the single temperature that spreads Q least,
-    starting from Temp.
+    per row; search_probe_Temp finds one when it is unknown.
     """
-    low, high = omega_range
-
-    def usable(candidate: Temperature) -> pd.DataFrame:
-        table = _pointwise(samples, params, noise, candidate, purcell)
-        return table.loc[
-            np.isfinite(table["Q"])
-            & (table["Q"] > 0)
-            & (table["omega"] >= (-np.inf if low is None else low))
-            & (table["omega"] <= (np.inf if high is None else high))
-        ]
-
-    if Temp_bounds is not None:
-        search = minimize(
-            lambda candidate: usable(float(candidate[0]))["Q"].std(ddof=0),
-            x0=[Temp],
-            bounds=[Temp_bounds],
-            method="L-BFGS-B",
-        )
-        # The spread has a kink at its minimum, so "not converged" is still the best.
-        Temp = float(search.x[0])
-    table = usable(Temp)
+    table = _pointwise(samples, params, noise, Temp, purcell, omega_range)
     if table.empty:
         raise ValueError(f"no positive {noise} points in omega_range")
-    return table, Temp
+    return table
+
+
+def search_probe_Temp(
+    samples: pd.DataFrame,
+    params: Params,
+    noise: Noise,
+    bounds: tuple[float, float],
+    *,
+    purcell: Resonator | None = None,
+    omega_range: tuple[float | None, float | None] = (None, None),
+) -> float:
+    """Return the temperature in K within bounds at which probe_t1 spreads Q least.
+
+    The other arguments are those of probe_t1. ValueError if no sample can be
+    explained at the result.
+    """
+
+    def spread_of_Q(Temp: float) -> float:
+        table = _pointwise(samples, params, noise, Temp, purcell, omega_range)
+        return np.inf if table.empty else float(np.std(table["Q"].to_numpy()))
+
+    search = minimize_scalar(
+        spread_of_Q, bounds=bounds, method="bounded", options={"xatol": 1e-7}
+    )
+    if not np.isfinite(search.fun):
+        raise ValueError(f"no positive {noise} points in omega_range")
+    return float(search.x)
 
 
 def spread(table: pd.DataFrame, noise: Noise) -> tuple[float, float, float]:

@@ -70,18 +70,23 @@ image_dir = entry / "image" / "t2_curve" / qubit
 image_dir.mkdir(parents=True, exist_ok=True)
 
 fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+assert fluxdep["version"] == 2, "unexpected file version; see migrations/README.md"
 params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
 
 resonator = None
 path = entry / "dispersive" / f"{qubit}.json"
 if path.exists():
-    dispersive = json.loads(path.read_text())["params"]
+    dispersive_file = json.loads(path.read_text())
+    assert dispersive_file["version"] == 1, "unexpected file version; see migrations/README.md"
+    dispersive = dispersive_file["params"]
     resonator = {"bare_rf": dispersive["bare_rf"], "g": dispersive["g"], "kappa": 14.8e-3}  # GHz
 
 t1_fit = None
 path = entry / "t1_curve" / f"{qubit}.json"
 if path.exists():
-    t1_fit = json.loads(path.read_text())["params"]
+    t1_file = json.loads(path.read_text())
+    assert t1_file["version"] == 2, "unexpected file version; see migrations/README.md"
+    t1_fit = t1_file["params"]
 
 print("EJ, EC, EL =", params, "GHz")
 print("resonator =", resonator)

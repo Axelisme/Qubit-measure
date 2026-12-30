@@ -121,7 +121,10 @@ best_params = zd.annotate_best_point(fig, result_table)
 # Overlay a measured qubit from its entry: the Fluxdep and Dispersive fits and the samples.
 entry, qubit = Path("../../result/Q12_2D2"), "Q4"
 fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
-dispersive = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())["params"]
+dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+versions = (fluxdep["version"], dispersive_file["version"])
+assert versions == (2, 1), "unexpected file version; see migrations/README.md"
+dispersive = dispersive_file["params"]
 params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
 resonator = {"bare_rf": dispersive["bare_rf"], "g": dispersive["g"], "kappa": 7e-3}  # GHz
 samples = pd.read_json(entry / "records/components" / f"{qubit}.jsonl", lines=True)

@@ -26,7 +26,10 @@ entry = Path("../../../result/Si001")
 qubit = "Q1"
 
 fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
-dispersive = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())["params"]
+dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+versions = (fluxdep["version"], dispersive_file["version"])
+assert versions == (2, 1), "unexpected file version; see migrations/README.md"
+dispersive = dispersive_file["params"]
 params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
 r_f = dispersive["bare_rf"]  # GHz
 print(f"EJ: {params[0]:.3f} GHz, EC: {params[1]:.3f} GHz, EL: {params[2]:.3f} GHz")

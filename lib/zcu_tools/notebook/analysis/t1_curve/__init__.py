@@ -13,6 +13,7 @@ from .analysis import (
     probe_t1,
     purcell_t1_ns,
     purcell_Temp_limit,
+    search_probe_Temp,
     spread,
     t1_curves,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "probe_t1",
     "purcell_Temp_limit",
     "purcell_t1_ns",
+    "search_probe_Temp",
     "spread",
     "t1_curves",
 ]

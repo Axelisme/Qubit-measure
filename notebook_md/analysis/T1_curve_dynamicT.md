@@ -65,7 +65,10 @@ image_dir = entry / "image" / "t1_curve_dynamicT" / qubit
 image_dir.mkdir(parents=True, exist_ok=True)
 
 fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
-dispersive = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())["params"]
+dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+versions = (fluxdep["version"], dispersive_file["version"])
+assert versions == (2, 1), "unexpected file version; see migrations/README.md"
+dispersive = dispersive_file["params"]
 params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
 resonator = {"bare_rf": dispersive["bare_rf"], "g": dispersive["g"], "kappa": 14.8e-3}  # GHz
 # resonator = None  # Leave Purcell out of the probes, the fit and the figures.
@@ -189,7 +192,7 @@ for noise, omega_range in {
     "x_qp": (6.0, None),
     "Q_ind": (None, 4.0),
 }.items():
-    table, _ = zt1.probe_t1(
+    table = zt1.probe_t1(
         t1, params, noise, Temp=Temp, purcell=resonator, omega_range=omega_range
     )
     low, probes[noise], high = zt1.spread(table, noise)

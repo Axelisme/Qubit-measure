@@ -18,6 +18,7 @@ from zcu_tools.notebook.analysis.t1_curve import (
     probe_t1,
     purcell_t1_ns,
     purcell_Temp_limit,
+    search_probe_Temp,
     spread,
     t1_curves,
 )
@@ -59,14 +60,13 @@ def test_probe_recovers_the_loss_behind_every_point(
     )
     if with_purcell:
         t1 = 1 / (1 / t1 + 1 / purcell_t1_ns(PARAMS, FLUXS, RESONATOR, 0.06))
-    table, Temp = probe_t1(
+    table = probe_t1(
         make_samples(t1),
         PARAMS,
         noise,
         Temp=0.06,
         purcell=RESONATOR if with_purcell else None,
     )
-    assert Temp == 0.06
     assert list(table.index) == [f"run{i}" for i in range(FLUXS.size)]
     np.testing.assert_allclose(spread(table, noise), [value] * 3, rtol=1e-3)
 
@@ -75,10 +75,12 @@ def test_probe_searches_the_temperature_that_spreads_q_least() -> None:
     t1 = calculate_eff_t1_vs_flux_fast(
         PARAMS, FLUXS, [("t1_capacitive", {"Q_cap": 4e5})], 0.08
     )
-    _, Temp = probe_t1(
-        make_samples(t1), PARAMS, "Q_cap", Temp=0.05, Temp_bounds=(0.03, 0.12)
-    )
+    Temp = search_probe_Temp(make_samples(t1), PARAMS, "Q_cap", (0.03, 0.12))
     assert Temp == pytest.approx(0.08, rel=0.02)
+    with pytest.raises(ValueError, match="no positive Q_cap points"):
+        search_probe_Temp(
+            make_samples(t1), PARAMS, "Q_cap", (0.03, 0.12), omega_range=(1e3, None)
+        )
 
 
 def test_probe_uses_measured_frequency_and_drops_unusable_points() -> None:
@@ -87,7 +89,7 @@ def test_probe_uses_measured_frequency_and_drops_unusable_points() -> None:
     samples = make_samples(np.r_[0.5 * limit[:-1], 2 * limit[-1]])
     measured = np.full(FLUXS.size, np.nan)
     measured[0] = 1000.0
-    table, _ = probe_t1(
+    table = probe_t1(
         samples.assign(freq_mhz=measured),
         PARAMS,
         "Q_cap",

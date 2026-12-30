@@ -53,6 +53,7 @@ image_dir.mkdir(parents=True, exist_ok=True)
 
 ```python
 fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+assert fluxdep["version"] == 2, "unexpected file version; see migrations/README.md"
 flux_offset = fluxdep["flux"]["offset"]
 flux_period = fluxdep["flux"]["period"][device]
 ```

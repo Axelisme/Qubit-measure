@@ -54,7 +54,10 @@ image_dir = entry / "image" / "reset" / qubit
 image_dir.mkdir(parents=True, exist_ok=True)
 
 fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
-dispersive = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())["params"]
+dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+versions = (fluxdep["version"], dispersive_file["version"])
+assert versions == (2, 1), "unexpected file version; see migrations/README.md"
+dispersive = dispersive_file["params"]
 params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
 flux_offset = fluxdep["flux"]["offset"]
 flux_period = fluxdep["flux"]["period"][device]

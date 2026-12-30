@@ -37,6 +37,7 @@ Both fits are required. No guessed coupling or resonator frequency replaces a mi
 ```python
 fluxdep = json.loads((entry.result_path / "predictors/Q1.json").read_text())
 dispersive = json.loads((entry.result_path / "dispersive/Q1.json").read_text())
+assert (fluxdep["version"], dispersive["version"]) == (2, 1), "unexpected file version; see migrations/README.md"
 params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))
 
 point_label = "1.800mA"

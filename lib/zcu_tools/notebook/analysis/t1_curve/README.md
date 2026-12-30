@@ -20,7 +20,7 @@
 | 要做的事 | 函式 |
 | --- | --- |
 | 估 Purcell 容許的最高溫度 | [`purcell_Temp_limit`](analysis.py) 要求每一點的 Purcell T1 都不低於量到的 T1，所以只給上限。 |
-| 看單一機制能否解釋資料 | [`probe_t1`](analysis.py) 逐點反解 `Q_cap`、`Q_ind` 或 `x_qp`，有 `purcell` 時先扣掉它的 rate。[`spread`](analysis.py) 把結果整理成中心值和 ±2σ，可當綜合擬合的初值。 |
+| 看單一機制能否解釋資料 | [`probe_t1`](analysis.py) 逐點反解 `Q_cap`、`Q_ind` 或 `x_qp`，有 `purcell` 時先扣掉它的 rate。不知道溫度時，先用 [`search_probe_Temp`](analysis.py) 找讓 Q 最一致的溫度。[`spread`](analysis.py) 把結果整理成中心值和 ±2σ，可當綜合擬合的初值。 |
 | 綜合擬合 | [`fit_t1`](analysis.py) 只納入 `init` 列出的機制，對 log T1 做最小平方。回傳 [`NoiseFit`](../fit_tools/noise_fit.py)。 |
 | 算模型曲線 | [`t1_curves`](analysis.py) 回傳總 T1、各機制單獨的 T1、Purcell 和次模佔比，時間用 µs。 |
 | 畫圖 | [`plot_t1`、`plot_probe`、`plot_probe_dipole`](plots.py) 的 T1 軸用 ns，回傳 `(Figure, Axes)`，由呼叫端存檔。 |

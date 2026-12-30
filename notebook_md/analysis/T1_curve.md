@@ -71,7 +71,10 @@ image_dir = entry / "image" / "t1_curve" / qubit
 image_dir.mkdir(parents=True, exist_ok=True)
 
 fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
-dispersive = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())["params"]
+dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+versions = (fluxdep["version"], dispersive_file["version"])
+assert versions == (2, 1), "unexpected file version; see migrations/README.md"
+dispersive = dispersive_file["params"]
 params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
 resonator = {"bare_rf": dispersive["bare_rf"], "g": dispersive["g"], "kappa": 14.8e-3}  # GHz
 # resonator = None  # Leave Purcell out of the probes, the fit and the figures.
@@ -160,7 +163,8 @@ print(f"Purcell Temp limit = {Temp_upper * 1e3:.2f} mK")
 
 Each mechanism alone explains every sample with its own Q. A flat Q against
 frequency supports the mechanism. The shaded band is ±2σ of ln Q.
-Pass `Temp_bounds=(56.6e-3, Temp_upper)` to search the temperature that makes Q flattest.
+To use the temperature that makes Q flattest, set
+`probe_Temp = zt1.search_probe_Temp(t1, params, noise, (56.6e-3, Temp_upper), purcell=resonator)`.
 For a trend, fit the table yourself, for example `np.polyfit(np.log(table.omega), np.log(table.Q), 1)`.
 
 ```python
@@ -170,8 +174,9 @@ for noise, omega_range in {
     "x_qp": (6.0, None),
     "Q_ind": (None, 4.0),
 }.items():
-    table, probe_Temp = zt1.probe_t1(
-        t1, params, noise, Temp=Temp, purcell=resonator, omega_range=omega_range
+    probe_Temp = Temp
+    table = zt1.probe_t1(
+        t1, params, noise, Temp=probe_Temp, purcell=resonator, omega_range=omega_range
     )
     low, probes[noise], high = zt1.spread(table, noise)
     print(f"{noise} = {probes[noise]:.3e} ({low:.1e} to {high:.1e}) from {len(table)} rows")
