@@ -2,11 +2,12 @@
 
 from contextlib import nullcontext
 from dataclasses import dataclass
+from typing import Annotated
 
 import pytest
 from qtpy.QtWidgets import QApplication
 from zcu_tools.cfg_model import ConfigBase, Expr, PulseCfg, Template
-from zcu_tools.experiment import AxesSpec, ZSpec
+from zcu_tools.experiment import BaseResult, DataMeta, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -34,7 +35,7 @@ class TraceCfg(ConfigBase):
 
 
 @dataclass
-class TraceResult:
+class TraceResult(BaseResult):
     value: TraceCfg
 
 
@@ -50,9 +51,7 @@ def TraceAdapter_run(
 
 
 TraceAdapter = Adapter(
-    spec=AxesSpec(
-        axes=(),
-        z=ZSpec("value", "data", ""),
+    spec=RunSpec(
         result_type=TraceResult,
         cfg_type=TraceCfg,
         tag="test/TraceAdapter",
@@ -85,8 +84,8 @@ def test_tab_factory_errors_surface_at_use_and_reset_keeps_live_form(
     broken = True
 
     @dataclass
-    class FactoryResult:
-        value: float = 0.0
+    class FactoryResult(BaseResult):
+        value: Annotated[float, DataMeta("value")] = 0.0
 
     def FactoryAdapter_make_form(ctx: FormContext) -> Form[FactoryCfg]:
         del ctx
@@ -97,9 +96,7 @@ def test_tab_factory_errors_surface_at_use_and_reset_keeps_live_form(
         return Form(FactoryCfg, {"amount": 3.0})
 
     FactoryAdapter = Adapter(
-        spec=AxesSpec(
-            axes=(),
-            z=ZSpec("value", "data", ""),
+        spec=RunSpec(
             result_type=FactoryResult,
             cfg_type=FactoryCfg,
             tag="test/FactoryAdapter",

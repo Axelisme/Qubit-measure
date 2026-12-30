@@ -5,7 +5,6 @@ from pathlib import Path
 from time import perf_counter
 from typing import Generic, TypeVar
 
-import numpy as np
 from matplotlib import style
 
 from zcu_tools.cfg_model import ConfigBase
@@ -14,10 +13,9 @@ from zcu_tools.plotting import DEFAULT_STYLE
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 from .. import native_persistence
-from ..axes_spec import AxesSpec, GroupedAxesSpec
 from ..base import Experiment
 from ..records import RunRecord
-from ..run_values import read_result_field
+from ..run_spec import RunSpec
 from ._acquisition import AcquisitionEnvironment, acquire_record
 from ._comparison import compare_roundtrip
 from ._png import encode_pngs
@@ -60,7 +58,7 @@ class SaveStageResult(Generic[_Cfg, _Result]):
 
 def save_stage(
     record: RunRecord[_Cfg, _Result],
-    spec: AxesSpec[_Result, _Cfg] | GroupedAxesSpec[_Result, _Cfg],
+    spec: RunSpec[_Result, _Cfg],
     directory: Path,
 ) -> SaveStageResult[_Cfg, _Result]:
     """Save to directory/data.h5, restore and compare every Result field.
@@ -70,7 +68,7 @@ def save_stage(
     Use native_persistence for all encoding/restoration, create directories and
     atomically replace an existing data.h5. No environment or analysis is used.
     Return the restored record and cfg diagnostic, path and compare_roundtrip's
-    boolean comparison, including its scaled-field tolerance and grouped rules.
+    boolean comparison, including its scaled-field tolerance.
     A differing field returns False, not an exception. Validation, I/O, restore
     and comparison errors propagate unchanged; an already saved file remains.
     """
@@ -86,30 +84,6 @@ def save_stage(
     )
 
 
-def _validate_dtypes(
-    result: _Result, spec: AxesSpec[_Result, _Cfg] | GroupedAxesSpec[_Result, _Cfg]
-) -> None:
-    declarations = (
-        (*spec.axes, spec.z)
-        if isinstance(spec, AxesSpec)
-        else tuple(
-            item
-            for variable in spec.variables
-            if not variable.is_omitted(result)
-            for item in (*variable.axes, variable.z)
-        )
-    )
-    for declaration in declarations:
-        if declaration.field_name is None:
-            continue
-        actual = np.asarray(read_result_field(result, declaration.field_name)).dtype
-        expected = np.dtype(declaration.dtype)
-        if actual != expected:
-            raise ValueError(
-                f"Result field {declaration.field_name!r} dtype {actual} != declared {expected}"
-            )
-
-
 def run_stage(
     experiment: Experiment[_Result, _Cfg],
     cfg: _Cfg,
@@ -117,30 +91,25 @@ def run_stage(
 ) -> RunStageResult[_Cfg, _Result]:
     """Acquire a record and render its live figures without writing files.
 
-    cfg must match experiment.AXES_SPEC.cfg_type. The experiment receives a deep
+    cfg must match the active persistence declaration. The experiment receives a deep
     copy and a fresh run Scope/Plots using only the caller's environment handles.
     Caller owns environment cleanup; this stage never closes or rewires it.
     Apply DEFAULT_STYLE to process-wide rcParams before run. Agg canvases and a
     NonPresentingHost update figures without opening views. Return PNG bytes at
     current figure size, 100 dpi, under live-{URL-escaped name}.png keys.
-    Missing AXES_SPEC raises ValueError. Acquisition, plotting and rendering
-    errors propagate unchanged. Result shape must agree with AXES_SPEC or native
-    validation raises ValueError. Field-backed axes and signals of present
-    variables must have the exact declared NumPy memory dtype; mismatches raise
-    ValueError naming the field. Optional variables with a None z field are
-    skipped. This stage neither saves nor calls analyze.
+    Missing persistence declaration raises ValueError. Acquisition, plotting and rendering
+    errors propagate unchanged. Validate the acquired arrays with the same
+    shape and dtype rules as save_run, without writing files or running analysis.
     """
-    if experiment.AXES_SPEC is None:
-        raise ValueError("run_stage requires experiment.AXES_SPEC")
+    spec: RunSpec[_Result, _Cfg] | None = experiment.RUN_SPEC
+    if spec is None:
+        raise ValueError("run_stage requires experiment.RUN_SPEC")
     started = perf_counter()
     style.use(DEFAULT_STYLE)
     plots = Plots(NonPresentingHost())
     try:
-        record = acquire_record(experiment, cfg, environment, plots)
-        _validate_dtypes(record.result, experiment.AXES_SPEC)
-        native_persistence.prepare_run_data(
-            record, spec=experiment.AXES_SPEC, comment=""
-        )
+        record = acquire_record(experiment, cfg, environment, plots, spec)
+        native_persistence.prepare_run_data(record, spec=spec, comment="")
         plots.finish()
         for figure in plots.values():
             if figure.get_layout_engine() is None:

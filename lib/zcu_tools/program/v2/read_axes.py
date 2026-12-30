@@ -10,10 +10,9 @@ from numpy.typing import NDArray
 from qick.asm_v2 import QickParam, Trigger
 
 from zcu_tools.analysis.readout_classes import ReadoutClasses
-from zcu_tools.program.acquisition import ShotReducer
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 
-from ._iq_columns import CUBIC_IQ_WIDTH, QUADRATIC_IQ_WIDTH, SECOND, THIRD
+from ._iq_columns import CUBIC_IQ_WIDTH, QUADRATIC_IQ_WIDTH
 from ._read_axis_stats import IQ as IQ
 from ._read_axis_stats import ClassifiedReadout as ClassifiedReadout
 from ._read_axis_stats import Classify as Classify
@@ -47,19 +46,9 @@ class ProductSumReducer(AdditiveShotReducer):
 def product_sums(
     prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
 ) -> ProductSumReducer:
-    """Build a `shot_sums` reducer that also exposes `feature_shape` and `classes`.
+    """Resolve compiled reads and accumulate per-point outer products of kept shots.
 
-    Pass a compiled timeline and its logical read axes in output order. Read
-    resolution, offset correction, masks and errors follow `shot_sums`.
-    """
-    return _compile_sums(prog, axes)
-
-
-def shot_sums(
-    prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
-) -> ShotReducer[NDArray[np.float64]]:
-    """Resolve compiled read labels and return a per-point shot-sum reducer.
-
+    Use feature_shape for buffer allocation and classes for ProductSums.
     prog is a compiled TimelineProgramV2. axes lists vectors
     in output-axis order. IQ includes all moments through its requested order;
     repeated reads form outer products of those features. Empty axes raise
@@ -80,24 +69,22 @@ def shot_sums(
     calibration, missing circle radius and invalid tone selection raise ValueError.
     The reducer borrows ADC-keyed float64 (points, reps, logical_reads, 2)
     arrays and accumulates (points, *axes) outer-product sums of kept shots.
-    IQ NaNs in kept shots propagate. Corrected IQ uses the selected compiled
-    logical read's native offset. For a static PFB, QICK must configure the
-    selected ADC's ro_config (including pfb_ch) for the current acquisition
-    before the reducer consumes a round; missing registers raise RuntimeError
-    at that point, not at reducer construction. Unsupported ADC/read counts,
-    edge counting, masks or additional axes raise ValueError. The reducer
-    rejects read-count changes and does not modify its input or the program's
-    compiled read counts.
+    IQ NaNs in kept shots propagate. Each IQ axis subtracts the selected
+    ADC's native QICK offset before computing its features by default;
+    offset_corrected=False skips subtraction on that axis only. Classify
+    keeps its calibration coordinates. Corrected IQ rejects shot masks and
+    edge counting on its selected ADC with ValueError. Unavailable offsets
+    raise RuntimeError when consuming a round; static PFB offsets require
+    the registers that QICK configures for acquisition. The reducer rejects
+    read-count changes and does not modify its input or compiled read counts.
     """
-    return _compile_sums(prog, axes)
-
-
-def _compile_sums(
-    prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
-) -> ProductSumReducer:
     if not axes:
         raise ValueError("axes must contain at least one read")
-    offset_corrected = _validate_iq_correction(prog, axes)
+    offset_corrected = any(
+        isinstance(axis, IQ) and axis.offset_corrected for axis in axes
+    )
+    if offset_corrected and prog.has_shot_mask_sources:
+        raise ValueError("offset_corrected IQ does not support shot masks")
     paths = iter(observe_readout_paths(prog))
     reference = next(paths)
     labels, resolved = _resolve_path(prog, axes, reference)
@@ -113,7 +100,8 @@ def _compile_sums(
     }
 
     def round_sums(iq: ShotIQ, mask: NDArray[np.bool_]) -> NDArray[np.float64]:
-        if offset_corrected and (prog.has_shot_mask_sources or not mask.all()):
+        all_kept = mask.all()
+        if offset_corrected and (prog.has_shot_mask_sources or not all_kept):
             raise ValueError("offset_corrected IQ does not support shot masks")
         for ch, count in counts.items():
             actual = iq[ch].shape
@@ -134,7 +122,7 @@ def _compile_sums(
             )
         if product is None:
             raise ValueError("axes must contain at least one read")
-        if offset_corrected or mask.all():
+        if all_kept:
             return product.sum(axis=1, dtype=np.float64)
         kept = mask.reshape(*mask.shape, *((1,) * (product.ndim - 2)))
         return product.sum(axis=1, dtype=np.float64, where=kept)
@@ -144,29 +132,6 @@ def _compile_sums(
         tuple(axis.size for axis in resolved),
         tuple(axis.classes for axis in resolved if axis.classes is not None),
     )
-
-
-def _validate_iq_correction(
-    prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
-) -> bool:
-    selected = next(
-        (axis for axis in axes if isinstance(axis, IQ) and axis.offset_corrected),
-        None,
-    )
-    if selected is None:
-        return False
-    if len(axes) != 1 or selected.order != 2:
-        raise ValueError("offset_corrected IQ requires one quadratic IQ axis")
-    if prog.has_shot_mask_sources:
-        raise ValueError("offset_corrected IQ does not support shot masks")
-    if len(prog.ro_chs) != 1:
-        raise ValueError("offset_corrected IQ requires a single ADC")
-    readout = next(iter(prog.ro_chs.values()))
-    if readout["edge_counting"] or readout["trigs"] != 1:
-        raise ValueError(
-            "offset_corrected IQ requires one integrated read per shot, not edge counting"
-        )
-    return True
 
 
 type _LabelReads = dict[str, list[tuple[PulseReadout | MuxReadout, dict[int, int]]]]
@@ -193,10 +158,14 @@ def _iq_features(
 
 
 def _corrected_iq_features(
-    values: NDArray[np.float64], *, prog: TimelineProgramV2, channel: int
+    values: NDArray[np.float64],
+    *,
+    prog: TimelineProgramV2,
+    channel: int,
+    order: Literal[2, 3],
 ) -> NDArray[np.float64]:
     # QICK sets the static PFB frequency registers during acquire config, not build.
-    return _iq_features(values - prog.native_readout_iq_offset(channel), order=2)
+    return _iq_features(values - prog.native_readout_iq_offset(channel), order=order)
 
 
 def _path_description(path: ReadoutPath) -> str:
@@ -353,8 +322,12 @@ def _resolve_axis(
             f"ADC {ch}: trigger inside {unsupported[ch]} is unsupported for read labels"
         )
     if isinstance(axis, IQ):
+        if axis.offset_corrected and prog.ro_chs[ch]["edge_counting"]:
+            raise ValueError(
+                f"ADC {ch}: offset_corrected IQ does not support edge counting"
+            )
         features = (
-            partial(_corrected_iq_features, prog=prog, channel=ch)
+            partial(_corrected_iq_features, prog=prog, channel=ch, order=axis.order)
             if axis.offset_corrected
             else partial(_iq_features, order=axis.order)
         )
@@ -373,67 +346,4 @@ def _resolve_axis(
         classification_processor(classifier),
         len(classifier.labels),
         ReadoutClasses.from_classifier(classifier),
-    )
-
-
-def split_sums(
-    sums: NDArray[np.float64],
-) -> tuple[NDArray[np.float64], NDArray[np.complex128]]:
-    """Split final (count, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²) into counts and complex means.
-
-    Only the first three components contribute to the result.
-    sums contains float64 shot sums. Its last axis must have length six or
-    ValueError reports the actual shape. Return counts with that axis removed
-    (a borrowed view) and detached complex128 means of the same shape. Empty
-    cells and unmeasured NaN counts give NaN real and imaginary components,
-    without divide warnings. NaN counts remain NaN.
-    No input values are changed; counts are not normalized.
-    """
-    if sums.ndim < 1 or sums.shape[-1] != QUADRATIC_IQ_WIDTH:
-        raise ValueError(
-            f"split_sums expected final axis length 6; actual shape {sums.shape}"
-        )
-    counts = sums[..., 0]
-    means = np.full(counts.shape, complex(np.nan, np.nan), dtype=np.complex128)
-    np.divide(
-        sums[..., 1] + 1j * sums[..., 2],
-        counts,
-        out=means,
-        where=(counts != 0) & ~np.isnan(counts),
-    )
-    return counts, means
-
-
-@dataclass(frozen=True)
-class CubicIQMoments:
-    """Count and uncentered, per-shot moments from one cubic IQ axis.
-
-    counts borrows the shot count per cell. first, second and third are
-    detached arrays with one, two or three trailing length-two I/Q axes.
-    They are divided by counts and are NaN for nonpositive or NaN counts.
-    """
-
-    counts: NDArray[np.float64]
-    first: NDArray[np.float64]
-    second: NDArray[np.float64]
-    third: NDArray[np.float64]
-
-
-def split_cubic_sums(sums: NDArray[np.float64]) -> CubicIQMoments:
-    """Decode float64 IQ(order=3) sums into counts and normalized raw moments.
-
-    Preserve all leading axes. Raise ValueError unless the final axis has
-    the ten cubic IQ components. Do not mutate sums or center the moments.
-    """
-    if sums.ndim < 1 or sums.shape[-1] != CUBIC_IQ_WIDTH:
-        raise ValueError(
-            f"Expected cubic IQ sums with final axis length 10, got {sums.shape}"
-        )
-    counts = sums[..., 0]
-    raw = sums / np.where(counts > 0, counts, np.nan)[..., None]
-    return CubicIQMoments(
-        counts=counts,
-        first=raw[..., 1:3],
-        second=raw[..., SECOND],
-        third=raw[..., THIRD],
     )

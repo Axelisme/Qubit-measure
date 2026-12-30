@@ -2,7 +2,7 @@
 
 # GE Lookback 的未加權時域資料
 
-2026-12-27 的 `8895fcd9b` 新增 tag `twotone/ge/ro_optimize/weights`。在 Measure 開 `twotone/ro_optimize/weights` 讀取。沒有同名舊檔，不需要轉換。普通 Lookback、讀出搜尋和 SingleShot GE 的存檔格式不變。
+2026-12-27 的 `8895fcd9b` 新增 tag `twotone/ge/ro_optimize/weights`。在 Measure 開 `twotone/ro_optimize/weights` 讀取。當時沒有同名舊檔，不需要轉換。以下是 Native major 3 格式；新 Run 見[讀出最佳化的 Native major 4 格式](2026-12-29-twotone-ro-optimization-native-v4.md)。
 
 `vars/data/values` 是形狀 (2, N) 的 complex128 平均 IQ，未套用積分權重或顯示濾波。外軸 `Prepared State` 的 0 表示省略 π pulse，1 表示施加 π pulse。中止時未完成的列為 NaN，不能用來產生權重。
 

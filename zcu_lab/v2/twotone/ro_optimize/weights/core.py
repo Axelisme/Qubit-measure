@@ -15,18 +15,22 @@ from scipy.interpolate import BSpline, make_lsq_spline
 from scipy.optimize import root_scalar
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.core.waveform_format import WaveformSamples, validate_samples
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_decimated
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_decimated,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, Reset, TimelineBuilder
 
@@ -34,11 +38,18 @@ from zcu_lab.v2.support import live_line, live_scatter
 
 
 @dataclass(frozen=True)
-class GELookbackResult:
+class GELookbackResult(BaseResult):
     """ADC times from trigger (µs) and raw mean IQ (π off/on, time), shape (2, N)."""
 
-    times: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    times: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=(Dim("Prepared State", labels=("g", "e")), "Time"),
+            unit="a.u.",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True)
@@ -373,50 +384,29 @@ class GELookbackCfg(ConfigBase):
     ]
 
 
-_PREPARATIONS = (0, 1)
-
-
-def _restore_traces(data: GroupedLoadData[GELookbackCfg]) -> GELookbackResult:
-    """Reject reordered or mislabeled rows before discarding the fixed axis."""
-    traces = data.variable("data")
-    times, prepared = traces.axes
-    if not np.array_equal(prepared, _PREPARATIONS):
-        raise ValueError("Prepared State must be [0, 1] (π off, π on).")
-    return GELookbackResult(times=times, signals=traces.z)
+def _labber_traces(result: GELookbackResult) -> dict[str, Variable]:
+    return {
+        "data": Variable(
+            result.signals,
+            (
+                Axis("Prepared State", "", np.arange(2, dtype=np.float64)),
+                Axis("Time", "s", result.times * 1e-6),
+            ),
+            "a.u.",
+        )
+    }
 
 
 class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
     """Measure the complex readout response with the qubit π pulse off and on."""
 
     Options: ClassVar[type[GELookbackAnalyzeOptions]] = GELookbackAnalyzeOptions
-    # A grouped builder can check the saved preparation coordinates before Load.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[GELookbackResult, GELookbackCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="data",
-                    axes=(
-                        VariableAxisSpec(
-                            field_name="times", label="Time", unit="s", scale=1e-6
-                        ),
-                        VariableAxisSpec(
-                            values=_PREPARATIONS,
-                            label="Prepared State",
-                            unit="",
-                            dtype=np.int64,
-                        ),
-                    ),
-                    z=VariableZSpec(
-                        "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                    ),
-                ),
-            ),
-            result_builder=_restore_traces,
-            result_type=GELookbackResult,
-            cfg_type=GELookbackCfg,
-            cfg_schema_version="3.0",
-            tag="twotone/ge/ro_optimize/weights",
-        )
+    RUN_SPEC: ClassVar[RunSpec[GELookbackResult, GELookbackCfg]] = RunSpec(
+        tag="twotone/ge/ro_optimize/weights",
+        result_type=GELookbackResult,
+        cfg_type=GELookbackCfg,
+        cfg_schema_version="3.0",
+        labber_builder=_labber_traces,
     )
 
     def run(self, cfg: GELookbackCfg, *, context: RunContext) -> GELookbackResult:
@@ -452,19 +442,19 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
 
         # 3. Take one continuous decimated trace per preparation, never stitch windows.
         buffer = SignalBuffer((2, len(times)), on_update=update)
-        with Schedule(buffer, scope=context.scope) as sched:
-            for program, step in sched.scan("Preparation", programs):
+        with Schedule(scope=context.scope) as sched:
+            for i, program, step in sched.scan("Preparation", programs):
                 run_acquire_decimated(
                     step,
                     program,
                     context.soc,
+                    out=buffer[i],
                     rounds=cfg.rounds,
                     remove_offset=False,
                     options=RunOptions(on_stop=sched.set_stop),
                 )
                 if sched.is_stop():
-                    step.array_data.fill(np.nan)
-                    buffer.trigger_update(flush=True)
+                    buffer[i] = np.full(len(times), np.nan)
                     break
         return GELookbackResult(times=times, signals=buffer.array)
 

@@ -7,14 +7,17 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import AliasChoices, Field
 from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_echo
-from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.stats import (
+    READOUT_CHAIN_STATISTICS,
+    ReadoutChainSums,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    RunValueSpec,
-    VariableAxisSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -34,29 +37,31 @@ from zcu_lab.v2.chain.report import (
     FittedValueReport,
     PulsedChainAnalysis,
 )
-from zcu_lab.v2.chain.storage import (
-    chain_stat_variables,
-    load_chain_statistics,
-)
 from zcu_lab.v2.support.detune import actual_detune
-
-_TITLE = "Readout-chain echo"
-_DELAY_LABEL = "Total echo delay (µs)"
 
 
 @dataclass(frozen=True)
-class ReadoutChainT2EchoResult:
+class ReadoutChainT2EchoResult(BaseResult):
     """Actual delays (points,), sums (points, 49), counts (points,), and phase ramp."""
 
-    times: NDArray[np.float64]
+    times: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
     """Total echo delays in µs after hardware rounding."""
-    sums: NDArray[np.float64]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "sums", dims=("Time", Dim("Statistic", labels=READOUT_CHAIN_STATISTICS))
+        ),
+    ]
     """Normalized IQ statistics, or NaNs at points without a completed round."""
-    block_counts: NDArray[np.int64]
+    block_counts: Annotated[
+        NDArray[np.int64], DataMeta("block_counts", dims=("Time",), unit="count")
+    ]
     """Number of read pairs contributing to the per-block terms."""
-    pair_counts: NDArray[np.int64]
+    pair_counts: Annotated[
+        NDArray[np.int64], DataMeta("pair_counts", dims=("Time",), unit="count")
+    ]
     """Number of adjacent pairs of blocks contributing to the across-block terms."""
-    true_activate_detune: float | None
+    true_activate_detune: Annotated[float | None, DataMeta("Actual detune", unit="MHz")]
     """Actual phase-ramp frequency in MHz after hardware rounding, or None if unknown."""
 
 
@@ -129,46 +134,19 @@ class ReadoutChainT2EchoCfg(ConfigBase):
     ] = 1
 
 
-def _restore_result(
-    data: GroupedLoadData[ReadoutChainT2EchoCfg],
-) -> ReadoutChainT2EchoResult:
-    """Restore the shared delay axis, statistics and saved phase-ramp frequency."""
-    times, stats = load_chain_statistics(data)
-    return ReadoutChainT2EchoResult(
-        times,
-        stats.sums,
-        stats.block_counts,
-        stats.pair_counts,
-        data.run_values.nullable_scalar("true_activate_detune"),
-    )
-
-
 class ReadoutChainT2EchoExp(
     Experiment[ReadoutChainT2EchoResult, ReadoutChainT2EchoCfg]
 ):
     """Sweep free evolution and infer coherence without retaining raw IQ."""
 
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[ReadoutChainT2EchoResult, ReadoutChainT2EchoCfg]
-    ] = GroupedAxesSpec(
-        variables=chain_stat_variables(
-            VariableAxisSpec(field_name="times", label="Time", unit="s", scale=1e-6)
-        ),
-        run_values=(
-            RunValueSpec(
-                field_name="true_activate_detune",
-                wire_name="true_activate_detune",
-                unit="Hz",
-                scale=1e6,
-                allow_unknown=True,
-            ),
-        ),
-        result_type=ReadoutChainT2EchoResult,
-        cfg_type=ReadoutChainT2EchoCfg,
-        cfg_schema_version="2.0",
-        tag="chain/t2echo",
-        result_builder=_restore_result,
-        labber_layout="independent",
+    RUN_SPEC: ClassVar[RunSpec[ReadoutChainT2EchoResult, ReadoutChainT2EchoCfg]] = (
+        RunSpec(
+            tag="chain/t2echo",
+            result_type=ReadoutChainT2EchoResult,
+            cfg_type=ReadoutChainT2EchoCfg,
+            cfg_schema_version="2.0",
+            labber_layout="independent",
+        )
     )
 
     def run(
@@ -192,7 +170,11 @@ class ReadoutChainT2EchoExp(
             time_scaler=0.5,
         )
         _, ax = context.plots.subplots(num="measurement", figsize=(12, 9))
-        ax.set(title=_TITLE, xlabel=_DELAY_LABEL, ylabel="Read-pair correlation")
+        ax.set(
+            title="Readout-chain echo",
+            xlabel="Total echo delay (µs)",
+            ylabel="Read-pair correlation",
+        )
 
         # 2. Apply echo with a phase ramp only on the final π/2 before each pair of reads.
         builder = TimelineBuilder(
@@ -262,7 +244,7 @@ class ReadoutChainT2EchoExp(
 
         # 2. Compare the fitted transitions with the measured probabilities.
         fig, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
-        ax.set(title=_TITLE, xlabel=_DELAY_LABEL)
+        ax.set(title="Readout-chain echo", xlabel="Total echo delay (µs)")
         draw_pulsed_chain_fit(
             ax,
             fit,

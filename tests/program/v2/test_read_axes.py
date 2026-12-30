@@ -55,38 +55,43 @@ def test_classified_and_mixed_axes_preserve_class_rules_and_axis_order(
     classifier, counts
 ):
     ro = readout(classifier=classifier)
-    prog = compile_modules(load_soccfg(), [ro])
+    soccfg = load_soccfg()
+    soccfg["readouts"][0]["iq_offset"] = 5.0
+    prog = compile_modules(soccfg, [ro])
     iq = {
         0: np.array([[-1, 0], [0, 0], [1, 0], [3, 0]], dtype=np.float64).reshape(
             1, 4, 1, 2
         )
     }
     np.testing.assert_array_equal(
-        reduce_round(v2.shot_sums(prog, [v2.Classify("readout")]), iq), [counts]
+        reduce_round(v2.product_sums(prog, [v2.Classify("readout")]), iq), [counts]
     )
     mixed = reduce_round(
-        v2.shot_sums(prog, [v2.Classify("readout"), v2.IQ("readout")]), iq
+        v2.product_sums(prog, [v2.Classify("readout"), v2.IQ("readout")]), iq
     )
     expected_i = [[-1, 4], [-1, 1, 3], [-1, 1, 3]][
         ["linear", "circle", "centroid3"].index(classifier.mode)
     ]
     np.testing.assert_array_equal(mixed[0, :, 0], counts)
-    np.testing.assert_array_equal(mixed[0, :, 1], expected_i)
-    np.testing.assert_array_equal(mixed[0, :, 2], 0)
+    # The classifier sees its calibration coordinates, not the corrected IQ.
+    np.testing.assert_array_equal(
+        mixed[0, :, 1], np.array(expected_i) - 5 * np.array(counts)
+    )
+    np.testing.assert_array_equal(mixed[0, :, 2], -5 * np.array(counts))
     reverse = reduce_round(
-        v2.shot_sums(prog, [v2.IQ("readout"), v2.Classify("readout")]), iq
+        v2.product_sums(prog, [v2.IQ("readout"), v2.Classify("readout")]), iq
     )
     np.testing.assert_array_equal(reverse, mixed.transpose(0, 2, 1))
     # Explicit calibration overrides cfg, and the processor keeps a snapshot.
     override = LinearClassifier(angle=0.0, threshold=10.0)
-    process = v2.shot_sums(prog, [v2.Classify("readout", classifier=override)])
+    process = v2.product_sums(prog, [v2.Classify("readout", classifier=override)])
     override.threshold = -10.0
     np.testing.assert_array_equal(reduce_round(process, iq), [[4, 0]])
 
 
-def test_shot_sums_starts_with_zero_state_in_point_and_read_axis_order() -> None:
+def test_product_sums_starts_with_zero_state_in_point_and_read_axis_order() -> None:
     prog = compile_modules(load_soccfg(), [readout()])
-    reducer = v2.shot_sums(prog, [v2.IQ("readout", order=3), v2.IQ("readout")])
+    reducer = v2.product_sums(prog, [v2.IQ("readout", order=3), v2.IQ("readout")])
 
     state = reducer.start(3)
 
@@ -98,10 +103,10 @@ def test_iq_third_order_appends_cubic_sums_without_changing_second_order() -> No
     prog = compile_modules(load_soccfg(), [readout()])
     iq = {0: np.array([[[[2.0, -3.0]], [[-1.0, 4.0]]]])}
 
-    third = reduce_round(v2.shot_sums(prog, [v2.IQ("readout", order=3)]), iq)
+    third = reduce_round(v2.product_sums(prog, [v2.IQ("readout", order=3)]), iq)
     np.testing.assert_array_equal(third, [[2, 1, 1, 5, -10, 25, 7, -8, 2, 37]])
 
-    default = reduce_round(v2.shot_sums(prog, [v2.IQ("readout")]), iq)
+    default = reduce_round(v2.product_sums(prog, [v2.IQ("readout")]), iq)
     expected = np.array([[2, 1, 1, 5, -10, 25]], dtype=np.float64)
     np.testing.assert_array_equal(default.view(np.uint64), expected.view(np.uint64))
 
@@ -136,7 +141,7 @@ def test_classified_sums_keep_boundary_rules_and_detached_cfg(
 ):
     ro = readout(classifier=classifier)
     prog = compile_modules(load_soccfg(), [ro])
-    process = v2.shot_sums(prog, [v2.Classify("readout")])
+    process = v2.product_sums(prog, [v2.Classify("readout")])
     if isinstance(ro.cfg.classifier, CircleClassifier):
         ro.cfg.classifier.g_center = 99j
         ro.cfg.classifier.radius = 0.1
@@ -184,7 +189,7 @@ def test_branch_cases_share_read_labels_with_zero_gain_first_read(swept):
                     builder.emit(drive)
                 builder.emit(r2)
     prog = builder.build()
-    process = v2.shot_sums(prog, [v2.IQ("r1"), v2.IQ("r2")])
+    process = v2.product_sums(prog, [v2.IQ("r1"), v2.IQ("r2")])
     points = 16 if swept else 8
     iq = np.tile(np.array([[[[2.0, 3.0], [5.0, 7.0]]]]), (points, 2, 1, 1))
     result = reduce_round(process, {0: iq})
@@ -241,7 +246,7 @@ def test_branch_adc_setting_mismatch_names_cases_and_field(field, value):
         case_modules = [[first], [other]]
     prog = _branch_program(case_modules)
     with pytest.raises(ValueError, match=rf"choice\[0\].*choice\[1\].*{field}"):
-        v2.shot_sums(prog, [v2.IQ("selected")])
+        v2.product_sums(prog, [v2.IQ("selected")])
 
 
 @pytest.mark.parametrize("different_table", [False, True])
@@ -260,9 +265,9 @@ def test_branch_adc_frequency_table_must_match(different_table: bool) -> None:
 
     if different_table:
         with pytest.raises(ValueError, match=r"choice\[0\].*choice\[1\].*freq"):
-            v2.shot_sums(program, [v2.IQ("readout")])
+            v2.product_sums(program, [v2.IQ("readout")])
     else:
-        reducer = v2.shot_sums(program, [v2.IQ("readout")])
+        reducer = v2.product_sums(program, [v2.IQ("readout")])
         iq = np.array([[2.0, 3.0], [5.0, 7.0]] * 3).reshape(6, 1, 1, 2)
         result = reduce_round(reducer, {0: iq})
         np.testing.assert_array_equal(
@@ -274,7 +279,7 @@ def test_branch_read_index_mismatch_is_rejected_even_with_equal_counts():
     selected, auxiliary = readout("selected"), readout("auxiliary")
     prog = _branch_program([[selected, auxiliary], [auxiliary, selected]])
     with pytest.raises(ValueError, match=r"choice\[0\].*choice\[1\].*read index"):
-        v2.shot_sums(prog, [v2.IQ("selected")])
+        v2.product_sums(prog, [v2.IQ("selected")])
 
 
 def test_branch_generator_waveform_can_differ_with_identical_adc_settings():
@@ -282,7 +287,7 @@ def test_branch_generator_waveform_can_differ_with_identical_adc_settings():
     other = PulseReadout("selected", first.cfg, gain=0.0, length=0.2)
     prog = _branch_program([[first], [other]])
     result = reduce_round(
-        v2.shot_sums(prog, [v2.IQ("selected")]),
+        v2.product_sums(prog, [v2.IQ("selected")]),
         {0: np.array([[[[2.0, 3.0]]], [[[5.0, 7.0]]]])},
     )
     np.testing.assert_array_equal(result, [[1, 2, 3, 4, 6, 9], [1, 5, 7, 25, 35, 49]])
@@ -308,7 +313,10 @@ def test_labels_resolve_adc_trigger_order_and_repeated_emissions(timeline, mux):
 
     prog = Program(cfg, reps=2)
     names = ["herald", "signal"]
-    axes = [v2.IQ(name, tone=1 if mux else None) for name in names]
+    # This compile-only reducer test supplies raw shots without configuring a PFB.
+    axes = [
+        v2.IQ(name, tone=1 if mux else None, offset_corrected=False) for name in names
+    ]
     iq = {
         ch: np.array(
             [[[[99, 99], [2, 3], [5, 7]], [[99, 99], [11, 13], [17, 19]]]],
@@ -318,14 +326,16 @@ def test_labels_resolve_adc_trigger_order_and_repeated_emissions(timeline, mux):
     }
     if mux:
         iq[4] *= -1  # The requested tone position 1 is ADC 1, not first ADC 4.
-    result = reduce_round(v2.shot_sums(prog, axes), iq)
+    result = reduce_round(v2.product_sums(prog, axes), iq)
     herald = np.array([[1, 2, 3, 4, 6, 9], [1, 11, 13, 121, 143, 169]])
     signal = np.array([[1, 5, 7, 25, 35, 49], [1, 17, 19, 289, 323, 361]])
     expected = (herald.T @ signal)[None, ...]
     np.testing.assert_array_equal(result, expected)
 
 
-def test_shot_sums_resolves_labels_after_mask_sources_remove_physical_reads() -> None:
+def test_product_sums_resolves_labels_after_mask_sources_remove_physical_reads() -> (
+    None
+):
     builder = v2.TimelineBuilder(load_soccfg(), reps=2)
     ro = readout()
     builder.emit(ro, tag="reference")
@@ -336,7 +346,7 @@ def test_shot_sums_resolves_labels_after_mask_sources_remove_physical_reads() ->
     builder.register_shot_mask_source({0: [1]}, lambda iq: iq[0][..., 0, 0] > 0)
     program = builder.build()
 
-    sums = v2.shot_sums(program, [v2.IQ("signal")])
+    sums = v2.product_sums(program, [v2.IQ("signal", offset_corrected=False)])
     logical_iq = {
         0: np.array([[[[99.0, 99.0], [2.0, 3.0]], [[98.0, 98.0], [5.0, 7.0]]]])
     }
@@ -346,7 +356,7 @@ def test_shot_sums_resolves_labels_after_mask_sources_remove_physical_reads() ->
     with pytest.raises(
         ValueError, match=r"label 'mask_input'.*available labels.*signal"
     ):
-        v2.shot_sums(program, [v2.IQ("mask_input")])
+        v2.product_sums(program, [v2.IQ("mask_input", offset_corrected=False)])
 
 
 @pytest.mark.parametrize("timeline", [True])
@@ -357,13 +367,13 @@ def test_empty_axes_fail_when_constructing_processor(timeline):
         else compile_modules(load_soccfg(), [readout()])
     )
     with pytest.raises(ValueError, match="axes must contain at least one read"):
-        v2.shot_sums(prog, [])
+        v2.product_sums(prog, [])
 
 
 @pytest.mark.parametrize("reads", [0, 2])
 def test_processor_rejects_adc_read_count_mismatch(reads):
     prog = compile_modules(load_soccfg(), [readout()])
-    process = v2.shot_sums(prog, [v2.IQ("readout")])
+    process = v2.product_sums(prog, [v2.IQ("readout")])
     with pytest.raises(ValueError, match=rf"ADC 0.*expected.*1.*actual.*{reads}"):
         reduce_round(process, {0: np.zeros((1, 2, reads, 2), dtype=np.float64)})
 
@@ -375,7 +385,7 @@ def test_tone_must_match_readout_type(mux, tone):
     ro = native_mux((4, 1)).build("readout") if mux else readout()
     prog = compile_modules(mux_soccfg() if mux else load_soccfg(), [ro])
     with pytest.raises(ValueError, match="tone"):
-        v2.shot_sums(prog, [v2.IQ("readout", tone=tone)])
+        v2.product_sums(prog, [v2.IQ("readout", tone=tone)])
 
 
 @pytest.mark.parametrize("inside", [False, True])
@@ -402,7 +412,7 @@ def test_repeated_triggers_on_selected_adc_are_rejected(inside):
 
     prog = Program(load_soccfg())
     with pytest.raises(ValueError, match=r"ADC 0.*Repeat"):
-        v2.shot_sums(prog, [v2.IQ("selected")])
+        v2.product_sums(prog, [v2.IQ("selected")])
 
 
 @pytest.mark.parametrize("control", ["Repeat", "Branch"])
@@ -423,7 +433,7 @@ def test_control_flow_on_other_adc_preserves_selected_read_sums(control):
                     builder.emit(other)
     builder.emit(selected)
     prog = builder.build()
-    process = v2.shot_sums(prog, [v2.IQ("readout")])
+    process = v2.product_sums(prog, [v2.IQ("readout")])
     result = reduce_round(
         process,
         {
@@ -459,29 +469,7 @@ def test_nested_branch_and_repeat_still_reject_repeated_adc_trigger(inner):
             builder.delay_by_timeline()
     prog = builder.build()
     with pytest.raises(ValueError, match=r"Branch.*choice\[0\].*ADC 0.*Repeat"):
-        v2.shot_sums(prog, [v2.IQ("selected")])
-
-
-def test_split_sums_returns_counts_and_nan_means_without_warnings():
-    sums = np.array(
-        [
-            [[2, 6, -4, 20, -12, 8], [0, 0, 0, 0, 0, 0]],
-            [[1, -3, 7, 9, -21, 49], [np.nan] * 6],
-        ],
-        dtype=np.float64,
-    )
-    with np.errstate(all="raise"):
-        counts, means = v2.split_sums(sums)
-    np.testing.assert_array_equal(counts, [[2, 0], [1, np.nan]])
-    np.testing.assert_array_equal(
-        means, [[3 - 2j, complex(np.nan, np.nan)], [-3 + 7j, complex(np.nan, np.nan)]]
-    )
-    assert means.dtype == np.complex128
-    for length in (2, 3, 5, 7):
-        with pytest.raises(ValueError, match=f"6.*{length}"):
-            v2.split_sums(np.zeros((4, length), dtype=np.float64))
-    with pytest.raises(ValueError, match="6.*\\(\\)"):
-        v2.split_sums(np.array(1.0))
+        v2.product_sums(prog, [v2.IQ("selected")])
 
 
 @pytest.mark.parametrize("timeline", [True])
@@ -502,7 +490,7 @@ def test_missing_and_ambiguous_labels_list_available_labels(timeline, collision)
     prog = Program(load_soccfg())
     label = "readout" if collision else "missing"
     with pytest.raises(ValueError, match=rf"{label}.*available labels.*readout"):
-        v2.shot_sums(prog, [v2.IQ(label)])
+        v2.product_sums(prog, [v2.IQ(label)])
 
 
 @pytest.mark.parametrize("native_conflict", [False, True])
@@ -532,7 +520,7 @@ def test_explicit_tags_keep_qick_compile_time_uniqueness(native_conflict):
 def test_missing_or_incomplete_classification_fails_at_construction(classifier):
     prog = compile_modules(load_soccfg(), [readout(classifier=classifier)])
     with pytest.raises(ValueError, match="classifier missing|GE Post"):
-        v2.shot_sums(prog, [v2.Classify("readout")])
+        v2.product_sums(prog, [v2.Classify("readout")])
 
 
 def test_parallel_readout_emissions_keep_labels_without_changing_admission():
@@ -551,7 +539,7 @@ def test_parallel_readout_emissions_keep_labels_without_changing_admission():
             self.join("default", "second", into="default")
 
     prog = Program(load_soccfg(n_gens=2, n_readouts=2))
-    process = v2.shot_sums(prog, [v2.IQ("first"), v2.IQ("second")])
+    process = v2.product_sums(prog, [v2.IQ("first"), v2.IQ("second")])
     iq = {ch: np.full((1, 2, 1, 2), ch + 1.0) for ch in (0, 1)}
     expected = 2 * np.outer([1, 1, 1, 1, 1, 1], [1, 2, 2, 4, 4, 4])
     np.testing.assert_array_equal(reduce_round(process, iq), expected[None, ...])
@@ -567,7 +555,7 @@ def test_single_tone_mux_classify_resolves_implicit_and_explicit_tone(tone):
             1, 4, 1, 2
         )
     }
-    process = v2.shot_sums(prog, [v2.Classify("readout", tone=tone)])
+    process = v2.product_sums(prog, [v2.Classify("readout", tone=tone)])
     np.testing.assert_array_equal(reduce_round(process, iq), [[3, 1]])
 
 
@@ -579,8 +567,12 @@ def test_single_tone_mux_iq_resolves_implicit_and_explicit_tone():
             [[[[2, 3]], [[4, 5]]], [[[-1, 2]], [[1, -2]]]], dtype=np.float64
         )
     }
-    implicit = reduce_round(v2.shot_sums(prog, [v2.IQ("readout")]), iq)
-    explicit = reduce_round(v2.shot_sums(prog, [v2.IQ("readout", 0)]), iq)
+    implicit = reduce_round(
+        v2.product_sums(prog, [v2.IQ("readout", offset_corrected=False)]), iq
+    )
+    explicit = reduce_round(
+        v2.product_sums(prog, [v2.IQ("readout", 0, offset_corrected=False)]), iq
+    )
     np.testing.assert_array_equal(
         implicit, [[2, 6, 8, 20, 26, 34], [2, 0, 0, 2, -4, 8]]
     )
@@ -597,7 +589,7 @@ def test_single_tone_mux_iq_resolves_implicit_and_explicit_tone():
 def test_multi_tone_mux_requires_tone_and_lists_available_positions(axis):
     prog = compile_modules(mux_soccfg(), [native_mux((4, 1)).build("readout")])
     with pytest.raises(ValueError, match=r"readout.*available tones.*0.*1"):
-        v2.shot_sums(prog, [axis])
+        v2.product_sums(prog, [axis])
 
 
 def test_mux_classify_only_axes_produce_joint_counts():
@@ -613,7 +605,7 @@ def test_mux_classify_only_axes_produce_joint_counts():
             1, 4, 1, 2
         ),
     }
-    process = v2.shot_sums(
+    process = v2.product_sums(
         prog, [v2.Classify("readout", tone=0), v2.Classify("readout", tone=1)]
     )
     np.testing.assert_array_equal(reduce_round(process, iq), [[[1, 2], [1, 0]]])
@@ -629,17 +621,19 @@ def test_iq_axis_sums_and_repeated_read_second_order_features():
         ]
     )
     np.testing.assert_array_equal(
-        reduce_round(v2.shot_sums(prog, [v2.IQ("readout")]), iq),
+        reduce_round(v2.product_sums(prog, [v2.IQ("readout")]), iq),
         [[2, 6, 8, 20, 26, 34], [2, 0, 0, 2, -4, 8]],
     )
-    actual = reduce_round(v2.shot_sums(prog, [v2.IQ("readout"), v2.IQ("readout")]), iq)
+    actual = reduce_round(
+        v2.product_sums(prog, [v2.IQ("readout"), v2.IQ("readout")]), iq
+    )
     expected = np.stack([point.T @ point for point in features])
     assert actual.shape == (2, 6, 6)
     np.testing.assert_array_equal(actual, expected)
     assert actual.dtype == np.float64
 
 
-def test_shot_sums_rejects_read_within_a_forward_jump_scope():
+def test_product_sums_rejects_read_within_a_forward_jump_scope():
     builder = v2.TimelineBuilder(load_soccfg())
     builder.add_loop("depth", 2)
     builder.cond_jump("alternate", "depth", "Z")
@@ -651,10 +645,10 @@ def test_shot_sums_rejects_read_within_a_forward_jump_scope():
 
     error = "ADC 0: trigger inside Jump 'join' is unsupported for read labels"
     with pytest.raises(ValueError, match=f"^{error}$"):
-        v2.shot_sums(builder.build(), [v2.IQ("first")])
+        v2.product_sums(builder.build(), [v2.IQ("first")])
 
 
-def test_shot_sums_resolves_shared_read_after_the_jump_target():
+def test_product_sums_resolves_shared_read_after_the_jump_target():
     builder = v2.TimelineBuilder(load_soccfg())
     builder.add_loop("depth", 2)
     builder.cond_jump("read", "depth", "Z")
@@ -662,7 +656,7 @@ def test_shot_sums_resolves_shared_read_after_the_jump_target():
     builder.label("read")
     builder.emit(readout(), tag="shared")
 
-    reducer = v2.shot_sums(builder.build(), [v2.IQ("shared")])
+    reducer = v2.product_sums(builder.build(), [v2.IQ("shared")])
     iq = np.array([[[[2.0, 3.0]]], [[[4.0, 5.0]]]])
     np.testing.assert_array_equal(
         reduce_round(reducer, {0: iq}), [[1, 2, 3, 4, 6, 9], [1, 4, 5, 16, 20, 25]]
@@ -685,4 +679,4 @@ def test_branch_reads_with_different_weights_cannot_share_a_label(tmp_path) -> N
                 builder.emit(PulseReadout("readout", cfg))
 
     with pytest.raises(ValueError, match=r"choice\[0\].*choice\[1\].*weights"):
-        v2.shot_sums(builder.build(), [v2.IQ("readout")])
+        v2.product_sums(builder.build(), [v2.IQ("readout")])

@@ -129,7 +129,7 @@ def test_host_retains_adapter_record_and_native_load_never_refills_input(
         return record
 
     definition = Adapter(
-        spec=SavingCore.AXES_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=input_form,
         run=run,
         guide=None,

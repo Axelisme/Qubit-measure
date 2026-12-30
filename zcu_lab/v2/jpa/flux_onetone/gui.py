@@ -43,7 +43,7 @@ def _summary_lines(source: JpaFluxOneToneRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=OneToneFluxExp.AXES_SPEC,
+    spec=OneToneFluxExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

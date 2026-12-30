@@ -360,7 +360,7 @@ def _summary_lines(
 
 
 DEFINITION = Adapter(
-    spec=replace(MuxOnetoneExp.AXES_SPEC, save_stem=mux_readout_save_stem),
+    spec=replace(MuxOnetoneExp.RUN_SPEC, save_stem=mux_readout_save_stem),
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

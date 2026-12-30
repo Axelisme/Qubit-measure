@@ -172,7 +172,7 @@ class Host:
 def host(tmp_path: Path, qapp) -> Iterator[Host]:
     producer = NativeProducer()
     definition = Adapter(
-        spec=SavingCore.AXES_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=lambda context: Form(SavingCfg, {}),
         run=run,
         guide=None,
@@ -194,7 +194,7 @@ def host(tmp_path: Path, qapp) -> Iterator[Host]:
     storage = captured.capture_storage()
     metadata = RunMetadata(
         run_id="20261008T000000Z-a1b2c3",
-        experiment=SavingCore.AXES_SPEC.tag,
+        experiment=SavingCore.RUN_SPEC.tag,
         started_at=None,
         finished_at=None,
         completion="complete",

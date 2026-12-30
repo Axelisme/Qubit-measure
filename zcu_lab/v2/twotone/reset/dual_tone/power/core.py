@@ -9,11 +9,17 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.datafile import variable_from_array
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -28,19 +34,24 @@ from zcu_tools.utils.process import SmoothingOptions, SmoothMethod, smooth_signa
 
 from zcu_lab.v2.support import live_heatmap
 
-_TITLE = "Dual-tone reset gains"
-_XLABEL = "Tone 1 gain (a.u.)"
-_YLABEL = "Tone 2 gain (a.u.)"
-_COLOR_LABEL = "|Mean IQ − low-gain corner IQ| (a.u.)"
-
 
 @dataclass(frozen=True)
-class PowerResult:
+class PowerResult(BaseResult):
     """gain in a.u. within [-1, 1] axes and mean complex IQ (gain1, gain2)."""
 
-    gains1: NDArray[np.float64]
-    gains2: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains1: Annotated[NDArray[np.float64], DataMeta("Power1", unit="a.u.")]
+    gains2: Annotated[NDArray[np.float64], DataMeta("Power2", unit="a.u.")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=(
+                "Power1",
+                "Power2",
+            ),
+            unit="a.u.",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True)
@@ -135,17 +146,14 @@ class PowerCfg(ConfigBase):
 class PowerExp(Experiment[PowerResult, PowerCfg]):
     Options: ClassVar[type[PowerAnalyzeOptions]] = PowerAnalyzeOptions
 
-    # Both axes are gains in a.u. -> scale=IDENTITY (default)
-    AXES_SPEC: ClassVar[AxesSpec[PowerResult, PowerCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("gains2", label="Power2", unit="a.u."),  # inner
-            AxesSpec.Axis("gains1", label="Power1", unit="a.u."),  # outer
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[PowerResult, PowerCfg]] = RunSpec(
+        tag="twotone/reset/dual_tone/power",
         result_type=PowerResult,
         cfg_type=PowerCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/dual_tone/power",
+        labber_builder=lambda result: {
+            "data": variable_from_array(result.save(), "Signal")
+        },
     )
 
     def run(self, cfg: PowerCfg, *, context: RunContext) -> PowerResult:
@@ -176,9 +184,13 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         # 2. Display contrast relative to the minimum-gain corner in either scan direction.
         plots = context.plots
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Tone 1 gain (a.u.)",
+            ylabel="Tone 2 gain (a.u.)",
+            title="Dual-tone reset gains",
+        )
         viewer = live_heatmap(ax)
-        fig.colorbar(ax.images[0], ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(ax.images[0], ax=ax, label="|Mean IQ − low-gain corner IQ| (a.u.)")
         ax.grid(False)
 
         @plots.on_plot_thread
@@ -194,7 +206,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         signals_buffer = SignalBuffer((len(gains1), len(gains2)), on_update=update)
 
         # 3. Measure reset response across both tone gains in one FPGA sweep.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -209,7 +221,9 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                 )
             )
             builder.emit(Readout("readout", cfg.readout))
-            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(
+                sched, builder.build(), soc, out=signals_buffer, rounds=cfg.rounds
+            )
 
         return PowerResult(gains1, gains2, signals_buffer.array)
 
@@ -260,7 +274,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
 
         viewer = live_heatmap(ax)
         (image,) = viewer.set(gains1, gains2, np.abs(signals - signals[ref_i, ref_j]))
-        fig.colorbar(image, ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(image, ax=ax, label="|Mean IQ − low-gain corner IQ| (a.u.)")
         ax.grid(False)
         ax.scatter(
             gain1_opt,
@@ -271,10 +285,12 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
             marker="*",
             label=f"Selected gain pair = ({gain1_opt:.4g}, {gain2_opt:.4g}) a.u.",
         )
+        xlabel = "Tone 1 gain (a.u.)"
+        ylabel = "Tone 2 gain (a.u.)"
         ax.set(
-            xlabel=_XLABEL if options.xname is None else f"{options.xname} · {_XLABEL}",
-            ylabel=_YLABEL if options.yname is None else f"{options.yname} · {_YLABEL}",
-            title=_TITLE,
+            xlabel=xlabel if options.xname is None else f"{options.xname} · {xlabel}",
+            ylabel=ylabel if options.yname is None else f"{options.yname} · {ylabel}",
+            title="Dual-tone reset gains",
         )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16))
         fig.tight_layout()

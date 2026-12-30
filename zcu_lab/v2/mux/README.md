@@ -23,11 +23,15 @@ Mux recovery 的初值選擇和缺失或無效 T1 的處理見 [`mux_relax_delay
 | 掃讀出頻率 | [`mux/onetone_flux_local`](onetone_flux_local/guide.md) | [`mux/onetone_flux_global`](onetone_flux_global/guide.md) |
 | 掃 drive 頻率 | [`mux/twotone_flux_local`](twotone_flux_local/guide.md) | [`mux/twotone_flux_global`](twotone_flux_global/guide.md) |
 
-用各 guide 查外層 DC 與內層頻率設定。Analyze 以原始 `tone` index 選 participant，校準目的地由[固定來源的 Fluxdep writeback](../support/measure/README.md#fluxdep-writeback)決定。Native 保留 tone-major IQ；Labber 匯出按第一軸分成各 tone 的二維 logs，讀取端不重組，見 [Labber 的維度限制](../../../lib/zcu_tools/datafile/README.md#labber)。
+用各 guide 查外層 DC 與內層頻率設定。Analyze 以原始 `tone` index 選 participant，校準目的地由[固定來源的 Fluxdep writeback](../support/measure/README.md#fluxdep-writeback)決定。Native 保留 tone-major IQ。`Frequency` 只隨 tone 與頻率點變動，不沿 bias 展開；`DC value` 只隨 tone 與 bias 點變動。Labber 保留兩個獨立的座標 logs，訊號按第一軸分成各 tone 的二維 logs。訊號 log 用點索引，實際頻率和 bias 值查對應的座標 log；異質和非等距格點不重採樣。見 [Labber 的維度限制](../../../lib/zcu_tools/datafile/README.md#labber)。
 
 ## Mux qubit numeric cores
 
-Mux drive scan 用 [`RangeCfg`](../../../lib/zcu_tools/program/v2/sweep.py) 表示各 tone 的端點，點數由實驗共用。各參與 tone 的座標依點配對，不取 Cartesian product。座標與 IQ 陣列按 `tone_indices` 對應原始 tone 位置；partial IQ 的 NaN 不當成已取數。查各 core 的 cfg、`run` 與 `AXES_SPEC`。例如 [`prepare_frequency_scan`](twotone_spectrum/core.py) 和 [`prepare_amplitude_scan`](amp_rabi/core.py) 準備每 tone 的量化格點，不執行取數；[Mux GE guide](singleshot_ge/guide.md#read-the-figures) 分開說明 Live 的 probe row 與 Analyze 的準備態配色。[GE 共用模型診斷](../../../lib/zcu_tools/experiment/README.md#ge-模型診斷)說明診斷圖，名稱由各 core 決定。Lab 的無 GUI 數值 helpers 不經 `support/measure/` 取得資料。
+Mux drive scan 用 [`RangeCfg`](../../../lib/zcu_tools/program/v2/sweep.py) 表示各 tone 的端點，點數由實驗共用。各參與 tone 的座標依點配對，不取 Cartesian product。座標與 IQ 陣列按 `tone_indices` 對應原始 tone 位置；partial IQ 的 NaN 不當成已取數。查各 core 的 cfg、`run` 與存檔宣告。例如 [`prepare_frequency_scan`](twotone_spectrum/core.py) 和 [`prepare_amplitude_scan`](amp_rabi/core.py) 準備每 tone 的量化格點，不執行取數；[Mux GE guide](singleshot_ge/guide.md#read-the-figures) 分開說明 Live 的 probe row 與 Analyze 的準備態配色。[GE 共用模型診斷](../../../lib/zcu_tools/experiment/README.md#ge-模型診斷)說明診斷圖，名稱由各 core 決定。Lab 的無 GUI 數值 helpers 不經 `support/measure/` 取得資料。
+
+## 頻譜的保存與讀回
+
+One-tone、two-tone 頻譜與四種 flux map 都寫 Native major 4，原 tag 與 cfg 版本不變。僅對照本次 Run 的 tone 索引，不依 ADC、頻率或目前的表單重排。連同未完成點的 NaN 保存平均 IQ，不新增 shot sums。四種 flux map 只接受 major 4。完整欄位、單位與 Labber 匯出格點見 [Mux 頻譜的格式變更](../../../docs/storage-format-history/native-v4-mux-spectra.md)。
 
 ## Mux OneTone
 
@@ -57,6 +61,10 @@ Apply 模組列與 slot 列後，slot 指向該 library key，下次開表單沿
 Capture 為 None 時只保留 module 提案，不提 slot 或逐 resonator scalar。
 Adapter 從 Run／Load capture 公開 lookup 取得 `$mux.resonators`，長度須等於完整 N，不是 active K。成功 tone i 以 resonators[i] 提 freq、kappa、ext.theta0 和可 persist 的 route-qualified ext.edelay，每個參數獨立一列。Resonators 長度不符時，保留 readout module 與 capture 可解析的 readout slot 提案，省略逐 resonator scalar，summary 顯示原因。Alias／來源故障仍傳播，不以長度不符掩蓋。
 Prior 同樣只查 capture 的 resonator.ext.edelay，按原始 tone 的 generator／ADC route 比對。`edelay` 單位為 µs，留空時每個 active tone 各自使用有限的 route-matched prior 作 branch seed；沒有匹配時，該 tone 使用內部固定 100 µs 上限作 global 搜尋。明填有限數字時，所有 active tones 共用此 branch seed，0 與負數也有效。Seed 是擬合起點，不是固定 delay。非有限或非數字的 `edelay` 輸入會拒絕整次 FIT。Delay 只有 seeded 或非等距 grid 才可 persist，沿單 tone 政策。無 capture 仍可純計算，非空 Apply 沿既有拒絕。Load 用檔內的參數快照，不讀當前 aliases。Duplicate resonators 不去重，由既有 Apply 的重複 destination 驗證處理。
+
+## 時域與 GE 的保存與讀回
+
+Amp Rabi、Len Rabi、T1、Echo 和 Ramsey 各自保存每個 tone 的同發 IQ 特徵總和，不做跨 tone 外積。Native 從總和還原平均 IQ 和分析所需的矩，不另存平均。原本只有平均的來源仍只有平均。GE 保存 probe off/on 的 raw IQ，Load 後可重做逐 tone 校準。六個入口的 tag、cfg 版本與 Labber 選集不變。各座標、缺測值及 overnight mux 的平均資料見 [Mux 時域的格式變更](../../../docs/storage-format-history/native-v4-mux-time.md)。
 
 ## Mux Ramsey
 

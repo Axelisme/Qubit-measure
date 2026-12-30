@@ -1,7 +1,7 @@
 """Recording analysis/post adapters with distinct named figures and proposals."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
@@ -112,7 +112,7 @@ def saving_run(
 
 
 PaneAdapter = Adapter(
-    spec=replace(SavingCore.AXES_SPEC, tag="test/saving"),
+    spec=SavingCore.RUN_SPEC,
     make_form=saving_form,
     run=saving_run,
     guide=None,

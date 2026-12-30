@@ -6,7 +6,9 @@ Measure relaxation while a fixed-frequency, fixed-gain tone is on.
 
 ## Sequence and key settings
 
-Optional **Reset** → optional **Initial preparation pulse** → no π pulse for g preparation or **g↔e π pulse** for e → **Probe tone** for the swept exposure time → **Readout**.
+Optional **Reset** → optional **Initial preparation pulse** → omit or apply the **g↔e π pulse** → **Probe tone** for the swept exposure time → **Readout**.
+
+Preparation index 0 omits the π pulse and index 1 applies it. Neither index identifies the measured initial state.
 
 - Before Run, use Pulse **Readout** (not Mux) with a classifier under **Advanced**. Linear sorts shots into g/e, circle into g/e/Other, and centroid3 into g/e/f. Without a classifier, or with a circle that has no radius, Run stops before acquisition; obtain a missing radius from [GE Post-Analysis](../ge/guide.md). Calibrate the π pulse before comparing preparations.
 - Check **Probe tone** frequency and gain. **Probe exposure time** is the tone length, not an idle delay. Stop starts at 5 × the stored tone T1, falling back to ordinary T1 and then 30 µs as the time scale. An invalid stored value leaves the required Stop blank. **Relax delay** is separate: it starts at 5 × ordinary T1 (150 µs if absent; blank if invalid) and is not shortened automatically by reset.
@@ -26,6 +28,6 @@ If the saved table is missing, cannot be inverted, or gives a nonfinite value at
 
 Writeback proposes T1 under the probe tone in µs at `$qubit.ext.t1_with_tone`. After Apply, the fixed-tone, tone gain, and tone frequency forms use five times the saved value as their [initial exposure Stop](../../measure-authoring.md#t1-與等待). This starting window may miss the tail. Check the last points of both preparations and extend Stop if either trace is still changing. Ordinary `$qubit.t1` is not updated.
 
-Load refuses files that do not name their classes, including those saved before 2026-12-27, and leaves them unchanged. See [the format change](../../../../docs/storage-format-history/2026-12-27-t1-readout-classes.md).
+Save writes [Native major 4](../../../../docs/storage-format-history/2026-12-29-singleshot-rabi-t1-native-v4.md). Load requires the recorded class labels. It rejects files without them and leaves the original unchanged.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

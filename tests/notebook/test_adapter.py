@@ -136,7 +136,9 @@ def test_post_analyze_uses_the_supplied_primary_and_keeps_its_own_record() -> No
     other_source = RunRecord(cfg=_Cfg(), result=7.0)
     current = experiment.analyze(_Options(weights=[1.0]), source=other_source)
 
-    post = experiment.post_analyze(primary, _Options(weights=[4.0]))
+    options = _Options(weights=[4.0])
+    post = experiment.post_analyze(primary, options)
+    options.weights[0] = 9.0
 
     assert post.primary is primary
     assert post.source is source

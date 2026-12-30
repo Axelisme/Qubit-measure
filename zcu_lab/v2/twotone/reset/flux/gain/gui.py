@@ -60,7 +60,7 @@ def _summary_lines(source: RunRecord[GainCfg, GainResult]) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=GainExp.AXES_SPEC,
+    spec=GainExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

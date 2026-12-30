@@ -80,7 +80,7 @@ def SavingAdapter_run(
 
 
 SavingAdapter = Adapter(
-    spec=SavingCore.AXES_SPEC,
+    spec=SavingCore.RUN_SPEC,
     make_form=SavingAdapter_make_form,
     run=SavingAdapter_run,
     guide=None,
@@ -166,7 +166,18 @@ class NativeSaveSession:
 
 @contextmanager
 def native_save_session(
-    tmp_path: Path, qapp: QApplication
+    tmp_path: Path,
+    qapp: QApplication,
+    *,
+    adapter: Adapter[
+        SavingCfg,
+        SavingResult,
+        PaneParams,
+        PaneSummary,
+        PaneParams,
+        PostSummary,
+        SavingCfg,
+    ] = AnalysisSavingAdapter,
 ) -> Generator[NativeSaveSession]:
     entry = ResultEntry.create(
         "original", result_root=tmp_path / "result", database_root=tmp_path / "Database"
@@ -184,7 +195,7 @@ def native_save_session(
     record = RunRecord(cfg, SavingCore().run(cfg, context=None))
     metadata = RunMetadata(
         run_id="20261008T000000Z-a1b2c3",
-        experiment=SavingCore.AXES_SPEC.tag,
+        experiment=adapter.experiment_tag,
         started_at="2026-10-08T00:00:00+00:00",
         finished_at="2026-10-08T00:01:00+00:00",
         completion="complete",
@@ -206,8 +217,8 @@ def native_save_session(
         "tab",
         Session(
             adapter_name="saving",
-            adapter=AnalysisSavingAdapter,
-            cfg=make_form(SavingAdapter.make_form(FormContext(None)), state=state),
+            adapter=adapter,
+            cfg=make_form(adapter.make_form(FormContext(None)), state=state),
         ),
     )
     service = SaveService(

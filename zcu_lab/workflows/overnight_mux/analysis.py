@@ -18,7 +18,6 @@ from zcu_lab.v2.mux.t1.core import MuxT1Result
 from zcu_lab.v2.support.mux import MuxFitFailure
 from zcu_lab.v2.support.mux_coherence import (
     MuxCoherenceResult,
-    validate_coherence_result,
 )
 
 
@@ -85,7 +84,7 @@ def analyze_mux_t2echo(
     Detunes do not select fringes: overnight uses the decay model. No input
     mutation, plotting, acceptance threshold or I/O occurs.
     """
-    validate_coherence_result(result)
+    result.validate()
     return tuple(
         _fit_participant(int(index), result.times[1:], signal[1:], kind="Coherence")
         for index, signal in zip(result.tone_indices, result.signals, strict=True)

@@ -5,9 +5,9 @@ from typing import Any, ClassVar, Generic, TypeVar
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.plotting.plots import Plots
 
-from .axes_spec import AxesSpec, GroupedAxesSpec
 from .context import RunContext
 from .records import RunRecord
+from .run_spec import RunSpec
 
 T_Result = TypeVar("T_Result")
 T_Config = TypeVar("T_Config", bound=ConfigBase)
@@ -17,13 +17,13 @@ class Experiment(Generic[T_Result, T_Config]):
     """Declare acquisition and optional analysis without retaining run state.
 
     Subclasses implement run and whichever analysis stages they support.
-    Unimplemented operations raise NotImplementedError. AXES_SPEC maps records
-    for external persistence functions; None means persistence is unavailable.
+    Unimplemented operations raise NotImplementedError. RUN_SPEC declares
+    the experiment identity and Native major 4 storage contract.
     Hosts own records, plots, hardware lifetimes and file paths.
     """
 
-    #: Single/grouped mapping of Result and cfg, or None without persistence.
-    AXES_SPEC: ClassVar[AxesSpec[Any, Any] | GroupedAxesSpec[Any, Any] | None] = None
+    #: Named-array persistence declaration, or None without persistence.
+    RUN_SPEC: ClassVar[RunSpec[Any, Any] | None] = None
 
     def run(self, cfg: T_Config, /, *, context: RunContext) -> T_Result:
         """Acquire a Result from positional cfg using this operation's context.
@@ -57,3 +57,10 @@ class Experiment(Generic[T_Result, T_Config]):
         The base provides no post-analysis or retained result.
         """
         raise NotImplementedError("Experiment does not implement post_analyze")
+
+
+def persistence_spec(
+    core: type[Experiment[T_Result, T_Config]],
+) -> RunSpec[T_Result, T_Config] | None:
+    """Return the core's typed declaration, or None if saving is unsupported."""
+    return core.RUN_SPEC

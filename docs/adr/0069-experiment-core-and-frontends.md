@@ -56,9 +56,9 @@ status: accepted
 
 ## Experiment tag 與 adapter
 
-**規則。** 實驗用 `AXES_SPEC.tag` 宣告持久身分，GUI adapter 從同一 spec 轉接。框架只讀 adapter 的公開 tag，不取得具體實驗類，也不從泛型推回類別。
+**規則。** 實驗用 `RUN_SPEC.tag` 宣告持久身分。GUI adapter 從同一份宣告取得 tag。框架只讀 adapter 的公開 tag，不取得具體實驗類，也不從泛型推回類別。
 
-**依據。** 使用者於 2026-10-16 確認沿用；原裁定日期本文沒有記。經 adapter 存取可讓框架不依賴實驗類別。Tag 如何參與保存和還原見 [ADR-0063](0063-persistence-ownership.md#歷史-load-與-cfg-版本)〈歷史 Load 與 cfg 版本〉。
+**依據。** 使用者 2026-10-16 確認沿用 adapter 轉接，讓框架不依賴實驗類別。使用者 2026-12-29 裁定全部實驗使用 `RunSpec`，換保存格式不換身分。Tag 如何參與保存和還原見 [ADR-0063](0063-persistence-ownership.md#歷史-load-與-cfg-版本)〈歷史 Load 與 cfg 版本〉。
 
 ## 顯式 cfg 與裝置環境
 

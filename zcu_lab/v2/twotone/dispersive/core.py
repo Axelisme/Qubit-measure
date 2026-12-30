@@ -20,11 +20,10 @@ from zcu_tools.analysis.fitting.resonance import (
 )
 from zcu_tools.analysis.fitting.resonance.base import remove_background
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -39,15 +38,22 @@ from zcu_lab.v2.support import live_line
 
 
 @dataclass(frozen=True)
-class DispersiveResult:
+class DispersiveResult(BaseResult):
     """Readout frequencies in MHz and mean IQ shaped (2, Nfreq).
 
-    The fixed branch axis labels 0/1 without/with the qubit preparation pulse;
-    these labels do not certify pure ground/excited populations.
+    The branches are without, then with the qubit preparation pulse; this does
+    not certify pure ground/excited populations.
     """
 
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "data",
+            dims=(Dim("Amplitude", labels=("Pulse off", "Pulse on")), "Frequency"),
+            unit="a.u.",
+        ),
+    ]
 
 
 @validated_dataclass(frozen=True)
@@ -161,18 +167,12 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
     Options: ClassVar[type[DispersiveAnalyzeOptions]] = DispersiveAnalyzeOptions
 
     # inner freqs stores MHz on disk (disk Hz) -> scale=1e6; outer ge index -> IDENTITY
-    AXES_SPEC: ClassVar[AxesSpec[DispersiveResult, DispersiveCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis(
-                values=(0, 1), label="Amplitude", unit="None", dtype=np.int64
-            ),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[DispersiveResult, DispersiveCfg]] = RunSpec(
+        tag="twotone/ge/dispersive",
         result_type=DispersiveResult,
         cfg_type=DispersiveCfg,
         cfg_schema_version="3.0",
-        tag="twotone/ge/dispersive",
+        labber_variables=("data",),
     )
 
     def run(
@@ -237,7 +237,7 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
         )
 
         # 3. Sweep readout frequency for both preparations in the same FPGA program.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -251,7 +251,7 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
                 builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
             builder.emit(PulseReadout("readout", cfg.readout, freq=freq_param))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         return DispersiveResult(freqs=freqs, signals=signals_buffer.array)
 

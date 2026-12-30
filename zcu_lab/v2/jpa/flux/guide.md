@@ -17,7 +17,7 @@ For tab setup, refreshing sources, applying and saving, see [`zcu_lab/v2/operato
 
 The score divides g/e IQ-center separation by the pooled width along the separation axis. **IQ shape penalty** downweights unequal widths or skew. This is not assignment fidelity or state population.
 
-Live and Analyze connect the measured scores. Analyze overlays a dashed Gaussian smooth with a standard deviation of one scan step and marks the sampled bias at its peak. The smooth is not a fit. There is no shot SEM for this score. If the loaded cfg is missing, the axis shows native units rather than assuming A or V.
+Live and Analyze connect the measured scores. Analyze overlays a dashed Gaussian smooth with a standard deviation of one scan step. Only measured points contribute to the smooth and can be selected as its peak. Gaps stay blank. If no finite score is available, Analyze does not propose a bias. The smooth is not a fit. There is no shot SEM for this score. If the loaded cfg is missing, the axis shows native units rather than assuming A or V.
 
 ## Next step
 

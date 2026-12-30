@@ -10,16 +10,15 @@ from matplotlib.ticker import FuncFormatter, LogLocator
 from numpy.typing import NDArray
 from pydantic import Field, field_validator
 from zcu_tools.analysis.readout_tuning import (
+    FIVE_READ_STATISTICS,
     ReadoutTuningAnalysis,
     analyze_readout_tuning,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import LogSweepCfg, Pulse, PulseReadout, TimelineBuilder
 
@@ -34,15 +33,18 @@ from zcu_lab.v2.support.readout_tuning import (
 
 
 @dataclass(frozen=True)
-class ReadoutTunePowerResult:
+class ReadoutTunePowerResult(BaseResult):
     """Actual gains in a.u. (cells,) and the pooled IQ sums (cells, 56).
 
     Both arrays are float64. Sums of normalized IQ follow readout_tuning_sums
     order, starting with the completed block count; unmeasured rows are NaN.
     """
 
-    gains: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta("sums", dims=("Gain", Dim("Statistic", labels=FIVE_READ_STATISTICS))),
+    ]
 
 
 @dataclass(frozen=True)
@@ -110,21 +112,11 @@ class ReadoutTunePowerCfg(ConfigBase):
 class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg]):
     """Measure repeated-read IQ sums as a function of single-tone readout gain."""
 
-    AXES_SPEC: ClassVar[AxesSpec[ReadoutTunePowerResult, ReadoutTunePowerCfg]] = (
-        AxesSpec(
-            axes=(
-                AxesSpec.Axis(
-                    label="Statistic", unit="", values=tuple(range(SUM_COUNT))
-                ),
-                AxesSpec.Axis("gains", label="Gain", unit="a.u."),
-            ),
-            z=AxesSpec.Z("sums", label="Five-read sums", unit="", dtype=np.float64),
-            result_type=ReadoutTunePowerResult,
-            cfg_type=ReadoutTunePowerCfg,
-            tag="readout_tune_power",
-            data_variable=DataVariable("sums"),
-            cfg_schema_version="4.1",
-        )
+    RUN_SPEC: ClassVar[RunSpec[ReadoutTunePowerResult, ReadoutTunePowerCfg]] = RunSpec(
+        tag="readout_tune_power",
+        result_type=ReadoutTunePowerResult,
+        cfg_type=ReadoutTunePowerCfg,
+        cfg_schema_version="4.1",
     )
 
     def run(
@@ -177,11 +169,12 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         )
         update(buffer.array)
         fig.show()
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 program,
                 context.soc,
+                out=buffer,
                 rounds=cfg.rounds,
                 reducer=tuning_reducer(cfg.readout.ro_ch),
             )

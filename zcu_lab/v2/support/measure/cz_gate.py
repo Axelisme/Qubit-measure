@@ -22,9 +22,6 @@ from zcu_tools.program.v2 import CZGate, ModuleCfgFactory
 
 from .paired_qubits import CapturedQubits
 
-_GATE_SLOT = "$coupler.module.cz"
-_GATE_TARGET = "$coupler.cz"
-
 
 def captured_cz_gate(
     ctx: FormContext,
@@ -60,17 +57,18 @@ def captured_cz_gate(
     if hide_swept_frequency:
         # ADR-0073: Hide both Run-overwritten carriers without copying the ref.
         seeds = {"pulse_qubit1.freq": Hidden(0.0), "pulse_qubit2.freq": Hidden(0.0)}
-    if ctx.has(_GATE_SLOT):
-        gate = parameters.library.module_spec(parameters.library_key(_GATE_SLOT))
+    slot = "$coupler.module.cz"
+    if ctx.has(slot):
+        gate = parameters.library.module_spec(parameters.library_key(slot))
         if not isinstance(gate, CZGateSpec):
-            raise ValueError(f"{_GATE_SLOT} must provide a gate/cz, got {gate.type!r}")
+            raise ValueError(f"{slot} must provide a gate/cz, got {gate.type!r}")
         for position, actual, expected in (
             ("qubit1", gate.qubit1, qubits.qubit1),
             ("qubit2", gate.qubit2, qubits.qubit2),
         ):
             if actual != expected:
                 raise ValueError(
-                    f"{_GATE_SLOT}: {position} names {actual!r}; "
+                    f"{slot}: {position} names {actual!r}; "
                     f"expected ${position}={expected!r}"
                 )
     elif cosine_fallback:
@@ -85,7 +83,7 @@ def captured_cz_gate(
             set=seeds,
             bindings={"qubit1": qubits.qubit1, "qubit2": qubits.qubit2},
         )
-    return Slot(_GATE_SLOT, set=seeds)
+    return Slot(slot, set=seeds)
 
 
 def cz_frequency_range(ctx: FormContext, *, cycles: float, expts: int) -> Range:
@@ -97,13 +95,13 @@ def cz_frequency_range(ctx: FormContext, *, cycles: float, expts: int) -> Range:
     it checks that the slot holds a CZ gate.
     """
     parameters = ctx.parameters
-    if parameters is None or not ctx.has(_GATE_SLOT):
+    if parameters is None or not ctx.has("$coupler.module.cz"):
         return Range(None, None, expts)
     waveforms = _gate_waveforms(parameters)
     if any(isinstance(waveform, ArbWaveformSpec) for waveform in waveforms):
         return Range(None, None, expts)
     # Both pulses of a CZ gate have the same frequency and length.
-    pulse = f"{_GATE_SLOT}.pulse_qubit1"
+    pulse = "$coupler.module.cz.pulse_qubit1"
     return Range.around(f"{pulse}.freq", f"{cycles} / {pulse}.waveform.length", expts)
 
 
@@ -112,10 +110,10 @@ def cz_drive_frequency(ctx: FormContext) -> Expr | None:
 
     Call captured_cz_gate first: it checks that the slot holds a CZ gate.
     """
-    if not ctx.has(_GATE_SLOT):
+    if not ctx.has("$coupler.module.cz"):
         return None
     # Both pulses of a CZ gate have the same frequency.
-    return Expr(f"{_GATE_SLOT}.pulse_qubit1.freq")
+    return Expr("$coupler.module.cz.pulse_qubit1.freq")
 
 
 def cz_probe_frequency_range(
@@ -126,9 +124,9 @@ def cz_probe_frequency_range(
     Both endpoints stay blank without $coupler.module.cz. Call captured_cz_gate
     first: it checks that the slot holds a CZ gate.
     """
-    if not ctx.has(_GATE_SLOT):
+    if not ctx.has("$coupler.module.cz"):
         return Range(None, None, expts)
-    return Range.around(f"{_GATE_SLOT}.pulse_qubit1.freq", halfwidth, expts)
+    return Range.around("$coupler.module.cz.pulse_qubit1.freq", halfwidth, expts)
 
 
 def cz_probe_gain_scale(ctx: FormContext) -> float:
@@ -138,7 +136,7 @@ def cz_probe_gain_scale(ctx: FormContext) -> float:
     spectroscopy dip in two, so it starts at half its gains. An inline gate
     starts at 1, because its gains are entered for the probe itself.
     """
-    return 0.5 if ctx.has(_GATE_SLOT) else 1.0
+    return 0.5 if ctx.has("$coupler.module.cz") else 1.0
 
 
 def scale_cz_gains(gate: CZGate.Cfg, scale: float) -> CZGate.Cfg:
@@ -163,7 +161,7 @@ def cz_duration_range(ctx: FormContext, *, expts: int) -> Range:
     captured_cz_gate first: it checks that the slot holds a CZ gate.
     """
     parameters = ctx.parameters
-    if parameters is None or not ctx.has(_GATE_SLOT):
+    if parameters is None or not ctx.has("$coupler.module.cz"):
         return Range(None, None, expts)
     waveforms = _gate_waveforms(parameters)
     if any(isinstance(waveform, ArbWaveformSpec) for waveform in waveforms):
@@ -179,7 +177,9 @@ def cz_duration_range(ctx: FormContext, *, expts: int) -> Range:
             # QICK rejects a flat part shorter than three generator clock cycles.
             start = max(start, float(ramp.length) + 0.01)
     # Both pulses of a CZ gate have the same length.
-    return Range(start, Expr(f"3 * {_GATE_SLOT}.pulse_qubit1.waveform.length"), expts)
+    return Range(
+        start, Expr("3 * $coupler.module.cz.pulse_qubit1.waveform.length"), expts
+    )
 
 
 def cz_scale_range(ctx: FormContext, *, expts: int) -> Range:
@@ -190,18 +190,19 @@ def cz_scale_range(ctx: FormContext, *, expts: int) -> Range:
     $coupler.module.cz. Call captured_cz_gate first: it checks that the slot holds
     a CZ gate.
     """
-    if not ctx.has(_GATE_SLOT):
+    if not ctx.has("$coupler.module.cz"):
         return Range(None, None, expts)
-    qubit1, qubit2 = (f"abs({_GATE_SLOT}.pulse_qubit{n}.gain)" for n in (1, 2))
+    qubit1, qubit2 = (f"abs($coupler.module.cz.pulse_qubit{n}.gain)" for n in (1, 2))
     # The 0.5 only avoids 1 / 0: gains below it can always reach 1.5.
     return Range(0.0, Expr(f"min(1.5, 1 / max({qubit1}, {qubit2}, 0.5))"), expts)
 
 
 def _gate_waveforms(parameters: DocumentSetCapture) -> tuple[WaveformSpec, ...]:
     """Return the Qubit1 and Qubit2 envelopes of the captured CZ gate."""
-    gate = parameters.library.module_spec(parameters.library_key(_GATE_SLOT))
+    slot = "$coupler.module.cz"
+    gate = parameters.library.module_spec(parameters.library_key(slot))
     if not isinstance(gate, CZGateSpec):
-        raise ValueError(f"{_GATE_SLOT} must provide a gate/cz, got {gate.type!r}")
+        raise ValueError(f"{slot} must provide a gate/cz, got {gate.type!r}")
     return tuple(
         _resolved_waveform(parameters, pulse.waveform)
         for pulse in (gate.pulse_qubit1, gate.pulse_qubit2)
@@ -267,17 +268,18 @@ def cz_gate_writeback_items(
                 },
             }
         )
+    target = "$coupler.cz"
     return (
         ModuleWriteback(
-            target_name=_GATE_TARGET,
+            target_name=target,
             description=description,
             proposal=spec,
             **initial_selection,
         ),
         ParameterWriteback(
-            target_name=_GATE_SLOT,
+            target_name="$coupler.module.cz",
             description="Select CZ gate for downstream experiments",
-            proposed_value=parameters.library_key(_GATE_TARGET),
+            proposed_value=parameters.library_key(target),
             **initial_selection,
         ),
     )

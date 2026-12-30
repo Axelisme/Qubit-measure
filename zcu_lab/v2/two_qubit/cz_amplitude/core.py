@@ -15,14 +15,12 @@ from pydantic import Field, model_validator
 from qick import QickConfig
 from zcu_tools.analysis.fitting import FitQuality
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -56,6 +54,7 @@ from zcu_lab.v2.support.rabi_duration import (
     fit_duration_rates,
 )
 
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 from .._target_state import (
     TargetState,
@@ -67,15 +66,22 @@ from .._value_text import with_error
 
 
 @dataclass(frozen=True)
-class CZAmplitudeResult:
-    """Common gain multipliers (Ns,) and terminal counts (Ns, 3, 3).
+class CZAmplitudeResult(BaseResult):
+    """Common gain multipliers (Ns,) and terminal counts (Ns, C1, C2).
 
     The last two stats axes are the saved terminal classes of Qubit1 and Qubit2. Unmeasured
     points are NaN. Counts are float64 totals, not normalized probabilities.
     """
 
-    scales: NDArray[np.float64]
-    stats: PairStats
+    scales: Annotated[NDArray[np.float64], DataMeta("Common gain scale")]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=("Common gain scale", "Terminal Qubit1", "Terminal Qubit2"),
+            unit="count",
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -236,21 +242,6 @@ class CZAmplitudeCfg(ConfigBase):
         return self
 
 
-def restore_result(data: GroupedLoadData[CZAmplitudeCfg]) -> CZAmplitudeResult:
-    """Restore summed counts with their gain multiplier axis from a native file.
-
-    Files without sums or saved readout classes raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    return CZAmplitudeResult(
-        scales=sums.axes[2].astype(np.float64),
-        stats=PairStats(
-            sums.z, classes=data.run_values.readout_classes("stats.classes")
-        ),
-    )
-
-
 def _build_program(
     cfg: CZAmplitudeCfg,
     scales: NDArray[np.float64],
@@ -304,37 +295,15 @@ def _build_program(
 class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
     """Scan the common gain multiplier of both CZ drives for one target state."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[CZAmplitudeResult, CZAmplitudeCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="sums",
-                    axes=(
-                        VariableAxisSpec.generated_arange(
-                            label="terminal_qubit2", unit=""
-                        ),
-                        VariableAxisSpec.generated_arange(
-                            label="terminal_qubit1", unit=""
-                        ),
-                        VariableAxisSpec(
-                            label="Common gain scale", unit="", field_name="scales"
-                        ),
-                    ),
-                    z=VariableZSpec(
-                        field_name="stats.sums",
-                        label="Joint class counts",
-                        unit="",
-                        dtype=np.float64,
-                    ),
-                ),
-            ),
-            result_type=CZAmplitudeResult,
-            cfg_type=CZAmplitudeCfg,
-            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-            cfg_schema_version="8.2",
-            tag="two_qubit/cz_amplitude",
-            result_builder=restore_result,
-        )
+    RUN_SPEC: ClassVar[RunSpec[CZAmplitudeResult, CZAmplitudeCfg]] = RunSpec(
+        tag="two_qubit/cz_amplitude",
+        result_type=CZAmplitudeResult,
+        cfg_type=CZAmplitudeCfg,
+        cfg_schema_version="8.2",
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Common gain scale", "", result.scales),
+        ),
     )
 
     def run(self, config: CZAmplitudeCfg, *, context: RunContext) -> CZAmplitudeResult:
@@ -378,11 +347,12 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 context.soc,
+                out=buffer,
                 reducer=reducer,
                 rounds=config.rounds,
                 options=RunOptions(),

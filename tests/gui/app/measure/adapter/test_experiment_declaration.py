@@ -20,7 +20,7 @@ def test_adapter_restores_from_the_declaration_without_constructing_core(
             raise AssertionError("Restoring a declaration must not construct a core")
 
     definition = Adapter(
-        spec=NeedsArgs.AXES_SPEC,
+        spec=NeedsArgs.RUN_SPEC,
         make_form=SavingAdapter.make_form,
         run=SavingAdapter.run,
         guide=None,

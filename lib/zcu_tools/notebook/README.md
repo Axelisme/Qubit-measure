@@ -19,9 +19,9 @@ fit = exp.analyze(T1Exp.Options(skip=3), source=source)  # 範例：略過開頭
 path = exp.save(destination, source=source, unique=True)
 ```
 
-`run` 回傳 `RunRecord`；分析用實驗的 Options，如 `T1Exp.Options`，不能省略。`analyze` 和單檔 `save` 省略 `source` 時使用最近一次成功 Run／Load；沒有 record 就拒絕。分析歷史資料不替換 `last_run`，也不換掉下次 save 的預設來源。`save` 是 Labber 匯出，`unique=True` 才選用不碰撞的檔名，回傳實際 `Path`。未實作 Analyze／Post 或核心未宣告儲存 `AXES_SPEC` 時，相應入口不支援該操作。
+`run` 回傳 `RunRecord`；分析用實驗的 Options，如 `T1Exp.Options`，不能省略。`analyze` 和單檔 `save` 省略 `source` 時使用最近一次成功 Run／Load；沒有 record 就拒絕。分析歷史資料不替換 `last_run`，也不換掉下次 save 的預設來源。`save` 是 Labber 匯出，`unique=True` 才選用不碰撞的檔名，回傳實際 `Path`。未實作 Analyze／Post 或核心未宣告 `RUN_SPEC` 時，相應入口不支援該操作。
 
-沒有硬體也可用 `NotebookAdapter()(core)` 對 native `data.h5` 執行 `load(Path(...))` 再分析。[Experiment 的讀寫規格](../experiment/README.md#讀寫明確路徑)說明單一與多變數結果如何還原、何時發出 `CfgUnavailableWarning` 而保留 `cfg=None` 的 record。一般 T1 的 Analyze 只需要資料，仍可分析；單檔 Labber `save` 則要有 cfg。舊 Labber 檔先用歷史 checkout 對副本做[離線遷移](../../../docs/storage-migration.md)，不讓 `load` 在執行期 fallback。
+沒有硬體也可用 `NotebookAdapter()(core)` 對 Native 4 的 `data.h5` 執行 `load(Path(...))` 再分析。[Experiment 的讀寫規格](../experiment/README.md#讀寫明確路徑)說明單一與多變數結果如何還原、何時發出 `CfgUnavailableWarning` 而保留 `cfg=None` 的 record。一般 T1 的 Analyze 只需要資料，仍可分析；單檔 Labber `save` 則要有 cfg。`load` 不解讀 Labber，也不接受 [Native 3 舊檔](../../../migrations/README.md#convert-native-major-3-to-major-4)。
 
 主執行緒的 `core.run` 暫時接管 SIGINT。第一次請求合作式停止，作者可回傳已收的資料；第二次或逾時拋 `KeyboardInterrupt`。`NotebookAdapter(interrupt_timeout=10.0)` 設等待秒數，必須正且有限。離開 core 後撤銷 timer 並還原 handler；其他執行緒不接管。
 

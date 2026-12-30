@@ -27,11 +27,11 @@ from zcu_tools.experiment.acquisition import (
     new_run_id,
 )
 from zcu_tools.experiment.artifacts import AnalysisDocument
-from zcu_tools.experiment.axes_spec import AxesSpec, GroupedAxesSpec
-from zcu_tools.experiment.base import Experiment
+from zcu_tools.experiment.base import Experiment, persistence_spec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.native_persistence import load_run_with_metadata, save_labber
 from zcu_tools.experiment.records import AnalysisRecord, PostAnalysisRecord, RunRecord
+from zcu_tools.experiment.run_spec import RunSpec
 from zcu_tools.experiment.scope import Scope
 from zcu_tools.experiment.stop_signal import StopSignal
 from zcu_tools.notebook.plotting import NotebookPlotHost, finish_failed_plots
@@ -380,8 +380,8 @@ class NotebookExperiment(Generic[CoreT]):
         No hardware is required. Return the core RunRecord, including cfg=None
         and its warning when historical cfg is incompatible. Successful load
         clears analysis, presentation references and acquisition evidence;
-        failure retains all prior results. The default core loader accepts
-        Native Runs only. For historical imports, see migrations/README.md.
+        failure retains all prior results. Only Native major 4 is accepted.
+        For Labber logs and older Native files, see migrations/README.md.
         """
         record = load_run_with_metadata(source, spec=self._declared_spec())
         self._last_run = record
@@ -395,10 +395,12 @@ class NotebookExperiment(Generic[CoreT]):
 
     def _declared_spec(
         self: NotebookExperiment[Experiment[ResultT, CfgT]],
-    ) -> AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT]:
-        spec = self._core.AXES_SPEC
+    ) -> RunSpec[ResultT, CfgT]:
+        spec = persistence_spec(type(self._core))
         if spec is None:
-            raise NotImplementedError(f"{type(self._core).__name__} has no AXES_SPEC")
+            raise NotImplementedError(
+                f"{type(self._core).__name__} has no persistence declaration"
+            )
         return spec
 
     def save_run(
@@ -428,7 +430,7 @@ class NotebookExperiment(Generic[CoreT]):
         Named figures create PNGs/copies, analysis supplies
         JSON-safe pane results, and comment remains raw user text. A returned SavedRun can
         explicitly rewrite the same run after later adapter operations.
-        core.AXES_SPEC.save_stem receives captured SaveContext on each save.
+        The declaration’s save_stem receives captured SaveContext on each save.
         Its result is used verbatim. The default joins dotted tag, resolved
         names (if any), and full run_id.
         Callback failures or invalid stems propagate; no prefix is appended.

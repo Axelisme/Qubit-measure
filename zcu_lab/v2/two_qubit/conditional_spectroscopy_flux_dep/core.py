@@ -12,14 +12,13 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -54,11 +53,12 @@ from .._coupler_alignment import (
     align_coupler_flux,
 )
 from .._coupler_bias import BiasDisplay, bias_before_run, bias_display
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
-class SpectroscopyFluxDepResult:
+class SpectroscopyFluxDepResult(BaseResult):
     """Unnormalized float64 counts (D, 2, 2, F, C1, C2) with their D biases and F RFs.
 
     dc_values are the biases in the source's own unit, in scan order;
@@ -68,9 +68,23 @@ class SpectroscopyFluxDepResult:
     survive cancellation; unmeasured points stay NaN. No shots or IQ are retained.
     """
 
-    dc_values: NDArray[np.float64]
-    frequencies: NDArray[np.float64]
-    stats: PairStats
+    dc_values: Annotated[NDArray[np.float64], DataMeta("DC source value", unit="a.u.")]
+    frequencies: Annotated[NDArray[np.float64], DataMeta("Probe frequency", unit="MHz")]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                "DC source value",
+                Dim("Prepared Qubit1", labels=("g", "e")),
+                Dim("Prepared Qubit2", labels=("g", "e")),
+                "Probe frequency",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 class SpectroscopyFluxDepCfg(ConfigBase):
@@ -204,27 +218,6 @@ class SpectroscopyFluxDepCfg(ConfigBase):
         return self
 
 
-def restore_result(
-    data: GroupedLoadData[SpectroscopyFluxDepCfg],
-) -> SpectroscopyFluxDepResult:
-    """Restore summed counts with their bias and frequency axes from a native file.
-
-    Files without counts or their class labels raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    classes = data.run_values.readout_classes("stats.classes")
-    return SpectroscopyFluxDepResult(
-        dc_values=sums.axes[5].astype(np.float64),
-        frequencies=sums.axes[2].astype(np.float64),
-        stats=PairStats(sums.z, classes=classes),
-    )
-
-
-_STATES = ("gg", "ge", "eg", "ee")  # Prepared Qubit1, Qubit2 in count order.
-_RETURNS = ("ee", "eg", "ge", "gg")  # What the double Xπ makes of each state.
-
-
 def _draw_maps(
     plots: Plots,
     dc_values: NDArray[np.float64],
@@ -235,7 +228,7 @@ def _draw_maps(
 ) -> tuple[Figure, Callable[[NDArray[np.float64]], None]]:
     """Create the empty 2 × 2 maps and return them with the function that fills them.
 
-    That function takes the (4, D, F) return probabilities in _STATES order. It
+    That function takes the (4, D, F) return probabilities in gg, ge, eg, ee order. It
     subtracts each bias spectrum's median, leaves NaN blank and sets one color
     scale for all four maps.
     """
@@ -250,7 +243,10 @@ def _draw_maps(
     )
     fig.suptitle("Conditional spectroscopy versus coupler bias", fontsize=15)
     viewers = []
-    for ax, state, back in zip(fig.axes, _STATES, _RETURNS, strict=True):
+    # Prepared Qubit1, Qubit2 in count order.
+    states = ("gg", "ge", "eg", "ee")
+    # Two Xπ pulses flip both bits before readout.
+    for ax, state, back in zip(fig.axes, states, reversed(states), strict=True):
         ax.set_title(f"{state} → P({back})")
         ax.grid(False)
         viewers.append(live_heatmap(ax, clim=(0, 1), cmap="viridis"))
@@ -311,51 +307,20 @@ class SpectroscopyFluxDepExp(
 ):
     """Follow the transitions that start from gg, ge, eg and ee over the coupler bias."""
 
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[SpectroscopyFluxDepResult, SpectroscopyFluxDepCfg]
-    ] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="Probe frequency",
-                        unit="Hz",
-                        field_name="frequencies",
-                        scale=1e6,
-                    ),
-                    VariableAxisSpec(
-                        label="Prepared Qubit2",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Prepared Qubit1",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="DC source value", unit="a.u.", field_name="dc_values"
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Joint class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
+    RUN_SPEC: ClassVar[RunSpec[SpectroscopyFluxDepResult, SpectroscopyFluxDepCfg]] = (
+        RunSpec(
+            tag="two_qubit/conditional_spectroscopy_flux_dep",
+            result_type=SpectroscopyFluxDepResult,
+            cfg_type=SpectroscopyFluxDepCfg,
+            cfg_schema_version="1.1",
+            labber_builder=lambda result: count_variables(
+                result.stats,
+                Axis("DC source value", "a.u.", result.dc_values),
+                Axis("Prepared Qubit1", "", np.arange(2)),
+                Axis("Prepared Qubit2", "", np.arange(2)),
+                Axis("Probe frequency", "Hz", result.frequencies * 1e6),
             ),
-        ),
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-        result_type=SpectroscopyFluxDepResult,
-        cfg_type=SpectroscopyFluxDepCfg,
-        cfg_schema_version="1.1",
-        tag="two_qubit/conditional_spectroscopy_flux_dep",
-        result_builder=restore_result,
+        )
     )
 
     def run(
@@ -464,8 +429,8 @@ class SpectroscopyFluxDepExp(
             dtype=np.float64,
             on_update=convert_new_biases,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for dc_value, step in sched.scan("dc", dc_values.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, dc_value, step in sched.scan("dc", dc_values.tolist()):
                 set_flux(
                     context.devices[config.dc_device],
                     dc_value,
@@ -476,6 +441,7 @@ class SpectroscopyFluxDepExp(
                     step,
                     prog,
                     context.soc,
+                    out=buffer[i],
                     reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),

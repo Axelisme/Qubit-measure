@@ -10,45 +10,58 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.fitting.base import cosfunc, fitcos
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     BathReset,
     Pulse,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQStats, product_sums
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.twotone.reset._iq import (
+    ResetStats,
+    reset_labber_signal,
+    reset_mean,
+)
 from zcu_lab.v2.twotone.reset._projection import principal_iq_direction
 
 
 @dataclass(frozen=True)
-class PhaseResult:
+class PhaseResult(BaseResult):
     """Absolute pi/2 phases in degrees and mean complex IQ (phase,)."""
 
-    phases: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    # Per point: [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]; absent in mean-only files.
-    iq_moments: NDArray[np.float64] | None = None
+    phases: Annotated[NDArray[np.float64], DataMeta("Phase", unit="deg")]
+    stats: Annotated[ResetStats | None, DataMeta("IQ sums", dims=("Phase",))] = None
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta("Average IQ", dims=("Phase",), unit="a.u."),
+    ] = None
+
+    def validate(self) -> None:
+        """Raise ValueError for missing or overlapping IQ sources."""
+        super().validate()
+        if self.stats is None or self.average is not None:
+            reset_mean(self.stats, self.average)
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Mean complex IQ on the scan grid, including average-only points."""
+        return reset_mean(self.stats, self.average)
 
 
 @dataclass(frozen=True)
@@ -128,56 +141,16 @@ class PhaseCfg(ConfigBase):
     ]
 
 
-_SCAN_AXIS = VariableAxisSpec(field_name="phases", label="Phase", unit="deg")
-_MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
-_XLABEL = "Tomography π/2 phase (deg)"
-_YLABEL = "Mean IQ on principal axis (a.u.)"
-_TITLE = "Bath reset phase"
-
-
-def _restore(data: GroupedLoadData[PhaseCfg]) -> PhaseResult:
-    """Restore the historical mean and, if present, moments on the same scan grid."""
-    mean = data.variable("data")
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return PhaseResult(mean.axes[0], mean.z)
-    columns, scan = moments.axes
-    if not np.array_equal(columns, _MOMENT_COLUMNS) or not np.array_equal(
-        scan, mean.axes[0]
-    ):
-        raise ValueError(
-            "iq_moments axes do not match the stored scan and moment columns"
-        )
-    return PhaseResult(mean.axes[0], mean.z, moments.z)
-
-
 class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
-    # ADR-0063: retain the historical mean variable and single-log Labber export.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[PhaseResult, PhaseCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                (_SCAN_AXIS,),
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    _SCAN_AXIS,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[PhaseResult, PhaseCfg]] = RunSpec(
+        tag="twotone/reset/bath/phase",
         result_type=PhaseResult,
         cfg_type=PhaseCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/bath/phase",
-        result_builder=_restore,
-        labber_variables=("data",),
+        labber_builder=lambda result: reset_labber_signal(
+            result.signals,
+            Axis("Phase", "deg", result.phases),
+        ),
     )
 
     def run(
@@ -211,40 +184,45 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
         # 2. Display the phase fringe without discarding the complex IQ response.
         plots = context.plots
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Tomography π/2 phase (deg)",
+            ylabel="Mean IQ on principal axis (a.u.)",
+            title="Bath reset phase",
+        )
         viewer = live_errorbar(ax)
 
         @plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Update the matching point means and shot SEM from completed rounds."""
-            signals = split_sums(moments)[1]
+            signals = IQStats(moments).mean
             direction = principal_iq_direction(signals)
             contrast = direction[0] * signals.real + direction[1] * signals.imag
             sem = iq_shot_sem(moments, direction=direction)
             return viewer.set(phases, contrast, sem)
 
         fig.show()
+
+        builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+        phase = builder.add_sweep("phase", cfg.phase)
+        if cfg.reset is not None:
+            builder.emit(Reset("reset", cfg.reset))
+        builder.emit(Pulse("init_pulse", cfg.init_pulse))
+        builder.emit(BathReset("tested_reset", cfg.tested_reset, pi2_phase=phase))
+        builder.emit(Readout("readout", cfg.readout))
+        program = builder.build()
+        reducer = product_sums(program, ResetStats.axes)
+
         buffer = SignalBuffer(
-            (len(phases), len(_MOMENT_COLUMNS)), dtype=np.float64, on_update=update
+            (len(phases), *reducer.feature_shape), dtype=np.float64, on_update=update
         )
 
         # 3. Measure the reset phase fringe with fixed simultaneous bath tones.
-        with Schedule(buffer, scope=context.scope) as sched:
-            builder = TimelineBuilder(
-                soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
+        with Schedule(scope=context.scope) as sched:
+            run_acquire_reduced(
+                sched, program, soc, out=buffer, reducer=reducer, rounds=cfg.rounds
             )
-            phase = builder.add_sweep("phase", cfg.phase)
-            if cfg.reset is not None:
-                builder.emit(Reset("reset", cfg.reset))
-            builder.emit(Pulse("init_pulse", cfg.init_pulse))
-            builder.emit(BathReset("tested_reset", cfg.tested_reset, pi2_phase=phase))
-            builder.emit(Readout("readout", cfg.readout))
-            program = builder.build()
-            reducer = shot_sums(program, (IQ("readout", offset_corrected=True),))
-            run_acquire_reduced(sched, program, soc, reducer=reducer, rounds=cfg.rounds)
 
-        moments = buffer.array
-        return PhaseResult(phases, split_sums(moments)[1], moments)
+        return PhaseResult(phases, ResetStats(buffer.array))
 
     def analyze(
         self,
@@ -291,11 +269,11 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
         # 2. Assess the phase-fringe fit and its equivalent extrema nearest zero degrees.
         fig, ax = plots.subplots(num="fit")
 
-        if result.iq_moments is None:
+        if result.stats is None:
             ax.plot(phases, real_signals, ".", markersize=5, label="Measured")
         else:
             sem = iq_shot_sem(
-                result.iq_moments, direction=principal_iq_direction(signals)
+                result.stats.readout.sums, direction=principal_iq_direction(signals)
             )
             ax.errorbar(
                 phases, real_signals, yerr=sem, fmt=".", markersize=5, label="Measured"
@@ -315,7 +293,11 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
             linestyle="--",
             label=f"Minimum = {min_phase:.2f} ± {phase_error:.2g} deg",
         )
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Tomography π/2 phase (deg)",
+            ylabel="Mean IQ on principal axis (a.u.)",
+            title="Bath reset phase",
+        )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=2)
 
         fig.tight_layout()

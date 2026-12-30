@@ -11,7 +11,6 @@ from zcu_tools.experiment.v2.runtime import (
     RunOptions,
     Schedule,
     ShotResult,
-    SignalBuffer,
     run_acquire_shots,
 )
 from zcu_tools.program.acquisition import (
@@ -86,7 +85,7 @@ def test_returns_retained_shots_without_a_slot_and_forwards_native_keywords(
     root, sched, producer = active_run
     soc = object()
     owners = (
-        (step for _, step in sched.scan("point", [0])) if use_step else iter([sched])
+        (step for _, _, step in sched.scan("point", [0])) if use_step else iter([sched])
     )
     for owner in owners:
         result = run_acquire_shots(
@@ -210,7 +209,7 @@ def test_progress_callback_failure_propagates_without_retry_or_failed_outcome(
 
     bar = FailingProgressBar()
     owners = (
-        (step for _, step in sched.scan("point", [0])) if use_step else iter([sched])
+        (step for _, _, step in sched.scan("point", [0])) if use_step else iter([sched])
     )
     for owner in owners:
         with (
@@ -316,15 +315,3 @@ def test_concurrent_schedule_stop_does_not_suppress_producer_failure(
     assert caught.value is cause
     assert producer.calls == 1
     assert sched.outcome.status == "stopped"
-
-
-def test_raw_shots_leave_an_existing_slot_and_live_updates_untouched() -> None:
-    updates: list[NDArray[np.float64]] = []
-    buffer = SignalBuffer((1,), dtype=np.float64, on_update=updates.append)
-    buffer.set(np.array([99.0]))
-    updates.clear()
-    with Schedule(buffer, scope=Scope("run")) as sched:
-        producer = ShotProducer()
-        assert run_acquire_shots(sched, producer, object()) is producer.shots
-        np.testing.assert_array_equal(buffer.data, [99.0])
-        assert updates == []

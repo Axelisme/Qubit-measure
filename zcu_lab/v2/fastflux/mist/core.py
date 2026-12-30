@@ -10,11 +10,10 @@ from matplotlib.image import NonUniformImage
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -30,10 +29,15 @@ from zcu_lab.v2.support import live_heatmap
 
 
 @dataclass(frozen=True)
-class MistResult:
-    flux_gains: NDArray[np.float64]
-    mist_gains: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class MistResult(BaseResult):
+    """Mean IQ by flux and MIST pulse gains (normalized DAC units)."""
+
+    flux_gains: Annotated[NDArray[np.float64], DataMeta("Flux Pulse Gain", unit="a.u.")]
+    mist_gains: Annotated[NDArray[np.float64], DataMeta("Mist Pulse Gain", unit="a.u.")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Flux Pulse Gain", "Mist Pulse Gain"), unit="a.u."),
+    ]
 
 
 @pydantic_dataclass(frozen=True)
@@ -135,19 +139,12 @@ class MistCfg(ConfigBase):
 class MistExp(Experiment[MistResult, MistCfg]):
     Options: ClassVar[type[MistAnalyzeOptions]] = MistAnalyzeOptions
 
-    # both axes are gains in a.u. (no MHz/us conversion) -> scale=IDENTITY.
-    # inner-first: signals.shape == (len(flux_gains), len(mist_gains)) ==
-    # reversed(axes) lengths, so mist_gains is the inner axis, flux_gains the outer.
-    AXES_SPEC: ClassVar[AxesSpec[MistResult, MistCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("mist_gains", label="Mist Pulse Gain", unit="a.u."),
-            AxesSpec.Axis("flux_gains", label="Flux Pulse Gain", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[MistResult, MistCfg]] = RunSpec(
+        tag="fastflux/mist",
         result_type=MistResult,
         cfg_type=MistCfg,
         cfg_schema_version="3.0",
-        tag="fastflux/mist",
+        labber_variables=("data",),
     )
 
     def run(self, config: MistCfg, *, context: RunContext) -> MistResult:
@@ -198,7 +195,7 @@ class MistExp(Experiment[MistResult, MistCfg]):
             on_update=update,
         )
 
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # 3. Start flux and MIST together after initialization; read after both finish.
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
@@ -218,7 +215,7 @@ class MistExp(Experiment[MistResult, MistCfg]):
             builder.join("flux", "mist", into="default")
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         return MistResult(flux_gains, mist_gains, signals_buffer.array)
 

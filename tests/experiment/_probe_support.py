@@ -14,7 +14,7 @@ from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 class ProbeExperiment(Experiment[SavingResult, SavingCfg]):
     """Publish one acquisition figure and analyze restored synthetic samples."""
 
-    AXES_SPEC = SavingCore.AXES_SPEC
+    RUN_SPEC = SavingCore.RUN_SPEC
 
     def run(self, config: SavingCfg, *, context: RunContext) -> SavingResult:
         result = SavingCore().run(config, context=context)

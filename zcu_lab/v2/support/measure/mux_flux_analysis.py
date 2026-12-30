@@ -29,7 +29,6 @@ from zcu_lab.v2.support.measure.writeback_helpers import fluxdep_writeback_items
 from zcu_lab.v2.support.mux_flux import (
     MuxFluxResult,
     completed_tone_map,
-    validate_flux_result,
 )
 
 
@@ -50,7 +49,7 @@ def mux_flux_options[C: ConfigBase](
     changes Tone. Raise ValueError for a malformed result.
     """
     del env
-    validate_flux_result(source.result)
+    source.result.validate()
     return MuxFluxOptions(tone=int(source.result.tone_indices[0]))
 
 

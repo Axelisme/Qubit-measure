@@ -11,7 +11,7 @@
 | 查共用表單初值或寫回工具 | [Measure support](support/README.md#表單與寫回) 依工作選 helper。 |
 | 設計 live plot 或 Analyze 圖 | [實驗呈現規則](figure-style.md) 的軸、色與誤差棒；[即時圖工具](support/README.md#即時圖工具)提供 artist 更新。 |
 | 選家族或查局部裁定 | [家族索引](#家族索引)列出各家族的開發規則和操作入口。 |
-| 量不依賴 classifier 的 T1 | [T1 covariance](twotone/time_domain/t1_cov/guide.md) 用雙發讀出的矩；[Readout chain T1](chain/t1/guide.md)（New Tab → chain → t1）不需要 qubit drive。 |
+| 量不依賴 classifier 的 T1 | [Readout chain T1](chain/t1/guide.md)（New Tab → chain → t1）不需要 qubit drive。 |
 | 一次搜尋讀出頻率、增益與窗長 | [`chain/ro_optimize/auto`](chain/ro_optimize/auto/guide.md) 用連讀重複性；[`twotone/ro_optimize/auto`](twotone/ro_optimize/auto/guide.md) 用 g/e IQ 分離 SNR。Agent 可用 [`readout_tune_auto`](../recipes/README.md#讀出調參) 跑讀出鏈。 |
 | 改完怎麼驗收 | [Lab 離線驗收](../README.md#實驗定義的離線驗收) 的 Run、Analysis、Save 與表單快照。 |
 
@@ -23,7 +23,7 @@
 
 實驗作者選擇擬合的資料、參數和 covariance，將 `fit_quality` 附在摘要。數值可用 [`compute_fit_quality`](../../lib/zcu_tools/analysis/fitting/README.md#fitting-helpers) 計算。框架不靠該欄位重判接受或寫回，見 [ADR-0085〈實驗保留的責任〉](../../docs/adr/0085-numerical-fitting-owners.md#實驗保留的責任)。分析的原生回傳值交給 [Measure 摘要驗證](../../lib/zcu_tools/gui/app/measure/README.md#immutable-definition-values)，不在 adapter 另寫 serializer。
 
-Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registry key，不用共用舊 tag 猜掃描軸。從 [`singleshot.t1_tone_sweep`](singleshot/t1_tone_sweep/__init__.py) 和 [`twotone`](twotone/__init__.py) 查 Notebook imports；用各變體的 `AXES_SPEC` 查存檔軸。頻率座標在 Native 用 Hz，在 Result 和圖用 MHz。對舊檔先按 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)分清結果 tag 與 cfg 相容性，再選入口。變體拆分的理由見[掃描身分裁定](../../docs/discussions/2026-12-02-native-sweep-identity-and-selective-read.md)。
+Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registry key，不用共用舊 tag 猜掃描軸。從 [`singleshot.t1_tone_sweep`](singleshot/t1_tone_sweep/__init__.py) 和 [`twotone`](twotone/__init__.py) 查 Notebook imports；從各變體的 `RUN_SPEC.result_type` 查[具名陣列宣告](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。頻率座標在 Native 用 Hz，在 Result 和圖用 MHz。Load 只讀 Native major 4。檔案版本、結果 tag 與 cfg 相容性分開判定，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。變體拆分的理由見[掃描身分裁定](../../docs/discussions/2026-12-02-native-sweep-identity-and-selective-read.md)。
 
 ## 家族索引
 

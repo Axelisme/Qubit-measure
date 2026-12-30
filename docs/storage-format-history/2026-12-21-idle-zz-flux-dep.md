@@ -8,4 +8,4 @@
 
 `two_qubit/idle_zz` 的 [8.0 檔](2026-12-20-idle-zz.md)也可能有 DC 掃描軸，但 tag 不同，兩個實驗都不讀對方的檔案。
 
-新版定義見 [`IdleZZFluxDepExp.AXES_SPEC`](../../zcu_lab/v2/two_qubit/idle_zz_flux_dep/core.py)。
+這裡記錄附軸的 Native major 3。現行寫法見[條件頻譜與 Idle ZZ 的 Native major 4](2026-12-29-pair-spectra-native-v4.md)。

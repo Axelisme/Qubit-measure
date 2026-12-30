@@ -15,11 +15,10 @@ from zcu_tools.analysis.fitting import (
     fit_dual_decay,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import Experiment, RunSpec, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -31,6 +30,7 @@ from zcu_tools.program.v2 import (
 )
 
 from zcu_lab.v2.support import live_line
+from zcu_lab.v2.twotone.time_domain.trace import trace_labber
 
 from .core import T1Analysis, T1Result, t1_signal2real
 
@@ -76,14 +76,12 @@ class T1WithToneCfg(ConfigBase):
 class T1WithToneExp(Experiment[T1Result, T1WithToneCfg]):
     Options: ClassVar[type[T1WithToneAnalyzeOptions]] = T1WithToneAnalyzeOptions
 
-    # times stored as seconds on disk -> scale=1e-6
-    AXES_SPEC: ClassVar[AxesSpec[T1Result, T1WithToneCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("times", label="Time", unit="s", scale=1e-6),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[T1Result, T1WithToneCfg]] = RunSpec(
         result_type=T1Result,
         cfg_type=T1WithToneCfg,
         cfg_schema_version="3.0",
         tag="twotone/ge/t1_with_tone",
+        labber_builder=trace_labber,
     )
 
     def run(self, cfg: T1WithToneCfg, *, context: RunContext) -> T1Result:
@@ -124,7 +122,7 @@ class T1WithToneExp(Experiment[T1Result, T1WithToneCfg]):
             (len(lengths),),
             on_update=update,
         )
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # 3. Sweep the tone after excitation, then acquire the readout IQ.
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
@@ -138,10 +136,10 @@ class T1WithToneExp(Experiment[T1Result, T1WithToneCfg]):
             builder.emit(Pulse("test_pulse", cfg.test_pulse, length=length_param))
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         # 4. Return acquired averages without filling unfinished points.
-        return T1Result(times=lengths, signals=signals_buffer.array)
+        return T1Result(times=lengths, average=signals_buffer.array)
 
     def analyze(
         self,

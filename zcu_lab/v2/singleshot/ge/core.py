@@ -24,7 +24,14 @@ from zcu_tools.cfg_model import (
     FieldMeta,
     LinearClassifier,
 )
-from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
+    Experiment,
+    RunRecord,
+    RunSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.utils.single_shot.ge import (
     GEFit,
@@ -34,11 +41,16 @@ from zcu_tools.experiment.utils.single_shot.ge import (
     plot_ge_iq_density,
     singleshot_ge_analysis,
 )
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_shots,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, Reset, TimelineBuilder
 
+from zcu_lab.v2.singleshot._calibration_labber import raw_iq_labber_variables
 from zcu_lab.v2.support.singleshot.classification_plot import (
     plot_ge_classified_iq,
     plot_linear_classified_iq,
@@ -53,11 +65,20 @@ from zcu_lab.v2.support.singleshot.util import ge_signals_by_state, raw_shots_to
 
 
 @dataclass(frozen=True)
-class GE_Result:
-    """Raw IQ rows in fixed probe-off/on acquisition order."""
+class GE_Result(BaseResult):
+    """Raw IQ rows in fixed probe-off/on acquisition order, including missing shots."""
 
-    signals: NDArray[np.complex128]
-    shot_indices: NDArray[np.int64]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=(
+                Dim("Prepared State", labels=("Probe off", "Probe on")),
+                "Shot Index",
+            ),
+            unit="a.u.",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -279,32 +300,23 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
     Options: ClassVar[type[GEAnalyzeOptions]] = GEAnalyzeOptions
     PostOptions: ClassVar[type[GEPostAnalyzeOptions]] = GEPostAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[GE_Result, GE_Cfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                "shot_indices", label="Shot Index", unit="None", dtype=np.int64
-            ),
-            AxesSpec.Axis(
-                values=(0, 1), label="Prepared State", unit="None", dtype=np.int64
-            ),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[GE_Result, GE_Cfg]] = RunSpec(
+        tag="singleshot/ge",
         result_type=GE_Result,
         cfg_type=GE_Cfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="4.0",
-        tag="singleshot/ge",
+        labber_builder=raw_iq_labber_variables,
     )
 
     def run(self, config: GE_Cfg, *, context: RunContext) -> GE_Result:
         """Collect probe-off/on IQ clouds for ground/excited readout calibration.
 
         Each shot applies optional reset and init, omits or applies the probe
-        pulse, then reads out. Return complex IQ shaped (2, cfg.shots), shot
-        indices, and prepared_states=[0, 1] denoting probe off/on, not guaranteed
-        pure ground/excited states. Primary analysis maps these rows to physical
-        G/E using its initial_state option; post-analysis derives the readout
-        classifier and confusion matrix from that fit.
+        pulse, then reads out. Return complex IQ shaped (2, cfg.shots), whose
+        rows are probe off, then on, not guaranteed pure ground/excited states.
+        Primary analysis maps these rows to physical G/E using its initial_state
+        option; post-analysis derives the readout classifier and confusion matrix
+        from that fit.
 
         Use one round and cfg.shots reps on a copied cfg. Raw-shot conversion
         requires exactly one readout channel.
@@ -336,8 +348,8 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
         figure.show()
 
         signals_buffer = SignalBuffer((2, cfg.shots), on_update=update)
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for with_probe, step in sched.scan("w/o probe pulse", [False, True]):
+        with Schedule(scope=context.scope) as sched:
+            for i, with_probe, step in sched.scan("w/o probe pulse", [False, True]):
                 probe_cfg = cfg.probe_pulse if with_probe else None
 
                 # Compare identical preparations with the probe omitted/applied.
@@ -359,14 +371,12 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
                 )
                 if shots is None:
                     break
-                signals_buffer[step].set(raw_shots_to_signal(shots, program)[0])
+                signals_buffer[i] = raw_shots_to_signal(shots, program)[0]
+        signals_buffer.flush_pending_update()
         signals = signals_buffer.array
 
         # 2. Keep acquisition order; physical G/E mapping belongs to analysis.
-        return GE_Result(
-            signals=signals,
-            shot_indices=np.arange(signals.shape[1], dtype=np.int64),
-        )
+        return GE_Result(signals=signals)
 
     def analyze(
         self,

@@ -17,11 +17,13 @@ date: 2026-10-29
 
 ## Builder 與 Schedule 的職責
 
-**規則。** `TimelineBuilder` 記錄操作，由作者明確 `build()` 成 Program；不管理取數生命週期，也不接 SoC。`Schedule` 管理 host 迴圈、結果寫入的位置、停止與即時更新，不認識 Program。實驗層的 `run_acquire*` 函式拿已建好的 Program 和一個 `Schedule` 或 step，負責重試與停止等實驗政策。除了回傳逐發資料的 `run_acquire_shots`，它們也逐輪寫入結果。Program 的 `acquire*` 取數並回傳，不決定實驗政策。手寫 Program 和 builder 產物交給同一組函式，不必各寫取數入口。作者要自訂取數時另寫函式，不必改 `Schedule`。
+**規則。** `TimelineBuilder` 記錄操作，由作者明確 `build()` 成 Program；不管理取數生命週期，也不接 SoC。`Schedule` 管理 scope 的生命週期，以及與它相關的 host 迴圈、停止和進度條。它不認識 Program，也不決定結果的軸或寫入位置。`SignalBuffer` 是附即時更新通知的陣列，不知道取數是覆寫還是累加，也不認識 `Schedule`。實驗作者用掃描索引指定寫入位置，迴圈順序和資料軸因此可以不同。若由迴圈巢狀推導陣列索引，外層每重掃一輪就多出一個資料軸，各實驗得自行合併輪次。只讓 `scan` 增加維度，仍是由 Schedule 決定資料形狀。
+
+實驗層的 `run_acquire*` 函式拿已建好的 Program 和一個 `Schedule` 或 step，負責重試、停止與跨次累加。除了回傳逐發資料的 `run_acquire_shots`，它們也逐輪寫入作者以 `out=` 指定的範圍。Program 的 `acquire*` 取數並回傳，不決定實驗政策。手寫 Program 和 builder 產物交給同一組函式，不必各寫取數入口。作者要自訂取數時另寫函式，不必改 `Schedule`。
 
 [Program V2〈建構與資源〉](../../lib/zcu_tools/program/v2/README.md#建構與資源)說明哪些選項交給 Program；[取數 runtime](../../lib/zcu_tools/experiment/v2/runtime/README.md)說明 `run_acquire*`、`RunOptions` 及 cfg 交接。Program 如何註冊遮罩來源，以及取數端如何消費遮罩，見 [ADR-0093〈Herald reset 與逐 shot 遮罩〉](0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)。
 
-**依據。** 使用者 2026-10-30 裁定 builder 和 Schedule 解耦、build 不需要 context manager、取數介面先收 Program；2026-11-01 將 Schedule 不持有 cfg 納入遷移。使用者 2026-12-27 裁定取數入口從 Schedule 的方法改為接受 Schedule 的函式，Schedule 不應認識 Program。
+**依據。** 使用者 2026-10-30 裁定 builder 和 Schedule 解耦、build 不需要 context manager、取數介面先收 Program；2026-11-01 將 Schedule 不持有 cfg 納入遷移。使用者 2026-12-27 裁定取數入口從 Schedule 的方法改為接受 Schedule 的函式，Schedule 不應認識 Program。使用者 2026-12-30 裁定 Schedule 不管資料維度、buffer 只提供有即時更新的陣列操作、累加由取數函式負責。
 
 ### Round 在取數端歸約
 
@@ -85,7 +87,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 **規則。** `TimelineProgramV2` 在 `_body` 最外層提供 `cond_jump`、`jump` 與 `label`，builder 只錄製並轉交。只走往後的邊，迭代用 Repeat 或 sweep。Branch、Repeat 和作者 label 共用 `PathState` 的編譯快照，各自決定怎麼合流。Label 合併所有可到達的入邊，包括 fall-through；靜態結尾取逐點 max，執行期結尾的表示不同就報錯，不自動替作者同步或在每條邊寫 register。這樣未跳走的路徑不會被推進，迭代和巢狀情況也不必套用一般跳轉規則。
 
-[Program V2〈控制流與守衛〉](../../lib/zcu_tools/program/v2/README.md#控制流與守衛)記條件 operand 和名域；[編譯器合流](../../lib/zcu_tools/program/v2/_timeline_jumps.py)記證明資料的合併。跳到 body 最後的作者 label 可提早結束本發，但 shot 外殼照常收尾。Raw ASM 不參與 timeline 記帳，讀取解析也不追跳轉邊；若使用 `shot_sums`，請依[`shot_sums` 的讀取解析範圍](../../lib/zcu_tools/program/v2/read_axes.py)放置共用 readout。未實作的迴圈跳出另見 [Continue／Break 草稿](draft/control-flow-completeness.md#迴圈的-continuebreak已設計不實作)。
+[Program V2〈控制流與守衛〉](../../lib/zcu_tools/program/v2/README.md#控制流與守衛)記條件 operand 和名域；[編譯器合流](../../lib/zcu_tools/program/v2/_timeline_jumps.py)記證明資料的合併。跳到 body 最後的作者 label 可提早結束本發，但 shot 外殼照常收尾。Raw ASM 不參與 timeline 記帳，讀取解析也不追跳轉邊；使用 `product_sums` 時，依[讀取解析範圍](../../lib/zcu_tools/program/v2/read_axes.py)放置共用 readout。未實作的迴圈跳出另見 [Continue／Break 草稿](draft/control-flow-completeness.md#迴圈的-continuebreak已設計不實作)。
 
 **依據。** 使用者 2026-11-20 裁定通用往後跳轉，並覆核最外層範圍、合流、拒收與模擬的代裁，見[第一版的理由及覆核](../discussions/2026-11-20-timeline-forward-jumps.md)。
 

@@ -67,7 +67,7 @@ def _run_t1_linear(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Re
         )
 
     signals = SignalBuffer((len(times), len(indices)), on_update=update)
-    with Schedule(signals, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(
             context.soccfg,
             reps=cfg.reps,
@@ -93,6 +93,7 @@ def _run_t1_linear(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Re
             sched,
             prog,
             context.soc,
+            out=signals,
             rounds=cfg.rounds,
             options=RunOptions(
                 converter=partial(averaged_mux_signal, prog, readout_module),
@@ -130,7 +131,7 @@ def _run_t1_decay(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Res
         )
 
     signals = SignalBuffer((len(times), len(indices)), on_update=update)
-    with Schedule(signals, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(
             context.soccfg,
             reps=cfg.reps,
@@ -157,6 +158,7 @@ def _run_t1_decay(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Res
             sched,
             prog,
             context.soc,
+            out=signals,
             rounds=cfg.rounds,
             options=RunOptions(
                 converter=partial(averaged_mux_signal, prog, readout_module),
@@ -228,7 +230,7 @@ def run_mux_t2echo(
         )
 
     signals = SignalBuffer((len(indices), times.size), on_update=update)
-    with Schedule(signals, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         # Each stage starts all drives together and waits for its longest pulse.
         builder = TimelineBuilder(
             context.soccfg,
@@ -285,6 +287,7 @@ def run_mux_t2echo(
             sched,
             prog,
             context.soc,
+            out=signals,
             rounds=cfg.rounds,
             options=RunOptions(
                 converter=lambda raw: averaged_mux_signal(prog, readout_module, raw).T,

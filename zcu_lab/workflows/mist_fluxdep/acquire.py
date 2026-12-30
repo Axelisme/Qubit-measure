@@ -3,8 +3,12 @@
 from copy import deepcopy
 
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.program.v2 import (
     Pulse,
@@ -50,7 +54,7 @@ def run_mist(cfg: PowerDepCfg, *, context: RunContext, retry: int) -> PowerDepRe
         (len(gains),),
         on_update=update,
     )
-    with Schedule(buffer, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
         gain = builder.add_sweep("gain", cfg.gain)
         if cfg.reset is not None:
@@ -62,7 +66,8 @@ def run_mist(cfg: PowerDepCfg, *, context: RunContext, retry: int) -> PowerDepRe
             sched,
             builder.build(),
             soc,
+            out=buffer,
             rounds=cfg.rounds,
             options=RunOptions(retry=retry),
         )
-    return PowerDepResult(gains, buffer.array)
+    return PowerDepResult(gains=gains, mean_iq=buffer.array)

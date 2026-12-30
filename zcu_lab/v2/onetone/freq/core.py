@@ -28,18 +28,14 @@ from zcu_tools.analysis.shot_uncertainty import (
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    LoadedVariableData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -249,20 +245,26 @@ class FreqStats(ProductSums):
 
 
 @dataclass(frozen=True)
-class FreqResult:
-    """Hardware frequencies in MHz (P,) and corrected IQ totals (P, 6).
+class FreqResult(BaseResult):
+    """Hardware frequencies in MHz (P,) and corrected IQ totals in stats.sums (P, 6).
 
     Each row holds N, sum I, sum Q, sum I², sum IQ and sum Q² across completed
     rounds. Missing points are NaN. Both arrays use float64.
     """
 
-    freqs: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    stats: Annotated[FreqStats, DataMeta("IQ sums", dims=("Frequency",))]
 
-    @property
-    def stats(self) -> FreqStats:
-        """Read the borrowed sums; reject the wrong feature width or dtype."""
-        return FreqStats(self.sums)
+    def validate(self) -> None:
+        """Reject nonfinite or reversing sweeps and inconsistent IQ totals."""
+        super().validate()
+        freqs = self.freqs
+        if not np.isfinite(freqs).all():
+            raise ValueError("Frequency must be a vector of finite float64 MHz samples")
+        # Hardware rounding of a linear sweep can repeat a point but cannot reverse it.
+        if np.any(freqs[1:] < freqs[:-1]) and np.any(freqs[1:] > freqs[:-1]):
+            raise ValueError("Frequency must not change direction within a sweep")
+        _covariance(self.stats.sums)
 
 
 def _covariance(sums: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -281,39 +283,6 @@ def _covariance(sums: NDArray[np.float64]) -> NDArray[np.float64]:
         return covariance
 
 
-class _MomentVariable(VariableSpec):
-    """Reject lossy disk types before the normal memory-unit conversions."""
-
-    def loaded_from_variable(
-        self, variable: Variable, *, context: str
-    ) -> LoadedVariableData:
-        """Restore totals and axes; unlike ordinary spectra require exact disk dtypes."""
-        if variable.values.dtype != self.z.dtype:
-            raise ValueError(f"{context}: incorrect IQ sums dtype")
-        # VariableSpec checks the axis count and reports the experiment and path.
-        for axis, expected in zip(reversed(variable.axes), self.axes, strict=False):
-            if axis.values.dtype != expected.dtype:
-                raise ValueError(f"{context}: incorrect {axis.name} dtype")
-        return super().loaded_from_variable(variable, context=context)
-
-
-def _validate_sweep(result: FreqResult) -> None:
-    """Validate the Native sweep in memory units before save and after load."""
-    freqs = result.freqs
-    if freqs.ndim != 1 or freqs.dtype != np.float64 or not np.isfinite(freqs).all():
-        raise ValueError("Frequency must be a vector of finite float64 MHz samples")
-    # Hardware rounding of a linear sweep can repeat a point but cannot reverse it.
-    if np.any(freqs[1:] < freqs[:-1]) and np.any(freqs[1:] > freqs[:-1]):
-        raise ValueError("Frequency must not change direction within a sweep")
-    _covariance(result.stats.sums)
-
-
-def _restore_freq(data: GroupedLoadData[FreqCfg]) -> FreqResult:
-    """Build the narrow-sweep result from the loaded MHz axis and IQ sums."""
-    saved = data.variable("sums")
-    return FreqResult(freqs=saved.axes[-1], sums=saved.z)
-
-
 def _mean_curve(result: FreqResult) -> Mapping[str, Variable]:
     """Project the sweep onto one mean-IQ versus Hz curve for Labber."""
     axis = Axis("Frequency", "Hz", result.freqs * 1e6)
@@ -323,25 +292,11 @@ def _mean_curve(result: FreqResult) -> Mapping[str, Variable]:
 class FreqExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[FreqResult, FreqCfg]] = GroupedAxesSpec(
-        variables=(
-            _MomentVariable(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="Moment", unit=""),
-                    VariableAxisSpec(
-                        field_name="freqs", label="Frequency", unit="Hz", scale=1e6
-                    ),
-                ),
-                z=VariableZSpec("sums", label="IQ sums", unit="", dtype=np.float64),
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="onetone/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
-        tag="onetone/freq",
-        result_builder=_restore_freq,
-        result_validator=_validate_sweep,
         labber_builder=_mean_curve,
     )
 
@@ -406,15 +361,16 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         totals = SignalBuffer(
             (len(freqs), *reducer.feature_shape), dtype=np.float64, on_update=update
         )
-        with Schedule(totals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 context.soc,
+                out=totals,
                 reducer=reducer,
                 rounds=cfg.rounds,
             )
-        return FreqResult(freqs=freqs, sums=totals.array)
+        return FreqResult(freqs=freqs, stats=FreqStats(totals.array))
 
     def analyze(
         self,
@@ -446,7 +402,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             signals,
             options,
             plots=plots,
-            sums=result.sums,
+            sums=result.stats.sums,
         )
 
 

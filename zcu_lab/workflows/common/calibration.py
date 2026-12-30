@@ -317,7 +317,7 @@ async def calibrate_len_rabi(
     save_native(
         outcome,
         scope.dir / "rabi.h5",
-        spec=LenRabiExp.AXES_SPEC,
+        spec=LenRabiExp.RUN_SPEC,
         snapshot=env.snapshot,
         identity=scope.identity,
         completion="stopped" if outcome.facts.stopped else "complete",
@@ -539,7 +539,7 @@ async def calibrate_readout(
     save_native(
         outcome,
         scope.dir / "readout.h5",
-        spec=FreqGainExp.AXES_SPEC,
+        spec=FreqGainExp.RUN_SPEC,
         snapshot=env.snapshot,
         identity=scope.identity,
         completion="stopped" if outcome.facts.stopped else "complete",

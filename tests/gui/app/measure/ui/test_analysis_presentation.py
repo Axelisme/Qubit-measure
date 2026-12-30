@@ -94,7 +94,7 @@ def _save_source(path: Path, cfg: SavingCfg, metadata: RunMetadata) -> Path:
         SavingCore().run(cfg, context=None),
         metadata=metadata.model_dump(mode="json"),
     )
-    save_run(source, path, spec=SavingCore.AXES_SPEC)
+    save_run(source, path, spec=SavingCore.RUN_SPEC)
     return path
 
 

@@ -40,8 +40,8 @@ class RunRecord(Generic[CfgT, ResultT]):
 class AnalysisRecord(Generic[CfgT, ResultT, OptionsT, AnalysisT]):
     """Keep one successful analysis with its explicit source and named figures.
 
-    Construction isolates caller options. The source, numerical result and native
-    figures are retained, not copied. Presentation belongs to a separate handle.
+    The caller supplies the options snapshot. The record retains all four
+    inputs without copying them. Presentation belongs to a separate handle.
     """
 
     source: RunRecord[CfgT, ResultT]
@@ -49,21 +49,21 @@ class AnalysisRecord(Generic[CfgT, ResultT, OptionsT, AnalysisT]):
     result: AnalysisT
     figures: NamedFigures
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "options", deepcopy(self.options))
-
 
 @dataclass(frozen=True)
-class PostAnalysisRecord(AnalysisRecord[CfgT, ResultT, OptionsT, AnalysisT]):
-    """Keep a post result and the primary record adopted for that calculation.
+class PostAnalysisRecord(Generic[CfgT, ResultT, OptionsT, AnalysisT]):
+    """Keep the Post options snapshot, result, figures and adopted primary.
 
-    ``primary`` holds the caller's exact primary record, including its options
-    and figures. ``source`` is the same run as ``primary.source``.
+    The caller supplies the snapshot. The record retains all four inputs
+    without copying them.
     """
 
+    options: OptionsT
+    result: AnalysisT
+    figures: NamedFigures
     primary: AnalysisRecord[CfgT, ResultT, Any, Any]
-    source: RunRecord[CfgT, ResultT] = field(init=False)
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "source", self.primary.source)
-        super().__post_init__()
+    @property
+    def source(self) -> RunRecord[CfgT, ResultT]:
+        """Return the exact Run used by the adopted primary analysis."""
+        return self.primary.source

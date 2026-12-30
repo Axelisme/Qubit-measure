@@ -5,11 +5,14 @@ from typing import overload
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
-from zcu_tools.experiment import VariableAxisSpec, VariableSpec, VariableZSpec
-from zcu_tools.experiment.axes_spec import LoadedVariableData
+from zcu_tools.program.v2.read_axes import IQ, ProductSums
 from zcu_tools.utils.process import find_rotate_angle
 
-_COLUMNS = (0, 1, 2, 3, 4, 5)
+
+class MuxIQStats(ProductSums):
+    """Second-order IQ sums batched by independent tone and sweep point."""
+
+    iq = IQ("readout")
 
 
 @overload
@@ -55,40 +58,6 @@ def project_iq(
         real = (signals * rotation).real
         direction = (float(rotation.real), -float(rotation.imag))
     return real, None if moments is None else iq_shot_sem(moments, direction=direction)
-
-
-def iq_moments_variable(
-    iq_axes: tuple[VariableAxisSpec, ...],
-) -> VariableSpec:
-    """Declare optional float64 IQ moments on the mean's tone/point grid.
-
-    iq_axes describes the mean's inner-first axes; the innermost moments axis
-    contains columns [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]. The Result shape is (K,P,6).
-    """
-    return VariableSpec(
-        "iq_moments",
-        (VariableAxisSpec(label="Moment", unit="", values=_COLUMNS), *iq_axes),
-        VariableZSpec("iq_moments", label="IQ moments", unit=""),
-        required=False,
-    )
-
-
-def restore_iq_moments(
-    moments: LoadedVariableData | None, mean: LoadedVariableData
-) -> NDArray[np.float64] | None:
-    """Restore optional moments; reject axes different from the mean's grid.
-
-    Only an absent Native variable yields None. Changed column coordinates or
-    tone/point coordinates raise ValueError. The returned array is not copied.
-    """
-    if moments is None:
-        return None
-    columns, *grid = moments.axes
-    if not np.array_equal(columns, _COLUMNS) or any(
-        not np.array_equal(a, b) for a, b in zip(grid, mean.axes, strict=True)
-    ):
-        raise ValueError("/vars/iq_moments: expected six columns on the mean IQ grid")
-    return moments.z
 
 
 def validate_iq_moments(

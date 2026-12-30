@@ -1,9 +1,10 @@
 """Minimal adapter exercising controller Run and Analyze operation lifetimes."""
 
 from dataclasses import dataclass
+from typing import Annotated
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.experiment import AxesSpec, ZSpec
+from zcu_tools.experiment import BaseResult, DataMeta, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -26,8 +27,8 @@ class RecordingCfg(ConfigBase):
 
 
 @dataclass
-class RecordingResult:
-    value: float = 0.0
+class RecordingResult(BaseResult):
+    value: Annotated[float, DataMeta("value")] = 0.0
 
 
 def RecordingAdapter_make_form(ctx: FormContext) -> Form[RecordingCfg]:
@@ -56,9 +57,7 @@ def RecordingAdapter_analyze(
 
 
 RecordingAdapter = Adapter(
-    spec=AxesSpec(
-        axes=(),
-        z=ZSpec("value", "data", ""),
+    spec=RunSpec(
         result_type=RecordingResult,
         cfg_type=RecordingCfg,
         tag="test/RecordingAdapter",

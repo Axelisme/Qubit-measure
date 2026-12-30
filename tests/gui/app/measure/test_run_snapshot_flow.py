@@ -287,7 +287,7 @@ def test_controller_run_save_load_analyze_and_post_need_no_original_point(
     )
     assert rewritten == native.output.path
     np.testing.assert_array_equal(
-        next(iter(load(rewritten).vars.values())).values,
+        load(rewritten).vars["signal"].values,
         require_record(tab.run).result.signal,
     )
     assert list(rewritten.parent.glob("analysis/*.json"))

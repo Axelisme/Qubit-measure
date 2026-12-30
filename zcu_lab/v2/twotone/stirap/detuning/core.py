@@ -10,42 +10,42 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.analysis.singleshot import Centroid3Summary
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import Experiment
-from zcu_tools.experiment.axes_spec import (
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     PulseReadout,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
-from zcu_tools.program.v2.modules.readout import centroid3_classifier
 from zcu_tools.program.v2.modules.waveform import EnvelopeWaveformCfg
 
 from zcu_lab.v2.support.singleshot.centroid3_analysis import (
     correct_saved_centroid3,
 )
 
+from ..._centroid3_counts import (
+    CLASS_COUNTS,
+    STATE_LABELS,
+    Centroid3Counts,
+    Centroid3Result,
+    centroid3_run_classes,
+)
 from .._population_peak import first_finite_peak
 from .._pulses import drive_pulse
 
-STATE_LABELS = ("g", "e", "f")
-
 
 @dataclass(frozen=True)
-class StirapDetuningResult:
+class StirapDetuningResult(Centroid3Result):
     """counts: g/e/f shot counts, shaped (Ny,Nx,3), not corrected populations.
 
     x_values: requested Pump detuning in MHz, shape (Nx,).
@@ -54,9 +54,16 @@ class StirapDetuningResult:
     Unfinished points remain NaN. No intermediate-state oracle is included.
     """
 
-    x_values: NDArray[np.float64]
-    y_values: NDArray[np.float64]
-    counts: NDArray[np.float64]
+    x_values: Annotated[NDArray[np.float64], DataMeta("Pump detuning", unit="MHz")]
+    y_values: Annotated[NDArray[np.float64], DataMeta("Stokes detuning", unit="MHz")]
+    stats: Annotated[
+        Centroid3Counts,
+        DataMeta(
+            CLASS_COUNTS,
+            dims=("Stokes detuning", "Pump detuning", "Readout class"),
+            unit="count",
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -167,50 +174,24 @@ class StirapDetuningCfg(ConfigBase):
         return self
 
 
-def restore_result(data: GroupedLoadData[StirapDetuningCfg]) -> StirapDetuningResult:
-    """Restore coordinates and g/e/f counts; missing counts raises ValueError."""
-    counts = data.variable("counts")
-    return StirapDetuningResult(
-        x_values=np.asarray(counts.axes[1], dtype=np.float64),
-        y_values=np.asarray(counts.axes[2], dtype=np.float64),
-        counts=np.asarray(counts.z, dtype=np.float64),
+def _labber_variables(result: StirapDetuningResult) -> dict[str, Variable]:
+    axes = (
+        Axis("Stokes detuning", "Hz", result.y_values * 1e6),
+        Axis("Pump detuning", "Hz", result.x_values * 1e6),
+        Axis("State", "None", np.arange(len(STATE_LABELS))),
     )
+    return {"counts": Variable(result.counts, axes, "None")}
 
 
 class StirapDetuningExp(Experiment[StirapDetuningResult, StirapDetuningCfg]):
     """Sweep Stokes outside Pump in hardware and count g/e/f after overlapping drives."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[StirapDetuningResult, StirapDetuningCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    "counts",
-                    (
-                        VariableAxisSpec.generated_arange(label="State", unit="None"),
-                        VariableAxisSpec(
-                            label="Pump detuning",
-                            unit="Hz",
-                            field_name="x_values",
-                            scale=1e6,
-                        ),
-                        VariableAxisSpec(
-                            label="Stokes detuning",
-                            unit="Hz",
-                            field_name="y_values",
-                            scale=1e6,
-                        ),
-                    ),
-                    VariableZSpec(
-                        "counts", label="Shot count", unit="None", dtype=np.float64
-                    ),
-                ),
-            ),
-            result_type=StirapDetuningResult,
-            cfg_type=StirapDetuningCfg,
-            result_builder=restore_result,
-            cfg_schema_version="3.0",
-            tag="twotone/stirap/detuning",
-        )
+    RUN_SPEC: ClassVar[RunSpec[StirapDetuningResult, StirapDetuningCfg]] = RunSpec(
+        tag="twotone/stirap/detuning",
+        result_type=StirapDetuningResult,
+        cfg_type=StirapDetuningCfg,
+        cfg_schema_version="3.0",
+        labber_builder=_labber_variables,
     )
 
     def run(
@@ -228,7 +209,7 @@ class StirapDetuningExp(Experiment[StirapDetuningResult, StirapDetuningCfg]):
         acquisition.
         """
         # 1. Require calibrated g/e/f readout before planning the pump-Stokes detuning grid.
-        centroid3_classifier(cfg.readout, ro_ch=cfg.readout.ro_ch)
+        classes = centroid3_run_classes(cfg.readout)
         xs = np.linspace(
             cfg.pump_detuning.start, cfg.pump_detuning.stop, cfg.pump_detuning.expts
         )
@@ -239,7 +220,7 @@ class StirapDetuningExp(Experiment[StirapDetuningResult, StirapDetuningCfg]):
         )
         buffer = self._live_counts(context.plots, xs, ys)
         # 2. Measure detuning-dependent transfer at fixed drive amplitudes and relative timing.
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.shots,
@@ -269,14 +250,17 @@ class StirapDetuningExp(Experiment[StirapDetuningResult, StirapDetuningCfg]):
                 sched,
                 program,
                 context.soc,
-                reducer=shot_sums(program, [Classify("readout")]),
+                out=buffer,
+                reducer=Centroid3Counts.reducer(program, classes),
                 options=RunOptions(
                     converter=lambda sums: sums.reshape(
                         len(ys), len(xs), len(STATE_LABELS)
                     )
                 ),
             )
-        return StirapDetuningResult(xs, ys, buffer.array)
+        return StirapDetuningResult(
+            xs, ys, Centroid3Counts(buffer.array, classes=(classes,))
+        )
 
     def _live_counts(
         self, plots: Plots, xs: NDArray[np.float64], ys: NDArray[np.float64]
@@ -351,13 +335,14 @@ class StirapDetuningExp(Experiment[StirapDetuningResult, StirapDetuningCfg]):
                 "STIRAP detuning analysis requires finite, nonempty counts with nonnegative entries at every point"
             )
         classified = counts / counts.sum(axis=-1, keepdims=True)
-        corrected, confusion = correct_saved_centroid3(cfg.readout, classified)
+        matrix = source.result.stats.correction_matrix(cfg.readout)
+        corrected, confusion = correct_saved_centroid3(matrix, classified)
         series = (
             [(classified, "Classified")]
             if corrected is None
             else [(classified, "Measured"), (corrected, "Corrected")]
         )
-        f_values = series[-1][0][..., 2]
+        f_values = series[-1][0][..., source.result.stats.state.labels.index("f")]
         peak = first_finite_peak(f_values)
         peak_value = pump_detuning_mhz = stokes_detuning_mhz = None
         if peak is not None:

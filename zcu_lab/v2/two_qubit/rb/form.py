@@ -12,19 +12,11 @@ from zcu_lab.v2.support.paired_rb_inputs import RBScan
 from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
-    PairPulse,
     classified_pair_readout,
     pair_relax_delay,
 )
 from .._readout import MuxResetCfg
 from .core import RBCfg
-
-_PLAYED: tuple[PairPulse, ...] = (
-    "x90_qubit1",
-    "x180_qubit1",
-    "x90_qubit2",
-    "x180_qubit2",
-)
 
 
 class RBInput(RBScan[MuxResetCfg]):
@@ -58,7 +50,12 @@ class RBForm(CalibratedPairForm[RBInput]):
         self._calibrations = PairCalibrations(
             ctx.parameters,
             self._qubits,
-            _PLAYED,
+            (
+                "x90_qubit1",
+                "x180_qubit1",
+                "x90_qubit2",
+                "x180_qubit2",
+            ),
             classified_pair_readout(ctx.parameters, self._qubits),
         )
         super().__init__(
@@ -83,13 +80,14 @@ class RBForm(CalibratedPairForm[RBInput]):
         inp = super().to_cfg(value, env)
         if isinstance(inp, FormErrors):
             return inp
-        errors = self._calibrations.missing(_PLAYED)
+        pulses = self._calibrations.pulses
+        errors = self._calibrations.missing(pulses)
         if errors:
             return FormErrors(errors)
         try:
             cfg = RBCfg.model_validate(
                 {
-                    **{name: self._calibrations.pulses[name].cfg for name in _PLAYED},
+                    **{name: pulse.cfg for name, pulse in pulses.items()},
                     "reset": inp.reset,
                     "gate": inp.gate,
                     "readout": self._calibrations.readout.cfg,

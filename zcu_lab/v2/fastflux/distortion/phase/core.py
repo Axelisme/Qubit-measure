@@ -8,11 +8,10 @@ import numpy as np
 from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -28,10 +27,15 @@ from zcu_lab.v2.support import live_heatmap
 
 
 @dataclass(frozen=True)
-class PhaseResult:
-    lengths: NDArray[np.float64]
-    phases: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class PhaseResult(BaseResult):
+    """Mean IQ by π/2 pair wait (us) and projection phase (deg)."""
+
+    lengths: Annotated[NDArray[np.float64], DataMeta("Wait Time", unit="us")]
+    phases: Annotated[NDArray[np.float64], DataMeta("Phase", unit="deg")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Wait Time", "Phase"), unit="a.u."),
+    ]
 
 
 def phase_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -120,17 +124,12 @@ class PhaseCfg(ConfigBase):
 
 
 class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
-    # inner phases raw deg (IDENTITY); outer lengths memory-us -> disk-s via US_TO_S
-    AXES_SPEC: ClassVar[AxesSpec[PhaseResult, PhaseCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("phases", label="Phase", unit="deg"),
-            AxesSpec.Axis("lengths", label="Wait Time", unit="s", scale=1e-6),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[PhaseResult, PhaseCfg]] = RunSpec(
+        tag="fastflux/distortion/phase",
         result_type=PhaseResult,
         cfg_type=PhaseCfg,
         cfg_schema_version="3.0",
-        tag="fastflux/distortion/phase",
+        labber_variables=("data",),
     )
 
     def run(self, config: PhaseCfg, *, context: RunContext) -> PhaseResult:
@@ -180,7 +179,7 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
         )
 
         # 3. Project the delayed pi/2 pair during flux, then join before readout.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -199,7 +198,7 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
             builder.join("flux", "pair", "readout_wait", into="default")
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         return PhaseResult(lengths, phases, signals_buffer.array)
 

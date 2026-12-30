@@ -67,7 +67,7 @@ def _summary_lines(source: OnetoneFluxGlobalRun) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=replace(OnetoneFluxGlobalExp.AXES_SPEC, save_stem=mux_save_stem),
+    spec=replace(OnetoneFluxGlobalExp.RUN_SPEC, save_stem=mux_save_stem),
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

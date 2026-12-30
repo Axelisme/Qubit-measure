@@ -8,12 +8,12 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.datafile import (
-    Axis,
     Container,
     ContainerAttrs,
+    DataArray,
     LabberMetadata,
     LabberPayload,
-    Variable,
+    validate_data_arrays,
 )
 from zcu_tools.experiment.metadata import CfgSnapshot
 from zcu_tools.experiment.native_persistence import PreparedRunData
@@ -96,7 +96,7 @@ def _collect_mist_traces(
             trace = load_trace(
                 saved.directory,
                 gain_file,
-                PowerDepExp.AXES_SPEC,
+                PowerDepExp.RUN_SPEC,
                 allow_stopped=True,
             )
             _validate_gain_grid(traces, point.index, trace)
@@ -123,7 +123,7 @@ def prepare_export(
     value. Complete and stopped native acquisitions are accepted; other completion
     states reject.
 
-    Return Flux×actualgain Signal and Flux-only Success (1 or NaN). The gain
+    Return Flux × Gain Signal and Flux-only Success (1 or NaN). The gain
     axis comes from saved acquisitions, not the requested plan. All acquired
     points must have exactly the same actual gain grid; mismatches raise a
     source-named error listing both point indexes and their gain values.
@@ -132,8 +132,8 @@ def prepare_export(
 
     plan is the fixed manifest plan; points are structured saved commits. Only
     named final mist/gain files enter the payload. Missing rows retain NaN.
-    Actual gain must equal the plan grid exactly, without rounding/union or
-    interpolation. No usable trace, bad index/reference or schema mismatch raises
+    The historical "Readout Gain" label denotes the measured disturbance gain.
+    No usable trace, bad index/reference or schema mismatch raises
     before outputs are allocated; the source record/native path is diagnosed.
     """
     mode = (
@@ -148,18 +148,19 @@ def prepare_export(
     signal = np.full((len(fluxes), len(gains)), complex(np.nan, np.nan))
     for index, trace in traces.items():
         signal[index] = trace.z
-    flux_axis = Axis("Flux", plan.flux_unit, fluxes)
+    arrays = {
+        "Flux": DataArray(fluxes, unit=plan.flux_unit),
+        "Readout Gain": DataArray(gains, unit="a.u."),
+        "signal": DataArray(signal, dims=("Flux", "Readout Gain"), unit="a.u."),
+        "success": DataArray(success, dims=("Flux",)),
+    }
+    validate_data_arrays(arrays)
     return PreparedRunData(
         Container(
-            vars={
-                "signal": Variable(
-                    signal, (flux_axis, Axis("Readout Gain", "a.u.", gains)), "a.u."
-                ),
-                "success": Variable(success, (flux_axis,), ""),
-            },
+            vars=arrays,
             docs={},
             groups={},
-            attrs=ContainerAttrs("3.0", "zcu_lab", "workflow-export", {}),
+            attrs=ContainerAttrs("4.0", "zcu_lab", "workflow-export", {}),
         ),
         CfgSnapshot(
             values=plan.model_dump(mode="json"),

@@ -1,12 +1,19 @@
 """Shared numeric mechanics for simultaneous qubit spectroscopy and Amp Rabi."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Annotated
 
 import numpy as np
 from numpy.typing import NDArray
+from zcu_tools.experiment import BaseResult, DataMeta
 from zcu_tools.program.v2 import TimelineProgramV2
 from zcu_tools.program.v2.modules import MuxReadout
+
+from zcu_lab.v2.mux._moments import MuxIQStats, validate_iq_moments
+from zcu_lab.v2.support.iq_mean import mean_iq
 
 
 def averaged_mux_signal(
@@ -43,45 +50,76 @@ class MuxSweepResult:
     signals: NDArray[np.complex128]
 
 
-def validate_mux_result(result: MuxSweepResult) -> None:
-    """Reject inconsistent array shapes, indices and nonfinite coordinates.
+def validate_tone_grid(
+    tone_indices: NDArray[np.int64], coordinates: NDArray[np.float64]
+) -> None:
+    """Raise ValueError unless a declared (K,), (K,P) grid can hold a sweep.
 
-    Accept NaN IQ for partial runs. Require unique nonnegative original int64
-    indices (K,), K>0, coordinates and signals (K,P), P>0. No data is changed.
-    Raises ValueError; this is a source-contract check, not a numerical fit.
+    Require K,P>0, unique nonnegative original indices and finite coordinates.
     """
-    indices = result.tone_indices
+    validate_tone_indices(tone_indices)
+    if not coordinates.size or not np.all(np.isfinite(coordinates)):
+        raise ValueError("coordinates must be nonempty and finite")
+
+
+def validate_tone_indices(tone_indices: NDArray[np.int64]) -> None:
+    """Raise ValueError unless the original readout indices are usable labels."""
     if (
-        indices.ndim != 1
-        or indices.dtype != np.dtype(np.int64)
-        or not indices.size
-        or np.any(indices < 0)
-        or len(np.unique(indices)) != len(indices)
+        not tone_indices.size
+        or np.any(tone_indices < 0)
+        or np.unique(tone_indices).size != tone_indices.size
     ):
         raise ValueError("tone_indices must be nonempty unique nonnegative integers")
-    if (
-        result.coordinates.ndim != 2
-        or result.coordinates.dtype != np.dtype(np.float64)
-        or result.signals.dtype != np.dtype(np.complex128)
-        or result.coordinates.shape[0] != len(indices)
-        or result.coordinates.shape[1] == 0
-        or result.signals.shape != result.coordinates.shape
-        or not np.all(np.isfinite(result.coordinates))
-    ):
-        raise ValueError(
-            "coordinates float64 and signals complex128 must be (K,P), with finite coordinates"
-        )
 
 
 @dataclass(frozen=True)
-class MuxRabiResult(MuxSweepResult):
-    """Zipped Rabi IQ with optional same-batch moments for every tone/point.
+class MuxRabiResult(BaseResult):
+    """Zipped Rabi coordinates (K,P) and IQ in original tone order.
 
-    iq_moments is float64 (K,P,6) in [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] order.
-    Unmeasured rows are NaN. None means the source contains only mean IQ.
+    Concrete Results declare the coordinate name and unit. Each point uses
+    independent per-tone sums or a retained average where sums are missing.
     """
 
-    iq_moments: NDArray[np.float64] | None = None
+    tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
+    coordinates: NDArray[np.float64]
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta("Signal", dims=("Tone", "Point"), unit="a.u."),
+    ] = None
+    stats: Annotated[MuxIQStats | None, DataMeta("IQ sums", dims=("Tone", "Point"))] = (
+        None
+    )
+
+    def validate(self) -> None:
+        """Raise ValueError for an invalid tone grid, IQ source or shot moments."""
+        super().validate()
+        validate_tone_grid(self.tone_indices, self.coordinates)
+        signals = self.signals
+        if self.stats is not None:
+            validate_iq_moments(self.stats.sums, signals)
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Return the current mean IQ on the per-tone coordinate grid."""
+        return mean_iq(None if self.stats is None else self.stats.iq, self.average)
+
+
+@dataclass(frozen=True)
+class MuxAmpRabiResult(MuxRabiResult):
+    """Hardware-quantized gains as fractions of full scale."""
+
+    coordinates: Annotated[
+        NDArray[np.float64], DataMeta("Pulse gain", dims=("Tone", "Point"))
+    ]
+
+
+@dataclass(frozen=True)
+class MuxLenRabiResult(MuxRabiResult):
+    """Quantized requested pulse lengths in µs, not compiled waveform durations."""
+
+    coordinates: Annotated[
+        NDArray[np.float64], DataMeta("Pulse length", dims=("Tone", "Point"), unit="us")
+    ]
 
 
 @dataclass(frozen=True)

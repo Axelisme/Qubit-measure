@@ -73,8 +73,8 @@ try:
     fits = core.analyze(source, core.Options(skip=0, dual_exp=False), plots=plots)
     # scope.stop.is_set() reports a stop request, not data completeness.
     # metadata is caller-captured RunMetadata for this source and its completion.
-    save_run(source, destination, spec=MuxT1Exp.AXES_SPEC)
-    loaded, snapshot = load_run(destination, spec=MuxT1Exp.AXES_SPEC)
+    save_run(source, destination, spec=MuxT1Exp.RUN_SPEC)
+    loaded, snapshot = load_run(destination, spec=MuxT1Exp.RUN_SPEC)
 finally:
     plots.finish(present=False)
     plots.release()
@@ -116,13 +116,13 @@ returns `MuxFitFailure(index, reason)` without hiding another tone's outcome.
 Malformed source shapes or options raise instead of becoming fit failures.
 Inspect quality and uncertainty before using a fitted value as calibration.
 
-Native save/load preserve full cfg, original indices, complex IQ and the one
-recorded delay axis; optional IQ moments support the projected shot SEM
-(ADR-0063). Labber still writes only the `data` log. Time is seconds on disk
-and microseconds in memory. Always pass
-the captured `RunRecord`; changing a current cfg does not change the saved source.
+Native keeps the full cfg, original tone indices and recorded delay axis.
+It saves either per-tone shot sums, which supply mean IQ and projected shot
+SEM, or mean IQ alone for a mean-only source. Labber still writes only the
+mean-IQ `data` log. Time is seconds on disk and microseconds in memory.
+Pass the captured `RunRecord`; the current cfg does not change the saved source.
 Canonical saving requires cfg. External `save_run`/`load_run` use native HDF5;
-`save_labber(source, path, spec=MuxT1Exp.AXES_SPEC)` exports Labber separately.
+`save_labber(source, path, spec=MuxT1Exp.RUN_SPEC)` exports Labber separately.
 
 The numerical core does not infer component identity from readout labels.
 The adapter below owns component proposals using the captured binding.
@@ -150,14 +150,12 @@ from zcu_tools.analysis.fitting import (
     fit_dual_decay,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -177,28 +175,28 @@ from zcu_tools.program.v2 import (
     SweepCfg,
     TimelineBuilder,
     mux_iq_sums,
-    split_sums,
 )
 from zcu_tools.program.v2.modules import (
     MuxReadout,
     MuxReadoutCfg,
     Pulse,
 )
+from zcu_tools.program.v2.read_axes import IQStats
 
 from zcu_lab.v2.mux._moments import (
-    iq_moments_variable,
+    MuxIQStats,
     project_iq,
-    restore_iq_moments,
     validate_iq_moments,
 )
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.acquire import mux_mean_snr_checker
+from zcu_lab.v2.support.iq_mean import mean_iq
 from zcu_lab.v2.support.mux import MuxFitFailure
 from zcu_lab.v2.support.mux_sweep_cfg import MuxDriveToneCfg, validate_mux_tones
 
 
 @dataclass(frozen=True)
-class MuxT1Result:
+class MuxT1Result(BaseResult):
     """Averaged complex IQ on a common delay axis.
 
     times is float64 (P,) us, requested for uniform sampling and quantized for
@@ -206,14 +204,32 @@ class MuxT1Result:
     in participants order.
     signals is complex128 (K,P), I+jQ in ADC-length-normalized a.u. Unwritten
     entries remain NaN; completed-round means survive cancellation. The caller
-    must check the RunContext stop signal before declaring success. iq_moments
-    is float64 (K,P,6), [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²], or None for mean-only data.
+    must check the RunContext stop signal before declaring success. Each point
+    uses per-tone sums or a retained average where sums are missing.
     """
 
-    times: NDArray[np.float64]
-    tone_indices: NDArray[np.int64]
-    signals: NDArray[np.complex128]
-    iq_moments: NDArray[np.float64] | None = None
+    times: Annotated[NDArray[np.float64], DataMeta("Delay", unit="us")]
+    tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta("Signal", dims=("Tone", "Delay"), unit="a.u."),
+    ] = None
+    stats: Annotated[MuxIQStats | None, DataMeta("IQ sums", dims=("Tone", "Delay"))] = (
+        None
+    )
+
+    def validate(self) -> None:
+        """Raise ValueError for inconsistent IQ sources or invalid shot moments."""
+        super().validate()
+        if self.stats is None or self.average is not None:
+            _ = self.signals
+        if self.stats is not None:
+            validate_iq_moments(self.stats.sums, self.signals)
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Return the current mean IQ on the common delay grid."""
+        return mean_iq(None if self.stats is None else self.stats.iq, self.average)
 
 
 @validated_dataclass(frozen=True)
@@ -380,16 +396,12 @@ def _validate_result(result: MuxT1Result) -> None:
         raise ValueError("invalid MuxT1Result axes or IQ shape/dtype")
 
 
-_DELAY_LABEL = "Wait after π pulse (µs)"
-_IQ_LABEL = "IQ projection (a.u.)"
-
-
 def _show_live_t1(plots: Plots, cfg: MuxT1Cfg, times: NDArray[np.float64]):
     viewers = []
     for index in cfg.participants:
         fig, ax = plots.subplots(num=f"measurement_{index}")
         fig.suptitle(f"Mux T1 · {cfg.tones[index].name}")
-        ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(xlabel="Wait after π pulse (µs)", ylabel="IQ projection (a.u.)")
         viewer = live_errorbar(ax)
         ax.lines[0].set(marker="o", markersize=3, label="Measured IQ ± shot SEM")
         ax.legend(loc="upper right")
@@ -398,7 +410,7 @@ def _show_live_t1(plots: Plots, cfg: MuxT1Cfg, times: NDArray[np.float64]):
 
     @plots.on_plot_thread
     def update(data: NDArray[np.float64]):
-        _, mean = split_sums(data)
+        mean = IQStats(data).mean
         artists = []
         for row, viewer in enumerate(viewers):
             measured = mean[:, row]
@@ -463,9 +475,9 @@ def fit_and_plot_t1(
     display names when the saved configuration is available. No hardware is read.
     """
     _validate_result(result)
-    moments = result.iq_moments
-    validate_iq_moments(moments, result.signals)
+    moments = None if result.stats is None else result.stats.sums
     times, indices, signals = result.times, result.tone_indices, result.signals
+    validate_iq_moments(moments, signals)
     outcomes: list[MuxT1Fit | MuxFitFailure] = []
     for row, raw_index in enumerate(indices):
         index = int(raw_index)
@@ -477,7 +489,7 @@ def fit_and_plot_t1(
         fig, ax = plots.subplots(
             num=f"fit_{index}", figsize=(7, 5), layout="constrained"
         )
-        ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(xlabel="Wait after π pulse (µs)", ylabel="IQ projection (a.u.)")
         fig.suptitle(f"Mux T1 · {tone}")
         real, sem = project_iq(
             signal, None if moments is None else moments[row, options.skip :][finite]
@@ -544,21 +556,12 @@ def fit_and_plot_t1(
     return tuple(outcomes)
 
 
-_T1_AXES = (
-    VariableAxisSpec(label="Delay", unit="s", field_name="times", scale=1e-6),
-    VariableAxisSpec(label="Tone", unit="", field_name="tone_indices", dtype=np.int64),
-)
-
-
-def _restore_t1(data: GroupedLoadData[MuxT1Cfg]) -> MuxT1Result:
-    mean = data.variable("data")
-    times, indices = mean.axes
-    moments = restore_iq_moments(data.variables.get(DataVariable("iq_moments")), mean)
-    return MuxT1Result(times, indices, mean.z, moments)
-
-
-def _validate_t1_moments(result: MuxT1Result) -> None:
-    validate_iq_moments(result.iq_moments, result.signals)
+def _labber_t1(result: MuxT1Result) -> dict[str, Variable]:
+    axes = (
+        Axis("Tone", "", result.tone_indices),
+        Axis("Delay", "s", result.times * 1e-6),
+    )
+    return {"data": Variable(result.signals, axes, "a.u.")}
 
 
 class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
@@ -569,25 +572,12 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
     recorded delays, original tone indices, complex IQ and the full cfg.
     """
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[MuxT1Result, MuxT1Cfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                _T1_AXES,
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            iq_moments_variable(_T1_AXES),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[MuxT1Result, MuxT1Cfg]] = RunSpec(
+        tag="mux/t1",
         result_type=MuxT1Result,
         cfg_type=MuxT1Cfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="5.0",
-        tag="mux/t1",
-        result_builder=_restore_t1,
-        result_validator=_validate_t1_moments,
-        labber_variables=("data",),
+        labber_builder=_labber_t1,
     )
 
     Options: ClassVar[type[T1AnalyzeOptions]] = T1AnalyzeOptions
@@ -630,7 +620,7 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
         moments = SignalBuffer(
             (len(times), len(indices), 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
@@ -655,20 +645,21 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
                 sched,
                 prog,
                 context.soc,
+                out=moments,
                 rounds=cfg.rounds,
                 reducer=mux_iq_sums(prog, "readout"),
                 options=RunOptions(
                     stop_condition=mux_mean_snr_checker(
-                        lambda: split_sums(moments.array)[1],
+                        lambda: IQStats(moments.array).mean,
                         cfg.earlystop_snr,
                         tone_axis=1,
                     )
                 ),
             )
-        moments.trigger_update(flush=True)
         tone_sums = np.swapaxes(moments.array, 0, 1).copy()
-        _, mean = split_sums(tone_sums)
-        return MuxT1Result(times, np.asarray(indices, dtype=np.int64), mean, tone_sums)
+        return MuxT1Result(
+            times, np.asarray(indices, dtype=np.int64), stats=MuxIQStats(tone_sums)
+        )
 
     def _run_decay(self, cfg: MuxT1Cfg, *, context: RunContext) -> MuxT1Result:
         """Acquire the nonuniform delay table and return tone-major IQ."""
@@ -685,7 +676,7 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
         moments = SignalBuffer(
             (len(times), len(indices), 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
@@ -711,21 +702,22 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
                 sched,
                 prog,
                 context.soc,
+                out=moments,
                 rounds=cfg.rounds,
                 reducer=mux_iq_sums(prog, "readout"),
                 options=RunOptions(
                     stop_condition=mux_mean_snr_checker(
-                        lambda: split_sums(moments.array)[1],
+                        lambda: IQStats(moments.array).mean,
                         cfg.earlystop_snr,
                         tone_axis=1,
                     )
                 ),
             )
-        moments.trigger_update(flush=True)
         # Retain completed rounds on the actual table delays.
         tone_sums = np.swapaxes(moments.array, 0, 1).copy()
-        _, mean = split_sums(tone_sums)
-        return MuxT1Result(times, np.asarray(indices, dtype=np.int64), mean, tone_sums)
+        return MuxT1Result(
+            times, np.asarray(indices, dtype=np.int64), stats=MuxIQStats(tone_sums)
+        )
 
     def analyze(
         self,

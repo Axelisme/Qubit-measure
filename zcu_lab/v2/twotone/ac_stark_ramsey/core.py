@@ -12,13 +12,13 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import (
+from zcu_tools.experiment.v2.runtime import (
     Schedule,
     SignalBuffer,
+    run_acquire,
 )
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_gain, sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -35,12 +35,15 @@ from zcu_lab.v2.support import live_heatmap, live_line
 
 
 @dataclass(frozen=True)
-class AcStarkRamseyResult:
+class AcStarkRamseyResult(BaseResult):
     """Stark gains, Ramsey delays in us, and mean IQ shaped (Ngain, Nlength)."""
 
-    gains: NDArray[np.float64]
-    lengths: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains: Annotated[NDArray[np.float64], DataMeta("Stark Pulse Gain", unit="a.u.")]
+    lengths: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Stark Pulse Gain", "Time"), unit="a.u."),
+    ]
 
 
 @validated_dataclass(frozen=True)
@@ -155,16 +158,12 @@ class AcStarkRamseyExp(Experiment[AcStarkRamseyResult, AcStarkRamseyCfg]):
     Options: ClassVar[type[AcStarkRamseyAnalyzeOptions]] = AcStarkRamseyAnalyzeOptions
 
     # gains stored in a.u. -> IDENTITY; lengths stored in s on disk -> US_TO_S
-    AXES_SPEC: ClassVar[AxesSpec[AcStarkRamseyResult, AcStarkRamseyCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("lengths", label="Time", unit="s", scale=1e-6),
-            AxesSpec.Axis("gains", label="Stark Pulse Gain", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[AcStarkRamseyResult, AcStarkRamseyCfg]] = RunSpec(
+        tag="twotone/ge/ac_stark_ramsey",
         result_type=AcStarkRamseyResult,
         cfg_type=AcStarkRamseyCfg,
         cfg_schema_version="4.0",
-        tag="twotone/ge/ac_stark_ramsey",
+        labber_variables=("data",),
     )
 
     def run(
@@ -202,8 +201,8 @@ class AcStarkRamseyExp(Experiment[AcStarkRamseyResult, AcStarkRamseyCfg]):
         signals_buffer = self._live_spectra(context.plots, gains, lengths)
 
         # 3. At each Stark gain, sweep the Ramsey delay and its programmed phase.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for _, step in sched.scan("gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, gain, step in sched.scan("gain", gains.tolist()):
                 builder = TimelineBuilder(
                     soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
                 )
@@ -212,7 +211,7 @@ class AcStarkRamseyExp(Experiment[AcStarkRamseyResult, AcStarkRamseyCfg]):
                     builder.emit(Reset("reset", cfg.reset))
                 builder.fork("default", into=["stark", "ramsey"])
                 builder.emit(
-                    Pulse("stark_pulse", cfg.stark_pulse, gain=step.value),
+                    Pulse("stark_pulse", cfg.stark_pulse, gain=gain),
                     timeline="stark",
                 )
                 with builder.timeline("ramsey"):
@@ -229,7 +228,9 @@ class AcStarkRamseyExp(Experiment[AcStarkRamseyResult, AcStarkRamseyCfg]):
                     )
                 builder.join("stark", "ramsey", into="default")
                 builder.emit(Readout("readout", cfg.readout))
-                run_acquire(step, builder.build(), soc, rounds=cfg.rounds)
+                run_acquire(
+                    step, builder.build(), soc, out=signals_buffer[i], rounds=cfg.rounds
+                )
 
         # 4. Preserve the gain-delay map for Stark-shift spectroscopy.
         return AcStarkRamseyResult(gains, lengths, signals_buffer.array)

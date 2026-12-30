@@ -1,12 +1,13 @@
 """Frequency variant of the T1WithToneSweep experiment."""
 
+from dataclasses import dataclass as result_dataclass
 from typing import Annotated, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass
 from zcu_tools.cfg_model import FieldMeta
-from zcu_tools.experiment import AxesSpec
+from zcu_tools.experiment import DataMeta, Dim, RunSpec
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import SweepCfg
@@ -15,7 +16,8 @@ from .core import (
     T1WithToneSweepBase,
     T1WithToneSweepCommonCfg,
     T1WithToneSweepResult,
-    tone_sweep_axes,
+    T1WithToneSweepStats,
+    tone_sweep_run_spec,
 )
 
 
@@ -43,7 +45,24 @@ class T1WithToneSweepFreqCfg(T1WithToneSweepCommonCfg):
     freq: Annotated[SweepCfg, FieldMeta(label="Frequency", unit="MHz")]
 
 
-class T1WithToneSweepFreqExp(T1WithToneSweepBase[T1WithToneSweepFreqCfg]):
+@result_dataclass(frozen=True)
+class T1WithToneSweepFreqResult(T1WithToneSweepResult):
+    """T1 tone sweep with probe RF frequency in MHz as the outer coordinate."""
+
+    xs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    stats: Annotated[
+        T1WithToneSweepStats,
+        DataMeta(
+            "Class counts",
+            dims=("Frequency", Dim("Initial State", size=2), "Time", "Readout class"),
+            unit="count",
+        ),
+    ]
+
+
+class T1WithToneSweepFreqExp(
+    T1WithToneSweepBase[T1WithToneSweepFreqResult, T1WithToneSweepFreqCfg]
+):
     """Measure relaxation versus probe length and probe frequency."""
 
     Options: ClassVar[type[T1WithToneSweepFreqAnalyzeOptions]] = (
@@ -54,11 +73,13 @@ class T1WithToneSweepFreqExp(T1WithToneSweepBase[T1WithToneSweepFreqCfg]):
     _scan_label: ClassVar[str] = "Probe frequency (MHz)"
     _title: ClassVar[str] = "Single-shot T1 frequency sweep"
 
-    AXES_SPEC: ClassVar[AxesSpec[T1WithToneSweepResult, T1WithToneSweepFreqCfg]] = (
-        tone_sweep_axes(
+    RUN_SPEC: ClassVar[RunSpec[T1WithToneSweepFreqResult, T1WithToneSweepFreqCfg]] = (
+        tone_sweep_run_spec(
+            T1WithToneSweepFreqResult,
             T1WithToneSweepFreqCfg,
             tag="singleshot/t1_tone_sweep/freq",
-            outer_axis=AxesSpec.Axis("xs", label="Sweep Value", unit="Hz", scale=1e6),
+            sweep_unit="Hz",
+            sweep_scale=1e6,
         )
     )
 
@@ -67,7 +88,7 @@ class T1WithToneSweepFreqExp(T1WithToneSweepBase[T1WithToneSweepFreqCfg]):
 
     def analyze(
         self,
-        source: RunRecord[T1WithToneSweepFreqCfg, T1WithToneSweepResult],
+        source: RunRecord[T1WithToneSweepFreqCfg, T1WithToneSweepFreqResult],
         options: T1WithToneSweepFreqAnalyzeOptions,
         *,
         plots: Plots,

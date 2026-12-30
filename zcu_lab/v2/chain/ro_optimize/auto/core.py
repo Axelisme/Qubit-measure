@@ -11,16 +11,15 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic import Field, field_validator, model_validator
 from zcu_tools.analysis.readout_search import ReadoutSearch
-from zcu_tools.analysis.readout_tuning import score_readout_tuning
+from zcu_tools.analysis.readout_tuning import FIVE_READ_STATISTICS, score_readout_tuning
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -60,10 +59,11 @@ from zcu_lab.v2.support.readout_tuning import (
 
 
 @dataclass(frozen=True)
-class ReadoutTuneAutoResult:
+class ReadoutTuneAutoResult(BaseResult):
     """Completed length programs and search decisions, followed by confirmation.
 
-    points: (n, 3) float64 array of frequency (MHz), signed gain and ADC window (µs).
+    points: (n, 3) float64 rows of frequency (MHz), signed gain and ADC
+        window (µs), in the same order as iterations and sums.
     iterations: (n,) int64 array, with iteration zero denoting the coarse look.
     sums: (n, 56) float64 array of normalized five-read sums in acquisition order.
     confirm_point: (3,) float64 endpoint in the same units, or None without one.
@@ -73,13 +73,48 @@ class ReadoutTuneAutoResult:
     rounds: (k, 24) float64 SearchRound rows, including only completed rounds.
     """
 
-    points: NDArray[np.float64]
-    iterations: NDArray[np.int64]
-    sums: NDArray[np.float64]
-    confirm_point: NDArray[np.float64] | None
-    confirm_sums: NDArray[np.float64] | None
-    coarse: NDArray[np.float64]
-    rounds: NDArray[np.float64]
+    points: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "points",
+            dims=(
+                "Search point",
+                Dim("Parameter", labels=("Frequency", "Gain", "ADC window")),
+            ),
+            unit="(MHz, a.u., us)",
+        ),
+    ]
+    iterations: Annotated[
+        NDArray[np.int64], DataMeta("iterations", dims=("Search point",))
+    ]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "sums", dims=("Search point", Dim("Statistic", labels=FIVE_READ_STATISTICS))
+        ),
+    ]
+    confirm_point: Annotated[
+        NDArray[np.float64] | None,
+        DataMeta("confirm_point", dims=("Parameter",), unit="(MHz, a.u., us)"),
+    ]
+    confirm_sums: Annotated[
+        NDArray[np.float64] | None, DataMeta("confirm_sums", dims=("Statistic",))
+    ]
+    coarse: Annotated[
+        NDArray[np.float64], DataMeta("coarse", dims=(Dim("Coarse column", size=6),))
+    ]
+    rounds: Annotated[
+        NDArray[np.float64],
+        DataMeta("rounds", dims=("Round", Dim("Round column", size=24))),
+    ]
+
+    def validate(self) -> None:
+        """Reject incomplete confirmation data or malformed search records."""
+        super().validate()
+        if (self.confirm_point is None) != (self.confirm_sums is None):
+            raise ValueError(
+                "Confirmation requires both coordinates and five-read sums"
+            )
 
 
 class ReadoutTuneAutoCfg(ConfigBase):
@@ -198,144 +233,26 @@ class ReadoutTuneAutoCfg(ConfigBase):
         return self
 
 
-def _restore(data: GroupedLoadData[ReadoutTuneAutoCfg]) -> ReadoutTuneAutoResult:
-    """Rebuild the search arrays in working units without replaying the search."""
-    points = np.column_stack(
-        tuple(
-            data.variable(name).z
-            for name in ("point_freq", "point_gain", "point_length")
-        )
-    )
-    confirm_coordinates = [
-        data.variable(f"confirm_{name}").z.item()
-        for name, *_ in _COORDINATES
-        if DataVariable(f"confirm_{name}") in data.variables
-    ]
-    confirm_sums = data.variables.get(DataVariable("confirm_sums"))
-    return ReadoutTuneAutoResult(
-        points=points,
-        iterations=data.variable("iterations").z,
-        sums=data.variable("sums").z,
-        confirm_point=np.array(confirm_coordinates) if confirm_coordinates else None,
-        confirm_sums=None if confirm_sums is None else confirm_sums.z,
-        coarse=data.variable("coarse").z,
-        rounds=data.variable("rounds").z,
-    )
-
-
-def _validate_result(result: ReadoutTuneAutoResult) -> None:
-    if (result.confirm_point is None) != (result.confirm_sums is None):
-        raise ValueError("Confirmation requires both coordinates and five-read sums")
-    if result.confirm_point is not None and result.confirm_point.shape != (3,):
-        raise ValueError("Confirmation requires all three endpoint coordinates")
-
-
-_POINT = VariableAxisSpec.generated_arange(label="Search point", unit="")
-_STAT = VariableAxisSpec.generated_arange(label="Statistic", unit="")
-_COLUMN = VariableAxisSpec.generated_arange(label="Column", unit="")
-_COORDINATES = (
-    ("freq", "frequency", "Hz", 1e6),
-    ("gain", "gain", "a.u.", 1.0),
-    ("length", "length", "s", 1e-6),
-)
+def _labber_search(result: ReadoutTuneAutoResult) -> dict[str, Variable]:
+    freq, gain, length = result.points.T
+    axes = (Axis("Search point", "", np.arange(len(result.points))),)
+    return {
+        "point_freq": Variable(freq * 1e6, axes, "Hz"),
+        "point_gain": Variable(gain, axes, "a.u."),
+        "point_length": Variable(length * 1e-6, axes, "s"),
+        "iterations": Variable(result.iterations, axes, ""),
+    }
 
 
 class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
     """Find and separately confirm a high-r² readout setting."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    "point_freq",
-                    (_POINT,),
-                    VariableZSpec(
-                        "points",
-                        label="Readout frequency",
-                        unit="Hz",
-                        scale=1e6,
-                        index=0,
-                        index_axis=1,
-                    ),
-                ),
-                VariableSpec(
-                    "point_gain",
-                    (_POINT,),
-                    VariableZSpec(
-                        "points",
-                        label="Readout gain",
-                        unit="a.u.",
-                        index=1,
-                        index_axis=1,
-                    ),
-                ),
-                VariableSpec(
-                    "point_length",
-                    (_POINT,),
-                    VariableZSpec(
-                        "points",
-                        label="Readout length",
-                        unit="s",
-                        scale=1e-6,
-                        index=2,
-                        index_axis=1,
-                    ),
-                ),
-                VariableSpec(
-                    "iterations",
-                    (_POINT,),
-                    VariableZSpec(
-                        "iterations", label="Iteration", unit="", dtype=np.int64
-                    ),
-                ),
-                VariableSpec(
-                    "sums",
-                    (_STAT, _POINT),
-                    VariableZSpec("sums", label="Five-read sums", unit=""),
-                ),
-                *(
-                    VariableSpec(
-                        f"confirm_{name}",
-                        (),
-                        VariableZSpec(
-                            "confirm_point",
-                            label=f"Endpoint {label}",
-                            unit=unit,
-                            scale=scale,
-                            index=i,
-                        ),
-                        required=False,
-                    )
-                    for i, (name, label, unit, scale) in enumerate(_COORDINATES)
-                ),
-                VariableSpec(
-                    "confirm_sums",
-                    (_STAT,),
-                    VariableZSpec("confirm_sums", label="Confirmation sums", unit=""),
-                    required=False,
-                ),
-                VariableSpec(
-                    "coarse",
-                    (_COLUMN,),
-                    VariableZSpec("coarse", label="Coarse look record", unit=""),
-                ),
-                VariableSpec(
-                    "rounds",
-                    (
-                        _COLUMN,
-                        VariableAxisSpec.generated_arange(label="Round", unit=""),
-                    ),
-                    VariableZSpec("rounds", label="Search round record", unit=""),
-                ),
-            ),
-            result_type=ReadoutTuneAutoResult,
-            cfg_type=ReadoutTuneAutoCfg,
-            cfg_schema_version="3.0",
-            tag="readout_tune_auto",
-            result_builder=_restore,
-            result_validator=_validate_result,
-            labber_variables=("point_freq", "point_gain", "point_length", "iterations"),
-        )
+    RUN_SPEC: ClassVar[RunSpec[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]] = RunSpec(
+        tag="readout_tune_auto",
+        result_type=ReadoutTuneAutoResult,
+        cfg_type=ReadoutTuneAutoCfg,
+        cfg_schema_version="3.0",
+        labber_builder=_labber_search,
     )
 
     def run(
@@ -392,9 +309,9 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
             grid = batch.reshape(3, 3, -1, 3)
             buffer = SignalBuffer((*grid.shape[:-1], SUM_COUNT), dtype=np.float64)
             start = len(view.points)
-            with Schedule(buffer, scope=context.scope) as sched:
-                for index, (length, step) in enumerate(
-                    sched.scan("length", grid[:, 0, 0, 2].tolist())
+            with Schedule(scope=context.scope) as sched:
+                for index, length, step in sched.scan(
+                    "length", grid[:, 0, 0, 2].tolist()
                 ):
                     length_grid = grid[index]
                     active = length_grid.reshape(-1, 3)
@@ -411,6 +328,7 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
                         step,
                         program,
                         context.soc,
+                        out=buffer[index],
                         rounds=1,
                         reducer=reducer,
                         options=options,
@@ -446,7 +364,7 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
             freq, gain, length = state.endpoint
             confirm_point = np.array(state.endpoint, dtype=np.float64)
             confirm = SignalBuffer(SUM_COUNT, dtype=np.float64)
-            with Schedule(confirm, scope=context.scope) as sched:
+            with Schedule(scope=context.scope) as sched:
                 if not sched.is_stop():
                     draw(
                         replace(
@@ -462,6 +380,7 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
                         sched,
                         program,
                         context.soc,
+                        out=confirm,
                         rounds=1,
                         reducer=reducer,
                         options=options,
@@ -469,15 +388,17 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
             confirm_sums = np.full(SUM_COUNT, np.nan) if stopped else confirm.array
 
         result = ReadoutTuneAutoResult(
-            view.points,
-            view.iterations,
-            sums,
-            confirm_point,
-            confirm_sums,
-            np.full(6, np.nan) if state.coarse is None else state.coarse.as_row(),
-            np.array([rnd.as_row() for rnd in state.rounds], dtype=np.float64).reshape(
-                -1, 24
-            ),
+            points=view.points,
+            iterations=view.iterations,
+            sums=sums,
+            confirm_point=confirm_point,
+            confirm_sums=confirm_sums,
+            coarse=np.full(6, np.nan)
+            if state.coarse is None
+            else state.coarse.as_row(),
+            rounds=np.array(
+                [rnd.as_row() for rnd in state.rounds], dtype=np.float64
+            ).reshape(-1, 24),
         )
         draw(_result_view(cfg, result))
         return result

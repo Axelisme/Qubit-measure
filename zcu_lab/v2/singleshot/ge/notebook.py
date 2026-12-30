@@ -1,10 +1,10 @@
 """GE post analysis of an explicitly adopted primary record."""
 
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TypeAlias
 
-from zcu_tools.experiment.records import AnalysisRecord, RunRecord
+from zcu_tools.experiment.records import AnalysisRecord, PostAnalysisRecord, RunRecord
 from zcu_tools.notebook.plotting import NotebookPlotHost, finish_failed_plots
 from zcu_tools.plotting.plots import PlotHost, Plots
 
@@ -25,16 +25,11 @@ GEPrimaryRecord: TypeAlias = AnalysisRecord[
 
 @dataclass(frozen=True)
 class GEPostAnalysisRecord(
-    AnalysisRecord[GE_Cfg, GE_Result, GEPostAnalyzeOptions, GEPostAnalysis]
+    PostAnalysisRecord[GE_Cfg, GE_Result, GEPostAnalyzeOptions, GEPostAnalysis]
 ):
-    """Retain the adopted primary; derive the source instead of accepting another."""
+    """Keep the GE calibration and the specific GE fit used to compute it."""
 
     primary: GEPrimaryRecord
-    source: RunRecord[GE_Cfg, GE_Result] = field(init=False)
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "source", self.primary.source)
-        super().__post_init__()
 
 
 class GEPostAnalyzer:

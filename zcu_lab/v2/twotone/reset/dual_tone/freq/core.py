@@ -9,11 +9,17 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.datafile import variable_from_array
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -33,17 +39,24 @@ from zcu_tools.utils.process import (
 
 from zcu_lab.v2.support import live_heatmap, live_line
 
-_TITLE = "Dual-tone reset carriers"
-_XLABEL = "Tone 1 RF frequency (MHz)"
-_YLABEL = "Tone 2 RF frequency (MHz)"
-_COLOR_LABEL = "|Mean IQ − median IQ| (a.u.)"
-
 
 @dataclass(frozen=True)
-class FreqResult:
-    freqs1: NDArray[np.float64]
-    freqs2: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class FreqResult(BaseResult):
+    """Reset carrier frequencies in MHz and mean IQ indexed by tone 1, then tone 2."""
+
+    freqs1: Annotated[NDArray[np.float64], DataMeta("Frequency1", unit="MHz")]
+    freqs2: Annotated[NDArray[np.float64], DataMeta("Frequency2", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=(
+                "Frequency1",
+                "Frequency2",
+            ),
+            unit="a.u.",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True)
@@ -145,19 +158,14 @@ class FreqCfg(ConfigBase):
 class FreqExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
-    # signals memory layout is (Nfreq1, Nfreq2) = (outer, inner); native save/load
-    # expect z == (outer, inner) == reversed(axes lengths), so axes order is
-    # (freqs2 inner, freqs1 outer). both axes store MHz on disk (disk Hz).
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs2", label="Frequency2", unit="Hz", scale=1e6),
-            AxesSpec.Axis("freqs1", label="Frequency1", unit="Hz", scale=1e6),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="twotone/reset/dual_tone/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/dual_tone/freq",
+        labber_builder=lambda result: {
+            "data": variable_from_array(result.save(), "Signal")
+        },
     )
 
     def run(self, cfg: FreqCfg, *, context: RunContext) -> FreqResult:
@@ -205,10 +213,18 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         # 1. Track the dual-tone contrast map and the current tone-1 frequency trace.
         fig, _ = plots.subplots(nrows=1, ncols=2, num="measurement")
         map_ax, line_ax = fig.axes
-        map_ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
-        line_ax.set(xlabel=_XLABEL, ylabel=_COLOR_LABEL, title="Current tone 2 row")
+        map_ax.set(
+            xlabel="Tone 1 RF frequency (MHz)",
+            ylabel="Tone 2 RF frequency (MHz)",
+            title="Dual-tone reset carriers",
+        )
+        line_ax.set(
+            xlabel="Tone 1 RF frequency (MHz)",
+            ylabel="|Mean IQ − median IQ| (a.u.)",
+            title="Current tone 2 row",
+        )
         viewer = live_heatmap(map_ax)
-        fig.colorbar(map_ax.images[0], ax=map_ax, label=_COLOR_LABEL)
+        fig.colorbar(map_ax.images[0], ax=map_ax, label="|Mean IQ − median IQ| (a.u.)")
         map_ax.grid(False)
         line = live_line(line_ax)
         line_ax.lines[0].set(marker=".", color="C0")
@@ -236,8 +252,8 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             on_update=update,
         )
         # 2. Measure tone-1 spectra at each host-selected tone-2 frequency.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for freq2, step in sched.scan("freq2", freqs2.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, freq2, step in sched.scan("freq2", freqs2.tolist()):
                 builder = TimelineBuilder(
                     soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
                 )
@@ -254,7 +270,9 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                     )
                 )
                 builder.emit(Readout("readout", cfg.readout))
-                run_acquire(step, builder.build(), soc, rounds=cfg.rounds)
+                run_acquire(
+                    step, builder.build(), soc, out=signals_buffer[i], rounds=cfg.rounds
+                )
 
         return FreqResult(freqs1, freqs2, signals_buffer.array.T)
 
@@ -272,9 +290,13 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         plots = context.plots
         # 1. Monitor dual-tone reset contrast across the hardware frequency grid.
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Tone 1 RF frequency (MHz)",
+            ylabel="Tone 2 RF frequency (MHz)",
+            title="Dual-tone reset carriers",
+        )
         viewer = live_heatmap(ax)
-        fig.colorbar(ax.images[0], ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(ax.images[0], ax=ax, label="|Mean IQ − median IQ| (a.u.)")
         ax.grid(False)
 
         @plots.on_plot_thread
@@ -288,7 +310,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             on_update=update,
         )
         # 2. Measure both reset-tone frequency dependences in one FPGA program.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -306,7 +328,9 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 )
             )
             builder.emit(Readout("readout", cfg.readout))
-            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(
+                sched, builder.build(), soc, out=signals_buffer, rounds=cfg.rounds
+            )
 
         return FreqResult(freqs1, freqs2, signals_buffer.array)
 
@@ -354,7 +378,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
 
         viewer = live_heatmap(ax)
         (image,) = viewer.set(freqs1, freqs2, dual_reset_signal2real(signals))
-        fig.colorbar(image, ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(image, ax=ax, label="|Mean IQ − median IQ| (a.u.)")
         ax.grid(False)
         ax.scatter(
             freq1_opt,
@@ -365,10 +389,12 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             marker="*",
             label=f"Selected RF pair = ({freq1_opt:.3f}, {freq2_opt:.3f}) MHz",
         )
+        xlabel = "Tone 1 RF frequency (MHz)"
+        ylabel = "Tone 2 RF frequency (MHz)"
         ax.set(
-            xlabel=_XLABEL if options.xname is None else f"{options.xname} · {_XLABEL}",
-            ylabel=_YLABEL if options.yname is None else f"{options.yname} · {_YLABEL}",
-            title=_TITLE,
+            xlabel=xlabel if options.xname is None else f"{options.xname} · {xlabel}",
+            ylabel=ylabel if options.yname is None else f"{options.yname} · {ylabel}",
+            title="Dual-tone reset carriers",
         )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16))
         fig.tight_layout()

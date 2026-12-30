@@ -15,14 +15,13 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -62,24 +61,12 @@ from .._conditional_phase import (
     wrapped_phase_plot_data,
 )
 from .._idle_ramsey import target_contrast
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
-
-_FIGURE_SIZE = (12, 9)
-_CAP_SIZE = 2
-_MARKER_SIZE = 4.5
-# One color and marker per number of CZs. C0 and C3 are the distance and the result.
-_TRAIN_STYLES = (
-    ("C4", "o"),
-    ("C5", "s"),
-    ("C9", "^"),
-    ("C1", "D"),
-    ("C2", "v"),
-    ("C6", "P"),
-)
 
 
 @dataclass(frozen=True)
-class ConditionalPhaseResult:
+class ConditionalPhaseResult(BaseResult):
     """Summed counts with branch × quadrature × n × frequency leading axes.
 
     Fixed spectator states [0,1] denote I/Xπ; quadratures [0,1] denote X/Y.
@@ -87,9 +74,25 @@ class ConditionalPhaseResult:
     Rounds add without averaging. Unmeasured points remain NaN.
     """
 
-    gate_counts: NDArray[np.int64]
-    frequencies: NDArray[np.float64]
-    stats: PairStats
+    gate_counts: Annotated[NDArray[np.int64], DataMeta("CZ gate count")]
+    frequencies: Annotated[
+        NDArray[np.float64], DataMeta("Common CZ frequency", unit="MHz")
+    ]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                Dim("Spectator preparation", labels=("I", "Xπ")),
+                Dim("Projection", labels=("X", "Y")),
+                "CZ gate count",
+                "Common CZ frequency",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 class ConditionalPhaseCfg(ConfigBase):
@@ -251,23 +254,6 @@ class ConditionalPhaseCfg(ConfigBase):
         return half_pi, flip
 
 
-def restore_result(
-    data: GroupedLoadData[ConditionalPhaseCfg],
-) -> ConditionalPhaseResult:
-    """Restore summed counts and their scan axes from a native file.
-
-    Files without counts or their class labels raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    classes = data.run_values.readout_classes("stats.classes")
-    return ConditionalPhaseResult(
-        gate_counts=sums.axes[3].astype(np.int64),
-        frequencies=sums.axes[2].astype(np.float64),
-        stats=PairStats(sums.z, classes=classes),
-    )
-
-
 def _measured(
     stats: PairStats,
     target: Literal["qubit1", "qubit2"],
@@ -330,7 +316,16 @@ def _build_program(
 
 
 def _train_style(index: int) -> tuple[str, str]:
-    return _TRAIN_STYLES[index % len(_TRAIN_STYLES)]
+    # One color and marker per number of CZs. C0 and C3 are the distance and the result.
+    styles = (
+        ("C4", "o"),
+        ("C5", "s"),
+        ("C9", "^"),
+        ("C1", "D"),
+        ("C2", "v"),
+        ("C6", "P"),
+    )
+    return styles[index % len(styles)]
 
 
 def _format_excess_axis(ax: Axes, frequencies: NDArray[np.float64]) -> None:
@@ -355,7 +350,7 @@ def _start_live_view(
     shot SEM. A curve stays empty until its first round. No fit is made. The
     returned function may be called from any thread.
     """
-    fig, ax = plots.subplots(num="phase", figsize=_FIGURE_SIZE, layout="constrained")
+    fig, ax = plots.subplots(num="phase", figsize=(12, 9), layout="constrained")
     fig.suptitle(title, fontsize=15)
     _format_excess_axis(ax, frequencies)
     ax.set(
@@ -365,7 +360,7 @@ def _start_live_view(
     styles = [_train_style(index) for index in range(len(gate_counts))]
     ax.set_prop_cycle(color=[to_hex(color) for color, _ in styles])
     curves = [
-        live_errorbar(ax, label=f"{n} CZ", capsize=_CAP_SIZE, marker=marker)
+        live_errorbar(ax, label=f"{n} CZ", capsize=2, marker=marker)
         for n, (_, marker) in zip(gate_counts, styles, strict=True)
     ]
     ax.legend(loc="lower left")
@@ -401,7 +396,7 @@ def _draw_analysis(
         1,
         num="conditional_phase",
         sharex=True,
-        figsize=_FIGURE_SIZE,
+        figsize=(12, 9),
         layout="constrained",
         gridspec_kw={"height_ratios": (1.5, 1)},
     )
@@ -420,9 +415,9 @@ def _draw_analysis(
             yerr=error,
             fmt=f"{marker}-",
             color=color,
-            markersize=_MARKER_SIZE,
+            markersize=4.5,
             linewidth=1.1,
-            capsize=_CAP_SIZE,
+            capsize=2,
             label=f"{n} CZ",
         )
     bottom.plot(
@@ -430,7 +425,7 @@ def _draw_analysis(
         distance_from_180(excess),
         "o-",
         color="C0",
-        markersize=_MARKER_SIZE,
+        markersize=4.5,
         linewidth=1.1,
         label="RMS distance of all curves",
     )
@@ -455,55 +450,18 @@ def _draw_analysis(
 class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg]):
     """Scan the common CZ frequency and compare the target's phase per CZ."""
 
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[ConditionalPhaseResult, ConditionalPhaseCfg]
-    ] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="Common CZ frequency",
-                        unit="Hz",
-                        field_name="frequencies",
-                        dtype=np.float64,
-                        scale=1e6,
-                    ),
-                    VariableAxisSpec(
-                        label="CZ gate count",
-                        unit="",
-                        field_name="gate_counts",
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Projection X or Y",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Spectator I or Xπ",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Joint class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    RUN_SPEC: ClassVar[RunSpec[ConditionalPhaseResult, ConditionalPhaseCfg]] = RunSpec(
+        tag="two_qubit/conditional_phase",
         result_type=ConditionalPhaseResult,
         cfg_type=ConditionalPhaseCfg,
         cfg_schema_version="9.2",
-        tag="two_qubit/conditional_phase",
-        result_builder=restore_result,
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Spectator I or Xπ", "", np.arange(2)),
+            Axis("Projection X or Y", "", np.arange(2)),
+            Axis("CZ gate count", "", result.gate_counts),
+            Axis("Common CZ frequency", "Hz", result.frequencies * 1e6),
+        ),
     )
 
     def run(
@@ -549,8 +507,8 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for gates, step in sched.scan("gate_count", config.gate_count):
+        with Schedule(scope=context.scope) as sched:
+            for i, gates, step in sched.scan("gate_count", config.gate_count):
                 if gates == config.gate_count[0]:
                     prog = first_program
                 else:
@@ -561,6 +519,7 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
                     step,
                     prog,
                     context.soc,
+                    out=buffer[i],
                     reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),

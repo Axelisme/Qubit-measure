@@ -10,12 +10,12 @@ from matplotlib.ticker import LogLocator
 from numpy.typing import NDArray
 from pydantic import Field, field_validator
 from zcu_tools.analysis.readout_tuning import (
+    FIVE_READ_STATISTICS,
     ReadoutTuningAnalysis,
     analyze_readout_tuning,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -43,23 +43,22 @@ from zcu_lab.v2.support.readout_tuning import (
     tuning_reducer,
 )
 
-_LENGTH_DESCRIPTION = (
-    "The sweep replaces the module's ADC window. Its original value only sets "
-    "how much longer the pulse is than the window. The pulse changes by the same amount, "
-    "keeping the trigger offset, post-delay and any flat_top ramps."
-)
-
 
 @dataclass(frozen=True)
-class ReadoutTuneLengthResult:
+class ReadoutTuneLengthResult(BaseResult):
     """Configured ADC window lengths in µs (cells,) and IQ sums (cells, 56).
 
     Both arrays are float64. Sums of normalized IQ follow readout_tuning_sums
     order, starting with the completed block count; unmeasured rows are NaN.
     """
 
-    lengths: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="µs")]
+    sums: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "sums", dims=("Length", Dim("Statistic", labels=FIVE_READ_STATISTICS))
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -97,7 +96,9 @@ class ReadoutTuneLengthCfg(ConfigBase):
             unit="µs",
             description=(
                 "Set positive endpoints for the logarithmic sweep. "
-                f"{_LENGTH_DESCRIPTION}"
+                "The sweep replaces the module's ADC window. Its original value only sets "
+                "how much longer the pulse is than the window. The pulse changes by the same amount, "
+                "keeping the trigger offset, post-delay and any flat_top ramps."
             ),
         ),
     ]
@@ -133,19 +134,11 @@ class ReadoutTuneLengthCfg(ConfigBase):
 class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]):
     """Measure five-read repeatability while resizing generator and ADC together."""
 
-    AXES_SPEC: ClassVar[AxesSpec[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]] = (
-        AxesSpec(
-            axes=(
-                AxesSpec.Axis(
-                    label="Statistic", unit="", values=tuple(range(SUM_COUNT))
-                ),
-                AxesSpec.Axis("lengths", label="Length", unit="µs"),
-            ),
-            z=AxesSpec.Z("sums", label="Five-read sums", unit="", dtype=np.float64),
+    RUN_SPEC: ClassVar[RunSpec[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]] = (
+        RunSpec(
+            tag="readout_tune_length",
             result_type=ReadoutTuneLengthResult,
             cfg_type=ReadoutTuneLengthCfg,
-            tag="readout_tune_length",
-            data_variable=DataVariable("sums"),
             cfg_schema_version="4.1",
         )
     )
@@ -192,11 +185,11 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
 
         options = RunOptions(on_stop=mark_stopped)
         length_values = lengths.tolist()
-        with Schedule(round_sums, scope=context.scope) as sched:
-            for ir, _ in sched.repeat("round", cfg.rounds):
+        with Schedule(scope=context.scope) as sched:
+            for ir, rep in sched.repeat("round", cfg.rounds):
                 completed_cells = 0
                 # Reuse the same row slots every round; only newly acquired rows count.
-                for length, step in sched.scan("length", length_values):
+                for i, length, step in rep.scan("length", length_values):
                     if length not in programs:
                         # Resizing either duration changes the following reads' timing.
                         readout = _readout_at_length(cfg, length)
@@ -216,7 +209,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
                         step,
                         programs[length],
                         context.soc,
-                        rounds=1,
+                        out=round_sums[i],
                         reducer=reducer,
                         options=options,
                     )

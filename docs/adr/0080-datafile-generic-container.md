@@ -7,27 +7,27 @@ date: 2026-10-22
 
 ## 容器只認三種東西
 
-**規則。** `zcu_tools.datafile` 依表示法分三個命名空間：`vars` 是附軸的數值陣列，`docs` 是具名的有限 JSON object，`groups` 是不透明的 HDF5 子樹。三者都可空。容器驗表示法，不解釋 `cfg`、`metadata` 或 `analysis` 的意思；命名及具名驗證是 producer 與 consumer 的約定。量測與分析可共用容器，不必讓分析填一個沒有意義的 cfg。陣列 dtype、`GroupSource` 與各命名空間的輸入驗證見 [datafile〈Container〉](../../lib/zcu_tools/datafile/README.md#container)。
+**規則。** `zcu_tools.datafile` 依表示法分三個可空的命名空間。`vars` 保存陣列，`docs` 保存具名的有限 JSON object，`groups` 保存不透明的 HDF5 子樹。[Major 4](../../lib/zcu_tools/datafile/README.md#native-major-4獨立具名陣列)每份陣列各用一個 dataset，明寫維度和單位。座標不必附著在訊號下。容器檢查同名維度的長度，不解讀座標、量測、統計或具名文件的語意。`cfg`、`metadata` 和 `analysis` 的 schema 由 producer 與 consumer 約定。
 
-**依據。** 使用者 2026-10-22 裁定以資料及 JSON 為核心。其他 repo 應能直接讀寫同一個格式，不必匯入本 repo 的實驗模組。
+**依據。** 使用者 2026-10-22 裁定以資料及 JSON 為核心。其他 repo 應能直接讀寫同一個格式，不必匯入本 repo 的實驗模組。使用者 2026-12-29 核准具名陣列的實作，保留沒有訊號的座標，也允許同一個陣列重複使用維度名稱。
 
 ## 版本與相容規則
 
-**規則。** `format_version` 是容器版本，不是 producer 文件的版本。Reader 只接受 `zcu.container` major 3；minor 只在各命名空間內加可選內容，往返保留同 major 的來源 minor、未知的具名變數／文件／子樹，以及額外根屬性。要變更文件 schema，在該文件內定版，不由 datafile 轉換。盤上版本與保真細節見 [datafile〈Versions〉](../../lib/zcu_tools/datafile/README.md#versions)。
+**規則。** `format_version` 是容器版本，不是 producer 文件的版本。讀寫入口明示接受 `zcu.container` 的哪個 major，不從 dataset 或 group 的形狀猜測。`/vars/<name>` 從附軸 group 改為 dataset，舊 reader 無法沿原路徑讀取，因此使用新 major。Minor 只在各命名空間內加可選內容。往返保留同 major 的來源 minor、未知的具名陣列／文件／子樹，以及額外根屬性。實驗只收 major 4，讀寫入口不轉檔。舊版只由[離線遷移工具](../../migrations/README.md#convert-native-major-3-to-major-4)轉成 major 4，不能向現役實驗查詢舊規格。文件 schema 在文件內定版。入口對照見 [datafile〈Versions〉](../../lib/zcu_tools/datafile/README.md#versions)。
 
-**依據。** 同 major 的保真規則是 2026-10-22 容器設計的一部分。使用者 2026-10-24 同意移除未用的 append 入口及不支援的舊 reader。僅接受 major 3 的具體 reader 契約經使用者 2026-11-18 過目；該次過目屬建議，不另視為裁定。
+**依據。** 同 major 的保真規則來自 2026-10-22 的容器設計。使用者 2026-10-24 同意移除未用的 append 入口。使用者 2026-12-29 裁定全面切換至 major 4，以免每個實驗同時維護兩套宣告。
 
 ## 介面
 
-**規則。** 公開接縫在 `zcu_tools.datafile`。整份讀寫共用 `Container`，寫到 caller 指定的路徑，不另設逐列 append writer。單一變數的結構由 `validate_variable` 檢查，native、Labber 與 experiment 可共用同一檢查，不重寫它；單位及統計語意仍屬 experiment。入口與失敗範圍見 [datafile 讀寫及驗證介面](../../lib/zcu_tools/datafile/README.md#選擇讀寫入口)。
+**規則。** 公開接縫在 `zcu_tools.datafile`。`Container`、`load` 和 `save` 只表示 Native major 4，不提供帶版號的別名。寫入路徑由 caller 指定，不另設逐列 append writer。`validate_variable` 檢查附軸數值變數，供 Labber 與離線匯入共用。Major 4 由 `DataArray` 和容器驗證陣列的通用結構。單位換算及統計語意仍屬 experiment。入口與失敗範圍見 [datafile 讀寫及驗證介面](../../lib/zcu_tools/datafile/README.md#選擇讀寫入口)。
 
-**依據。** 使用者 2026-11-23 追認共用 Variable 結構檢查；[Native 與 Labber 驗證範圍的取捨](../discussions/2026-11-22-amp-rabi-shot-moments.md#考慮過的選項與比較)解釋為何不複製 validator。
+**依據。** 使用者 2026-11-23 追認共用 Variable 結構檢查；[Native 與 Labber 驗證範圍的取捨](../discussions/2026-11-22-amp-rabi-shot-moments.md#考慮過的選項與比較)解釋為何不複製 validator。使用者 2026-12-29 裁定，一般程式只支援一個 major，公開名稱不必再區分版本。
 
 ## 選讀單一變數
 
-**規則。** `read_variable` 共用整檔 Load 的變數解碼，只驗所選變數及必要祖先。壞 cfg 不能阻擋合法 IQ 與座標的讀取。同理，`read_doc`、`read_docs` 可只讀指定 JSON，不替 caller 驗 experiment schema。選讀不保證整檔有效。各入口的錯誤範圍見 [datafile 的選讀介面](../../lib/zcu_tools/datafile/README.md#read_docread_docsread_variable-與-inspect)。
+**規則。** `read_variable` 與 `load` 共用陣列解碼。它只讀指定的 `DataArray` 和必要祖先。壞 cfg 或損壞的座標不能阻擋合法 IQ 的讀取。`inspect` 只讀結構。光譜分析直接從完整容器選擇訊號與座標，讀檔端不組裝附軸變數。同理，`read_doc`、`read_docs` 可只讀指定 JSON，不替 caller 驗 experiment schema。選讀不保證整檔有效。各入口的錯誤範圍見 [datafile 的選讀介面](../../lib/zcu_tools/datafile/README.md#read_docread_docsread_variable-與-inspect)。
 
-**依據。** 使用者 2026-12-02 覆核[窄選讀與重用同一解碼](../discussions/2026-12-02-native-sweep-identity-and-selective-read.md)，讓離線工具只查當下需要的資料，不增一套 reader 或通用 selector。
+**依據。** 使用者 2026-12-02 覆核[窄選讀與重用同一解碼](../discussions/2026-12-02-native-sweep-identity-and-selective-read.md)，讓離線工具只查當下需要的資料，不增一套 reader 或通用 selector。使用者 2026-12-29 裁定，具名陣列是選讀單位，光譜投影歸分析端。
 
 ## 獨立性
 

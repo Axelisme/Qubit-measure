@@ -32,15 +32,15 @@ def project_native_spectrum(
 
     The remaining axis must have unit exactly Hz/kHz/MHz/GHz; convert it to MHz.
     Keep real device values and unit unchanged, arranging signals device-major.
-    Both axes must have real numeric dtype, be nonempty and 1-D, and match the
-    selected data dimensions. Complex axes, including zero-imaginary values, are rejected.
+    Each distinct dimension must name a matching nonempty real 1-D coordinate
+    indexed by that dimension. Even zero-imaginary complex axes are rejected.
     Invalid variable, dimensionality, dtype, axis or frequency unit raises
     ValueError listing every variable and its axis names/units. Never infer
     selection from cfg, experiment definitions or the number of candidates.
     """
     candidates = (
         "; ".join(
-            f"{name}: " + ", ".join(f"{axis.name} [{axis.unit}]" for axis in item.axes)
+            f"{name} [{item.unit}]: {item.dims if item.dims is not None else (name,)}"
             for name, item in container.vars.items()
         )
         or "<no variables>"
@@ -51,27 +51,34 @@ def project_native_spectrum(
     selected = container.vars[variable]
     if selected.values.ndim != 2 or not np.iscomplexobj(selected.values):
         raise ValueError(f"Variable {variable!r} must be 2-D complex{diagnostic}")
-    if len(selected.axes) != 2 or any(
-        axis.values.ndim != 1
-        or axis.values.shape[0] != selected.values.shape[index]
-        or axis.values.dtype.kind not in "iuf"
-        for index, axis in enumerate(selected.axes)
-    ):
+    names = selected.dims
+    if names is None or len(names) != 2 or names[0] == names[1]:
         raise ValueError(
-            f"Variable {variable!r} requires two matching real 1-D axes{diagnostic}"
+            f"Variable {variable!r} requires two distinct dimensions{diagnostic}"
         )
+    for name, length in zip(names, selected.values.shape, strict=True):
+        axis = container.vars.get(name)
+        if (
+            axis is None
+            or axis.dims not in (None, (name,))
+            or axis.values.shape != (length,)
+            or axis.values.dtype.kind not in "iuf"
+        ):
+            raise ValueError(
+                f"Variable {variable!r} requires a matching real 1-D coordinate "
+                f"for {name!r}{diagnostic}"
+            )
     if 0 in selected.values.shape:
         raise ValueError(f"Variable {variable!r} has an empty axis{diagnostic}")
-    names = [axis.name for axis in selected.axes]
     if device_axis not in names:
         raise ValueError(f"Unknown device axis {device_axis!r}{diagnostic}")
     device_index = names.index(device_axis)
     frequency_index = 1 - device_index
-    frequency = selected.axes[frequency_index]
+    frequency = container.vars[names[frequency_index]]
     scales = {"Hz": 1e-6, "kHz": 1e-3, "MHz": 1.0, "GHz": 1e3}
     if frequency.unit not in scales:
         raise ValueError(f"Invalid frequency unit {frequency.unit!r}{diagnostic}")
-    device = selected.axes[device_index]
+    device = container.vars[device_axis]
     return NativeSpectrum(
         dev_values=np.array(device.values, dtype=np.float64, copy=True),
         freqs_mhz=np.array(frequency.values, dtype=np.float64, copy=True)

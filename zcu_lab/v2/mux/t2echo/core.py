@@ -28,8 +28,7 @@ from pydantic import Field, StrictInt, model_validator
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import Experiment
-from zcu_tools.experiment.axes_spec import GroupedAxesSpec
+from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -47,14 +46,14 @@ from zcu_tools.program.v2 import (
     SweepCfg,
     TimelineBuilder,
     mux_iq_sums,
-    split_sums,
 )
 from zcu_tools.program.v2.modules import (
     MuxReadout,
     MuxReadoutCfg,
 )
+from zcu_tools.program.v2.read_axes import IQStats
 
-from zcu_lab.v2.mux._moments import project_iq, validate_iq_moments
+from zcu_lab.v2.mux._moments import MuxIQStats, project_iq, validate_iq_moments
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.acquire import mux_mean_snr_checker
 from zcu_lab.v2.support.detune import actual_detune
@@ -62,7 +61,6 @@ from zcu_lab.v2.support.mux import MuxFitFailure
 from zcu_lab.v2.support.mux_coherence import (
     MuxCoherenceResult,
     MuxCoherenceToneCfg,
-    validate_coherence_result,
     validate_coherence_scan,
 )
 from zcu_lab.v2.support.mux_coherence_analysis import (
@@ -70,10 +68,7 @@ from zcu_lab.v2.support.mux_coherence_analysis import (
     fit_coherence_trace,
     prepare_coherence_trace,
 )
-from zcu_lab.v2.support.mux_coherence_persistence import coherence_spec
-
-_IQ_LABEL = "IQ projection (a.u.)"
-_DELAY_LABEL = "Requested total echo delay (µs)"
+from zcu_lab.v2.support.mux_coherence_persistence import coherence_run_spec
 
 
 @validated_dataclass(frozen=True)
@@ -217,7 +212,7 @@ def _show_live(plots: Plots, cfg: MuxT2EchoCfg, times: NDArray[np.float64]):
     for index in cfg.participants:
         fig, ax = plots.subplots(num=f"measurement_{index}", layout="constrained")
         fig.suptitle(f"Mux Echo · {cfg.tones[index].name}")
-        ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(xlabel="Requested total echo delay (µs)", ylabel="IQ projection (a.u.)")
         viewer = live_errorbar(ax)
         for artist in viewer.set(empty, empty, empty):
             if isinstance(artist, Line2D):
@@ -228,7 +223,7 @@ def _show_live(plots: Plots, cfg: MuxT2EchoCfg, times: NDArray[np.float64]):
 
     @plots.on_plot_thread
     def update(data: NDArray[np.float64]):
-        _, means = split_sums(data)
+        means = IQStats(data).mean
         artists = []
         for row, viewer in enumerate(viewers):
             real, sem = project_iq(means[:, row], data[:, row], skip_for_axis=1)
@@ -270,8 +265,8 @@ def _plot_fit(
 class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
     """Measure and fit each participating qubit's Hahn Echo decay or fringes."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[MuxCoherenceResult, MuxT2EchoCfg]] = (
-        coherence_spec(MuxT2EchoCfg, tag="mux/time_domain/t2echo")
+    RUN_SPEC: ClassVar[RunSpec[MuxCoherenceResult, MuxT2EchoCfg]] = coherence_run_spec(
+        MuxT2EchoCfg, tag="mux/time_domain/t2echo"
     )
 
     Options: ClassVar[type[T2EchoAnalyzeOptions]] = T2EchoAnalyzeOptions
@@ -316,7 +311,7 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
         moments = SignalBuffer(
             (times.size, len(indices), 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # Each stage starts all drives together and waits for its longest pulse.
             builder = TimelineBuilder(
                 context.soccfg,
@@ -373,24 +368,23 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
                 sched,
                 prog,
                 context.soc,
+                out=moments,
                 reducer=mux_iq_sums(prog, "readout"),
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=mux_mean_snr_checker(
-                        lambda: split_sums(moments.array)[1],
+                        lambda: IQStats(moments.array).mean,
                         cfg.earlystop_snr,
                         tone_axis=1,
                     )
                 ),
             )
-        moments.trigger_update(flush=True)
-        _, means = split_sums(moments.array)
         return MuxCoherenceResult(
             np.asarray(indices, dtype=np.int64),
             times,
-            means.T,
+            None,
             detunes,
-            moments.array.transpose(1, 0, 2).copy(),
+            stats=MuxIQStats(moments.array.transpose(1, 0, 2).copy()),
         )
 
     def analyze(
@@ -415,17 +409,17 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
         """
         # 1. Omit the first requested point before removing missing IQ.
         data = source.result
-        validate_coherence_result(data)
-        validate_iq_moments(data.iq_moments, data.signals)
+        data.validate()
+        sums = None if data.stats is None else data.stats.sums
+        signals = data.signals
+        validate_iq_moments(sums, signals)
         outcomes: list[MuxCoherenceFit | MuxFitFailure] = []
         for row, raw_index in enumerate(data.tone_indices):
             trace = prepare_coherence_trace(
-                int(raw_index), data.times, data.signals[row], skip=1
+                int(raw_index), data.times, signals[row], skip=1
             )
-            finite = np.isfinite(data.signals[row, 1:])
-            moments = (
-                None if data.iq_moments is None else data.iq_moments[row, 1:][finite]
-            )
+            finite = np.isfinite(signals[row, 1:])
+            moments = None if sums is None else sums[row, 1:][finite]
             name = (
                 f"Tone {raw_index}"
                 if source.cfg is None
@@ -434,7 +428,9 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
             fig, ax = plots.subplots(
                 num=f"fit_{trace.index}", figsize=(8, 5), layout="constrained"
             )
-            ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+            ax.set(
+                xlabel="Requested total echo delay (µs)", ylabel="IQ projection (a.u.)"
+            )
             fig.suptitle(f"Mux Echo · {name}")
             projected = None
             try:

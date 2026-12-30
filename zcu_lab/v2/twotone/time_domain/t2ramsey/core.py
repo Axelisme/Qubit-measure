@@ -20,56 +20,50 @@ from zcu_tools.analysis.fitting import (
 )
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import (
+    DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    RunValueSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
     config,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     Delay,
     Pulse,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQ, IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.detune import actual_detune
+from zcu_lab.v2.twotone.time_domain.trace import (
+    LifetimeStats,
+    LifetimeTrace,
+    trace_labber,
+)
 
 
 @dataclass(frozen=True)
-class T2RamseyResult:
-    """Free-evolution delays in us and mean complex IQ, one sample per delay.
+class T2RamseyResult(LifetimeTrace):
+    """Time trace and realized phase-ramp frequency in MHz, or None if unknown."""
 
-    true_activate_detune is the phase-ramp frequency in MHz after hardware
-    time/phase rounding, not a fitted qubit detuning. It is None if the
-    applied frequency was not recorded or could not be estimated.
-    iq_moments stores (N, 6) retained shot sums [count, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²],
-    or None for a mean-only file.
-    """
-
-    times: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    true_activate_detune: float | None = None
-    iq_moments: NDArray[np.float64] | None = None
+    true_activate_detune: Annotated[
+        float | None, DataMeta("Actual detune", unit="MHz")
+    ] = None
 
 
 @validated_dataclass(frozen=True)
@@ -100,32 +94,6 @@ def t2ramsey_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]
     """Convert mean complex IQ to the real contrast used by live and analysis plots."""
     i, q = _direction(signals)
     return signals.real * i + signals.imag * q
-
-
-_TIME_AXIS = VariableAxisSpec(label="Time", unit="s", scale=1e-6, field_name="times")
-_MOMENT_COLUMNS = tuple(range(6))
-_DELAY_LABEL = "Free-evolution delay (µs)"
-_IQ_LABEL = "IQ projection (a.u.)"
-
-
-def _build_result(data: GroupedLoadData[T2RamseyCfg]) -> T2RamseyResult:
-    """Restore mean IQ and optional sums on the same saved delay grid."""
-    trace = data.variable("data")
-    (times,) = trace.axes
-    detune = data.run_values.nullable_scalar("true_activate_detune")
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return T2RamseyResult(times, trace.z, true_activate_detune=detune)
-    columns, moment_times = moments.axes
-    if not np.array_equal(times, moment_times) or not np.array_equal(
-        columns, _MOMENT_COLUMNS
-    ):
-        raise ValueError(
-            "/vars/iq_moments: expected columns 0–5 on the /vars/data delay grid"
-        )
-    return T2RamseyResult(
-        times, trace.z, true_activate_detune=detune, iq_moments=moments.z
-    )
 
 
 class T2RamseyCfg(ConfigBase):
@@ -169,41 +137,12 @@ class T2RamseyCfg(ConfigBase):
 class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
     Options: ClassVar[type[T2RamseyAnalyzeOptions]] = T2RamseyAnalyzeOptions
 
-    # ADR-0063: keep the native mean-IQ variable and add optional shot moments.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[T2RamseyResult, T2RamseyCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                (_TIME_AXIS,),
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    _TIME_AXIS,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
-        result_builder=_build_result,
-        labber_variables=("data",),
-        run_values=(
-            RunValueSpec(
-                field_name="true_activate_detune",
-                wire_name="true_activate_detune",
-                unit="Hz",
-                scale=1e6,
-                allow_unknown=True,
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[T2RamseyResult, T2RamseyCfg]] = RunSpec(
         result_type=T2RamseyResult,
         cfg_type=T2RamseyCfg,
         cfg_schema_version="4.0",
         tag="twotone/ge/t2ramsey",
+        labber_builder=trace_labber,
     )
 
     def run(self, cfg: T2RamseyCfg, *, context: RunContext) -> T2RamseyResult:
@@ -234,24 +173,28 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
 
         # 2. Display the IQ projection while averaging the delay sweep.
         fig, ax = context.plots.subplots(num="measurement")
-        ax.set(title="Ramsey", xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(
+            title="Ramsey",
+            xlabel="Free-evolution delay (µs)",
+            ylabel="IQ projection (a.u.)",
+        )
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         viewer = live_errorbar(ax)
 
         @context.plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Refresh projected mean IQ and its shot SEM."""
-            _, mean = split_sums(moments)
+            mean = IQStats(moments).mean
             i, q = _direction(mean)
             sem = iq_shot_sem(moments, direction=(i, q))
             return viewer.set(lengths, mean.real * i + mean.imag * q, sem)
 
         fig.show()
         signals_buffer = SignalBuffer(
-            (len(lengths), len(_MOMENT_COLUMNS)), dtype=np.float64, on_update=update
+            (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 3. Measure freely evolving coherence with a phase-ramped final projection.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -278,13 +221,14 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
                 sched,
                 prog,
                 soc,
-                reducer=shot_sums(prog, (IQ("readout", offset_corrected=True),)),
+                out=signals_buffer,
+                reducer=product_sums(prog, LifetimeStats.axes),
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
-                        signals_buffer.at(),
+                        signals_buffer.array,
                         cfg.earlystop_snr,
-                        lambda sums: t2ramsey_signal2real(split_sums(sums)[1]),
+                        lambda sums: t2ramsey_signal2real(IQStats(sums).mean),
                     ),
                 ),
             )
@@ -292,9 +236,8 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
         # 4. Preserve the realized phase-ramp frequency with the measured Ramsey trace.
         return T2RamseyResult(
             times=lengths,
-            signals=split_sums(signals_buffer.array)[1],
             true_activate_detune=true_detune if np.isfinite(true_detune) else None,
-            iq_moments=signals_buffer.array,
+            stats=LifetimeStats(signals_buffer.array),
         )
 
     def analyze(
@@ -353,10 +296,10 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
         # 3. Assess Ramsey coherence time and any fitted fringe frequency against the trace.
         fig, ax = plots.subplots(num="fit", figsize=config.figsize)
 
-        if result.iq_moments is None:
+        if result.stats is None:
             ax.plot(lengths, real_signals, ".", label="Measured")
         else:
-            sem = iq_shot_sem(result.iq_moments, direction=(i, q))
+            sem = iq_shot_sem(result.stats.readout.sums, direction=(i, q))
             ax.errorbar(
                 lengths, real_signals, yerr=sem, fmt=".", label="Measured ± shot SEM"
             )
@@ -368,7 +311,11 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
         title = f"Ramsey · T₂* = {t2r:.2f} ± {t2rerr:.2f} µs"
         if fit_fringe:
             title += f"\nFringe frequency = {detune:.4f} ± {detune_err:.4f} MHz"
-        ax.set(title=title, xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(
+            title=title,
+            xlabel="Free-evolution delay (µs)",
+            ylabel="IQ projection (a.u.)",
+        )
         ax.legend(loc="upper right")
 
         fig.tight_layout()

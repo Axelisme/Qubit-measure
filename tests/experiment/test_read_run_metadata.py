@@ -30,7 +30,7 @@ def metadata_path(tmp_path: Path, metadata_doc: datafile.JsonObject) -> Path:
             {},
             {"metadata": metadata_doc},
             {},
-            datafile.ContainerAttrs("3.0", "synthetic", "experiment-run", {}),
+            datafile.ContainerAttrs("4.0", "synthetic", "experiment-run", {}),
         ),
     )
     return path
@@ -44,7 +44,7 @@ def test_metadata_from_container_returns_typed_evidence_without_io(
         {},
         {"metadata": metadata_doc},
         {},
-        datafile.ContainerAttrs("3.0", "synthetic", "experiment-run", {}),
+        datafile.ContainerAttrs("4.0", "synthetic", "experiment-run", {}),
     )
     actual = native_persistence.metadata_from_container(container)
     assert actual == native_metadata()
@@ -61,7 +61,7 @@ def test_native_metadata_preserves_ordered_alias_lists(
         {},
         {"metadata": metadata_doc},
         {},
-        datafile.ContainerAttrs("3.0", "synthetic", "experiment-run", {}),
+        datafile.ContainerAttrs("4.0", "synthetic", "experiment-run", {}),
     )
     try:
         actual = native_persistence.metadata_from_container(container)
@@ -73,7 +73,7 @@ def test_native_metadata_preserves_ordered_alias_lists(
 
 def test_metadata_from_container_rejects_missing_metadata() -> None:
     container = datafile.Container(
-        {}, {}, {}, datafile.ContainerAttrs("3.0", "synthetic", None, {})
+        {}, {}, {}, datafile.ContainerAttrs("4.0", "synthetic", None, {})
     )
     with pytest.raises(ValueError, match="/docs/metadata"):
         native_persistence.metadata_from_container(container)
@@ -88,7 +88,7 @@ def test_metadata_from_container_rejects_invalid_metadata(
         {},
         {"metadata": metadata_doc},
         {},
-        datafile.ContainerAttrs("3.0", "synthetic", None, {}),
+        datafile.ContainerAttrs("4.0", "synthetic", None, {}),
     )
     with pytest.raises(ValueError, match="/docs/metadata"):
         native_persistence.metadata_from_container(container)
@@ -106,6 +106,14 @@ def test_read_run_metadata_returns_typed_evidence_despite_unreadable_vars(
     assert actual == native_metadata()
     assert actual.snapshot.entry_name == "entry"
     assert actual.provenance.hostname == "synthetic-host"
+
+
+def test_read_run_metadata_requires_current_header(metadata_path: Path) -> None:
+    with h5py.File(metadata_path, "r+") as file:
+        file.attrs["format_version"] = "3.0"
+    with pytest.raises(datafile.FormatError, match="format_version") as caught:
+        native_persistence.read_run_metadata(metadata_path)
+    assert str(metadata_path) in str(caught.value)
 
 
 def test_read_run_metadata_missing_doc_names_source(metadata_path: Path) -> None:

@@ -7,25 +7,23 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep import native, project_native_spectrum
-from zcu_tools.datafile import Axis, Container, ContainerAttrs, LabberData, Variable
+from zcu_tools.datafile import Container, ContainerAttrs, DataArray, LabberData
 
 
 @pytest.fixture
 def native_container():
     signals = np.array([[1j, 2j], [3j, 4j], [5j, 6j]])
-    variable = Variable(
-        signals,
-        (
-            Axis("frequency", "Hz", np.array([4e9, 5e9, 6e9])),
-            Axis("bias", "A", np.array([0.001, 0.002])),
-        ),
-        "a.u.",
-    )
+    variable = DataArray(signals, ("frequency", "bias"), "a.u.")
     return Container(
-        vars={"chosen": variable, "also_complex": variable},
+        vars={
+            "frequency": DataArray([4e9, 5e9, 6e9], unit="Hz"),
+            "bias": DataArray([0.001, 0.002], unit="A"),
+            "chosen": variable,
+            "also_complex": variable,
+        },
         docs={},
         groups={},
-        attrs=ContainerAttrs("3.0", "test", None, {}),
+        attrs=ContainerAttrs("4.0", "test", None, {}),
     )
 
 
@@ -37,15 +35,14 @@ def test_explicit_projection_handles_multiple_variables_and_axis_order(
     native_container, unit, scale, device_first
 ):
     variable = native_container.vars["chosen"]
-    frequency = Axis("frequency", unit, np.array([4.0, 5.0, 6.0]) * scale)
-    device = variable.axes[1]
     native_container = replace(
         native_container,
         vars={
             **native_container.vars,
-            "chosen": Variable(
+            "frequency": DataArray(np.array([4.0, 5.0, 6.0]) * scale, unit=unit),
+            "chosen": DataArray(
                 variable.values.T if device_first else variable.values,
-                (device, frequency) if device_first else (frequency, device),
+                ("bias", "frequency") if device_first else ("frequency", "bias"),
                 "a.u.",
             ),
         },
@@ -66,46 +63,50 @@ def test_explicit_projection_handles_multiple_variables_and_axis_order(
         "complex_frequency",
         "zero_imaginary",
         "short_axis",
-        "extra_axis",
+        "wrong_dimension",
+        "missing_coordinate",
+        "repeated_dimension",
         "matrix_axis",
     ],
 )
 def test_projection_rejects_nonreal_or_mismatched_axes_with_candidates(
     native_container, invalid
 ):
-    chosen = native_container.vars["chosen"]
-    axes = list(chosen.axes)
+    arrays = dict(native_container.vars)
     if invalid in ("complex_device", "zero_imaginary"):
-        axes[1] = axes[1]._replace(
-            values=np.array([0.001, 0.002], dtype=complex)
-            + (1j if invalid == "complex_device" else 0j)
+        arrays["bias"] = DataArray(
+            np.array([0.001, 0.002], dtype=complex)
+            + (1j if invalid == "complex_device" else 0j),
+            unit="A",
         )
     elif invalid == "complex_frequency":
-        axes[0] = axes[0]._replace(values=np.array([4e9, 5e9, 6e9], dtype=complex) + 1j)
+        arrays["frequency"] = DataArray(np.array([4e9, 5e9, 6e9]) + 1j, unit="Hz")
     elif invalid == "short_axis":
-        axes[1] = axes[1]._replace(values=np.array([0.001]))
-    elif invalid == "extra_axis":
-        axes.append(Axis("extra", "s", np.array([1.0])))
+        arrays["bias"] = DataArray([0.001], unit="A")
+    elif invalid == "wrong_dimension":
+        arrays["bias"] = DataArray([0.001, 0.002], ("other",), unit="A")
+    elif invalid == "missing_coordinate":
+        del arrays["bias"]
+    elif invalid == "repeated_dimension":
+        arrays["chosen"] = DataArray(np.eye(2, dtype=complex), ("bias", "bias"))
     else:
-        axes[1] = axes[1]._replace(values=np.array([[0.001, 0.002]]))
-    source = replace(
-        native_container,
-        vars={**native_container.vars, "chosen": replace(chosen, axes=tuple(axes))},
-    )
+        arrays["bias"] = DataArray(np.array([[0.001, 0.002]]), ("x", "y"), unit="A")
+    source = replace(native_container, vars=arrays)
     with pytest.raises(ValueError, match="available variables/axes") as caught:
         project_native_spectrum(source, variable="chosen", device_axis="bias")
-    for candidate in ("chosen", "also_complex", "frequency [Hz]", "bias [A]"):
+    for candidate in ("chosen", "also_complex", "frequency [Hz]", "bias"):
         assert candidate in str(caught.value)
 
 
 def test_projection_rejects_an_empty_axis(native_container):
-    chosen = native_container.vars["chosen"]
-    empty = Variable(
-        np.empty((3, 0), dtype=complex),
-        (chosen.axes[0], chosen.axes[1]._replace(values=np.array([]))),
-        "a.u.",
-    )
-    source = replace(native_container, vars={"chosen": empty})
+    arrays = {
+        "frequency": native_container.vars["frequency"],
+        "bias": DataArray(np.array([]), unit="A"),
+        "chosen": DataArray(
+            np.empty((3, 0), dtype=complex), ("frequency", "bias"), "a.u."
+        ),
+    }
+    source = replace(native_container, vars=arrays)
     with pytest.raises(ValueError, match="empty axis"):
         project_native_spectrum(source, variable="chosen", device_axis="bias")
 
@@ -114,16 +115,15 @@ def test_projection_rejects_an_empty_axis(native_container):
 def test_invalid_projection_lists_all_variables_and_axis_units(
     native_container, invalid
 ):
-    chosen = native_container.vars["chosen"]
+    arrays = dict(native_container.vars)
     if invalid == "real":
-        chosen = replace(chosen, values=chosen.values.real)
+        chosen = arrays["chosen"]
+        arrays["chosen"] = replace(chosen, values=chosen.values.real)
     elif invalid == "1d":
-        chosen = Variable(np.array([1j, 2j]), (chosen.axes[1],), "a.u.")
+        arrays["chosen"] = DataArray([1j, 2j], ("bias",), "a.u.")
     elif invalid == "unit":
-        chosen = replace(
-            chosen, axes=(chosen.axes[0]._replace(unit="hz"), chosen.axes[1])
-        )
-    source = replace(native_container, vars={**native_container.vars, "chosen": chosen})
+        arrays["frequency"] = replace(arrays["frequency"], unit="hz")
+    source = replace(native_container, vars=arrays)
     with pytest.raises(ValueError, match="available variables/axes") as caught:
         project_native_spectrum(
             source,
@@ -131,7 +131,8 @@ def test_invalid_projection_lists_all_variables_and_axis_units(
             device_axis="missing" if invalid == "axis" else "bias",
         )
     message = str(caught.value)
-    for candidate in ("chosen", "also_complex", "frequency [Hz]", "bias [A]"):
+    freq_label = "frequency [hz]" if invalid == "unit" else "frequency [Hz]"
+    for candidate in ("chosen", "also_complex", freq_label, "bias [A]"):
         assert candidate in message
 
 

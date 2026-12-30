@@ -1,6 +1,6 @@
 """Run-stage contracts through caller-owned synthetic experiments."""
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -11,10 +11,6 @@ import pytest
 from matplotlib import image as mpl_image
 from zcu_tools.experiment import (
     Experiment,
-    GroupedAxesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
     probe,
 )
 from zcu_tools.experiment.context import RunContext
@@ -29,7 +25,7 @@ from tests.experiment._optional_variables_support import (
     diagnostic_spec,
 )
 from tests.experiment._probe_support import ProbeExperiment
-from tests.experiment._saving_support import SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.program._profiles import load_soccfg
 
 
@@ -41,6 +37,14 @@ def environment():
             yield supplied
     finally:
         supplied.devices.close_all_devices()
+
+
+def test_named_run_stage_preserves_the_declared_tag(
+    environment: SimulationEnvironment,
+) -> None:
+    stage = probe.run_stage(SavingCore(), SavingCfg(), environment)
+    assert stage.record.metadata["experiment"] == SavingCore.RUN_SPEC.tag
+    np.testing.assert_array_equal(stage.record.result.frequency, [1000, 1001, 1002])
 
 
 def test_run_returns_record_and_in_memory_live_png_without_save_or_analysis(
@@ -89,7 +93,7 @@ def test_run_returns_record_and_in_memory_live_png_without_save_or_analysis(
     assert list(tmp_path.iterdir()) == []
 
 
-def test_run_rejects_result_shape_that_disagrees_with_axes(
+def test_run_rejects_result_shape_that_disagrees_with_declaration(
     environment: SimulationEnvironment,
 ):
     class WrongShape(ProbeExperiment):
@@ -98,14 +102,14 @@ def test_run_rejects_result_shape_that_disagrees_with_axes(
             result.signal = result.signal[:2]
             return result
 
-    with pytest.raises(ValueError, match="shape|dimensions"):
+    with pytest.raises(ValueError, match=r"dimension .*frequency.*signal"):
         probe.run_stage(WrongShape(), SavingCfg(), environment)
 
 
 @pytest.mark.parametrize(
     "field, dtype", [("frequency", "float32"), ("signal", "complex64")]
 )
-def test_run_rejects_result_dtype_that_disagrees_with_axes(
+def test_run_rejects_result_dtype_that_disagrees_with_declaration(
     environment: SimulationEnvironment,
     field: str,
     dtype: str,
@@ -120,46 +124,6 @@ def test_run_rejects_result_dtype_that_disagrees_with_axes(
         probe.run_stage(WrongDtype(), SavingCfg(), environment)
 
 
-@dataclass(frozen=True)
-class Totals:
-    sums: np.ndarray
-
-
-@dataclass(frozen=True)
-class NestedResult:
-    stats: Totals
-
-
-@pytest.mark.parametrize("dtype", ["float64", "float32"])
-def test_run_checks_the_dtype_of_data_inside_a_result_field(
-    environment: SimulationEnvironment, dtype: str
-):
-    class Nested(Experiment[NestedResult, SavingCfg]):
-        AXES_SPEC = GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="counts",
-                    axes=(VariableAxisSpec.generated_arange(label="Class", unit=""),),
-                    z=VariableZSpec("stats.sums", label="Counts", unit="count"),
-                ),
-            ),
-            result_type=NestedResult,
-            cfg_type=SavingCfg,
-            tag="test/nested",
-            result_builder=lambda data: NestedResult(Totals(data.variable("counts").z)),
-        )
-
-        def run(self, config: SavingCfg, *, context: RunContext) -> NestedResult:
-            return NestedResult(Totals(np.ones(3, dtype=dtype)))
-
-    if dtype == "float64":
-        outcome = probe.run_stage(Nested(), SavingCfg(), environment)
-        np.testing.assert_array_equal(outcome.record.result.stats.sums, np.ones(3))
-    else:
-        with pytest.raises(ValueError, match=r"stats\.sums.*float32"):
-            probe.run_stage(Nested(), SavingCfg(), environment)
-
-
 @pytest.mark.parametrize(
     "case", ["absent", "valid", "wrong-optional", "wrong-required"]
 )
@@ -168,7 +132,7 @@ def test_run_checks_exact_dtypes_only_for_present_optional_variables(
     case: str,
 ) -> None:
     class OptionalDiagnostic(Experiment[DiagnosticResult, DiagnosticCfg]):
-        AXES_SPEC = diagnostic_spec()
+        RUN_SPEC = diagnostic_spec()
 
         def run(
             self, cfg: DiagnosticCfg, /, *, context: RunContext
@@ -188,7 +152,7 @@ def test_run_checks_exact_dtypes_only_for_present_optional_variables(
 
     experiment = OptionalDiagnostic()
     if case.startswith("wrong"):
-        field = "diagnostics" if case == "wrong-optional" else "signal"
+        field = "diagnostics" if case == "wrong-optional" else "data"
         with pytest.raises(ValueError, match=rf"{field}.*dtype"):
             probe.run_stage(experiment, DiagnosticCfg(), environment)
     else:

@@ -1,14 +1,15 @@
-"""Synthetic program, buffer and progress adapters for runtime contract tests."""
+"""Synthetic program and progress adapters for runtime contract tests."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
+import pytest
 from numpy.typing import NDArray
 from zcu_tools.experiment.stop_signal import StopSignal
-from zcu_tools.experiment.v2.runtime.schedule import ScheduleStep
 from zcu_tools.program.acquisition import StoppedPartialAcquireError
 from zcu_tools.program.v2 import Module
 from zcu_tools.progress_bar import BaseProgressBar
@@ -20,6 +21,18 @@ def scalar_signal(raw: list[NDArray[np.float64]]) -> NDArray[np.float64]:
     return np.asarray(raw[0][0, ..., 0])
 
 
+class VirtualClock:
+    """Stand in for the wall clock that throttles Live updates.
+
+    The throttle has no public clock setting, so tests advance now instead of
+    waiting for real drawing time.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = 100.0
+        monkeypatch.setattr(time, "time", lambda: self.now)
+
+
 class FakeModule(Module):
     def __init__(self, name: str) -> None:
         self.name = name
@@ -29,40 +42,6 @@ class FakeModule(Module):
 
     def run(self, prog: Any, t: Any = 0.0) -> Any:
         return t
-
-
-class RecordingBuffer:
-    def __init__(
-        self,
-        data: Any,
-        *,
-        on_update: Callable[[ScheduleStep[Any, Any]], None] | None = None,
-    ) -> None:
-        self.data = data
-        self._on_update = on_update
-
-    def trigger_update(
-        self,
-        step: ScheduleStep[Any, Any] | None = None,
-        *,
-        flush: bool = False,
-    ) -> None:
-        if step is not None and self._on_update is not None:
-            self._on_update(step)
-
-
-class RootUpdateRecordingBuffer:
-    def __init__(self, data: Any) -> None:
-        self.data = data
-        self.calls: list[tuple[ScheduleStep[Any, Any] | None, bool]] = []
-
-    def trigger_update(
-        self,
-        step: ScheduleStep[Any, Any] | None = None,
-        *,
-        flush: bool = False,
-    ) -> None:
-        self.calls.append((step, flush))
 
 
 class RecordingProgressBar(BaseProgressBar):

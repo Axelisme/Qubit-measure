@@ -6,12 +6,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 from zcu_tools.datafile import load
-from zcu_tools.experiment import restore_run, save_labber, save_run
+from zcu_tools.experiment import restore_run, save_run
 
 from tests.experiment._optional_variables_support import (
     diagnostic_record,
     diagnostic_spec,
-    invalid_diagnostic_export_spec,
 )
 
 
@@ -24,7 +23,7 @@ def test_optional_variable_round_trip_and_resave(
     path = tmp_path / "data.h5"
     save_run(source, path, spec=spec)
     stored = load(path)
-    keys = ("data", "diagnostics") if present else ("data",)
+    keys = ("Time", "data", "diagnostics") if present else ("Time", "data")
     assert set(stored.vars) == set(keys)
     restored = restore_run(stored, spec=spec)
     assert restored.cfg_issue is None and restored.record.cfg == source.cfg
@@ -39,37 +38,17 @@ def test_optional_variable_round_trip_and_resave(
     assert set(load(path).vars) == set(keys)
 
 
-def test_save_labber_rejects_invalid_unselected_variable(tmp_path: Path) -> None:
-    destination = tmp_path / "invalid.hdf5"
-    spec = invalid_diagnostic_export_spec()
-    with pytest.raises(
-        ValueError,
-        match=r"test/optional-diagnostics: /vars/diagnostics: duplicate axis",
-    ):
-        save_labber(diagnostic_record(present=True), destination, spec=spec)
-    assert not list(tmp_path.iterdir())
-
-
-def test_grouped_declaration_requires_at_least_one_required_variable() -> None:
-    spec = diagnostic_spec()
-    with pytest.raises(ValueError, match="at least one required"):
-        replace(
-            spec,
-            variables=tuple(replace(var, required=False) for var in spec.variables),
-        )
-
-
 @pytest.mark.parametrize(
     "defect, message",
     [
         (
             "missing",
-            r"missing variables.*data",
+            r"/vars/data",
         ),
         ("unit", r"/vars/diagnostics.*unit"),
-        ("axes", r"test/optional-diagnostics: /vars/diagnostics.*axes"),
-        ("shape", r"/vars/diagnostics.*shape"),
-        ("dtype", r"/vars/diagnostics.*imaginary component"),
+        ("dims", r"/vars/diagnostics.*dims"),
+        ("shape", r"dimension .Time.*diagnostics"),
+        ("dtype", r"/vars/diagnostics.*dtype"),
     ],
 )
 def test_restore_rejects_missing_required_or_malformed_present_optional(
@@ -85,11 +64,13 @@ def test_restore_rejects_missing_required_or_malformed_present_optional(
         del variables["data"]
     elif defect == "unit":
         variables["diagnostics"] = replace(data, unit="V")
-    elif defect == "axes":
-        variables["diagnostics"] = replace(data, axes=data.axes[:1])
+    elif defect == "dims":
+        variables["diagnostics"] = replace(data, dims=("Statistic", "Time"))
     elif defect == "shape":
-        variables["diagnostics"] = replace(data, values=data.values[:, :1])
+        variables["diagnostics"] = replace(data, values=data.values[:1])
     else:
-        variables["diagnostics"] = replace(data, values=data.values + 1j)
+        variables["diagnostics"] = replace(
+            data, values=data.values.astype(np.complex128) + 1j
+        )
     with pytest.raises(ValueError, match=message):
         restore_run(replace(stored, vars=variables), spec=spec)

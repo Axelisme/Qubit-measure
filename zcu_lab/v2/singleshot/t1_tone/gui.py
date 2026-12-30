@@ -67,7 +67,7 @@ def _run(
 
 
 DEFINITION = Adapter(
-    spec=T1WithToneExp.AXES_SPEC,
+    spec=T1WithToneExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

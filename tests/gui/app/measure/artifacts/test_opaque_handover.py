@@ -6,12 +6,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import numpy as np
 import pytest
-from numpy.typing import NDArray
 from qtpy.QtWidgets import QApplication
 from zcu_tools.datafile import load
-from zcu_tools.experiment import AxesSpec, Axis, ZSpec
+from zcu_tools.experiment import RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.native_persistence import metadata_from_container
@@ -43,15 +41,8 @@ from tests.program._profiles import load_soccfg
 
 
 @dataclass
-class OpaqueRun:
+class OpaqueRun(SavingResult):
     """Adapter-owned handle without the framework's historical cfg/result fields."""
-
-    frequency: NDArray[np.float64]
-    signal: NDArray[np.complex128]
-
-    def __init__(self, source: SavingResult) -> None:
-        self.frequency = source.frequency
-        self.signal = source.signal
 
 
 def opaque_form(ctx: FormContext) -> Form[SavingCfg]:
@@ -61,7 +52,8 @@ def opaque_form(ctx: FormContext) -> Form[SavingCfg]:
 def opaque_run(
     cfg: SavingCfg, *, context: RunContext
 ) -> RunRecord[SavingCfg, OpaqueRun]:
-    return RunRecord(cfg=cfg, result=OpaqueRun(SavingCore().run(cfg, context=context)))
+    data = SavingCore().run(cfg, context=context)
+    return RunRecord(cfg=cfg, result=OpaqueRun(data.frequency, data.signal))
 
 
 def opaque_analyze(
@@ -73,9 +65,7 @@ def opaque_analyze(
 
 
 OpaqueAdapter = Adapter(
-    spec=AxesSpec(
-        axes=(Axis("frequency", "frequency", "Hz", scale=1e6),),
-        z=ZSpec("signal", "signal", "V"),
+    spec=RunSpec(
         result_type=OpaqueRun,
         cfg_type=SavingCfg,
         tag="test/opaque",

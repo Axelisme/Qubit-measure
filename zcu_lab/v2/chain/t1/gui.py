@@ -137,7 +137,7 @@ def _t1_sample(
 
 
 DEFINITION = Adapter(
-    spec=ReadoutChainT1Exp.AXES_SPEC,
+    spec=ReadoutChainT1Exp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(

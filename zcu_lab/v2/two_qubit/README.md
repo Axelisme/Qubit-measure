@@ -57,7 +57,15 @@
 ### Two-qubit 持久名稱
 
 - **校準來源。** `aliases.yaml` 把 point 的位置綁到實際元件。CZ gate 的 library key 與 slot 由 [Measure 支援的 CZ gate](../support/measure/cz-gate.md#寫回提案)產生。手動保存與重測 Local Z 見 [Two-qubit guide](guide.md#save-the-coupler-gate-and-remeasure-local-z)。
-- **Native 軸和變數。** 以 [Idle ZZ 的 `AXES_SPEC`](idle_zz/core.py) 查 `sums` 和終端分類軸。Native tag 和 registry key 同名。以 `heralded/local_z` 存的檔案見[改名紀錄](../../../docs/storage-format-history/2026-12-21-heralded-local-z-tag.md)。
+- **Native 軸和變數。** Chevron、Constructive phase、CZ amplitude、Conditional phase 和 Local Z（含兩個 Heralded 版）用 `RunSpec` 保存具名 `Class counts`，每條分類軸各存標籤和當次可用的讀錯機率表。座標和維度順序見[相位與 CZ 的存檔變更](../../../docs/storage-format-history/2026-12-29-pair-phase-native-v4.md)。Conditional spectroscopy 與 Idle ZZ（含 bias 掃描和 Heralded 頻譜）也用 `RunSpec` 保存 `Class counts`。實際量化的 Delay、Probe frequency、bias 單位及歷史 Labber 版面見[條件頻譜與 Idle ZZ 的存檔變更](../../../docs/storage-format-history/2026-12-29-pair-spectra-native-v4.md)。Native tag 和 registry key 同名。以 `heralded/local_z` 存的檔案見[改名紀錄](../../../docs/storage-format-history/2026-12-21-heralded-local-z-tag.md)。
+
+### 固定步數的檢查
+
+**規則。** Conditional phase、Local Z、Conditional spectroscopy、Idle ZZ 和 RB（含 Heralded 版與 bias 掃描）用 [`Dim` 的固定標籤](../../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)宣告聯合計數的步數與順序。直接分析可以不經存讀，因此分析也檢查步數。
+
+例如 `X mask` 依序有 II、IX、XI、XX 四格。少一格或多一格時，`validate()`、存出、讀回和 `analyze()` 都會拒絕。四格都在而部分值為 NaN，表示有未量測的資料，不是步數錯誤。
+
+**依據。** 使用者 2026-12-29 裁定分析核對步數，2026-12-30 裁定存讀也核對。
 
 ## 表單與讀出修正
 
@@ -68,6 +76,10 @@
 **修正條件。** 所有保存分類計數的入口接受 linear、circle 或 centroid3，兩顆可以混用。Analyze 用跟著計數保存的讀錯機率表。兩顆的表都可用才校正；缺表時顯示實測比例，表不可反解時另記警告。Idle ZZ 兩版另標明未校正。串擾弱時聯合 5×5 未必更準，還要新增校準欄位，實際需要時才重議。普通版只修正終端讀出，因為 reset 篩掉的分類沒有留下。Heralded 版同時修正 herald 和終端讀出，有 X mask 時先按 mask 分開修正，再換成準備態。保存原始計數，Analyze 可關閉修正，比例不截到 0–100%。使用者 2026-12-20 裁定校正條件，2026-12-27 將適用範圍擴至不同分類器的組合。
 
 **版本選擇。** 目標以外三組參與分析或擬合，才考慮另開 Heralded 版，仍由使用者逐項決定。只畫出來對照不算。例如 Chevron 只擬合目標組，要看旁觀躍遷就換目標再量，避免每次多量三組。使用者 2026-12-20 裁定。
+
+### GE 與 RB 的 Native 資料
+
+[Single-shot GE](singleshot_ge/guide.md) 的 `RunSpec` 保存同發逐發 IQ，不把 IQ 換成分類或矩。RB 和 Heralded RB 的 `RunSpec` 保存原始聯合計數及每條分類軸的標籤和可用的讀錯機率表。座標順序、缺值及舊 Labber 通道見 [GE 與 RB 的存檔變更](../../../docs/storage-format-history/2026-12-29-pair-calibration-rb-native-v4.md)。
 
 ## Single-shot GE 寫回
 

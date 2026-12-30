@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import h5py
 import numpy as np
@@ -19,19 +19,18 @@ from zcu_tools.datafile import (
     load,
     load_grouped_labber_data,
     load_labber_data,
-    read_doc,
 )
 from zcu_tools.experiment import (
     AnalysisDocument,
     AnalysisItem,
     ArtifactRef,
-    AxesSpec,
+    BaseResult,
     DataItem,
+    DataMeta,
     FigureItem,
     RunMetadata,
     RunRecord,
-    RunValueAxis,
-    RunValueSpec,
+    RunSpec,
     SaveArtifact,
     prepare_run_data,
     save_artifacts,
@@ -54,12 +53,10 @@ from tests.experiment._optional_variables_support import (
     DiagnosticResult,
     diagnostic_record,
     diagnostic_spec,
-    invalid_diagnostic_export_spec,
 )
 from tests.experiment._saving_support import (
     SavingCfg,
     SavingCore,
-    SavingResult,
     saving_figure,
 )
 
@@ -97,7 +94,7 @@ def artifacts() -> tuple[SaveArtifact, ...]:
         cfg=cfg,
         result=core.run(cfg, context=None),
     )
-    prepared = prepare_run_data(source, spec=core.AXES_SPEC, comment="raw")
+    prepared = prepare_run_data(source, spec=core.RUN_SPEC, comment="raw")
     document = AnalysisDocument(
         pane="analysis", parameters={"skip": 1}, summary={"value": 3.0}
     )
@@ -218,22 +215,20 @@ def test_grouped_artifacts_obey_declared_layout_and_preserve_native_ledger_seman
         if independent:
             assert labber.error is None
             loaded = load_grouped_labber_data(
-                str(labber.output.path), required_variables=spec.required_variables
+                str(labber.output.path), required_variables=("signals", "detunes")
             )
             assert_mixed_disk_values(loaded.variables)
         else:
             assert labber.error and "common grid" in labber.error
             assert not labber.output.path.exists()
         stored = load(native.output.path)
-        assert set(stored.vars) == {"signals", "detunes"}
-        np.testing.assert_allclose(
-            stored.vars["signals"].values, source.result.signals * 1e-3
+        assert set(stored.vars) == {"Delay", "Tone", "signals", "detunes"}
+        np.testing.assert_array_equal(
+            stored.vars["signals"].values, source.result.signals
         )
-        np.testing.assert_array_equal(stored.vars["signals"].axes[0].values, [2, 5])
-        np.testing.assert_allclose(
-            stored.vars["signals"].axes[1].values, [1e-6, 2e-6, 4e-6]
-        )
-        np.testing.assert_allclose(
+        np.testing.assert_array_equal(stored.vars["Tone"].values, [2, 5])
+        np.testing.assert_array_equal(stored.vars["Delay"].values, [1e-6, 2e-6, 4e-6])
+        np.testing.assert_array_equal(
             stored.vars["detunes"].values, [250_000.0, -500_000.0]
         )
         assert stored.docs["metadata"] == metadata.model_dump(mode="json")
@@ -288,12 +283,66 @@ def test_artifact_data_projects_labber_without_losing_native_diagnostic(
     assert native.status == "saved", native.error
     assert labber.status == "saved", labber.error
     stored = load(native.output.path)
-    assert set(stored.vars) == {"data", "diagnostics"}
+    assert set(stored.vars) == {"Time", "data", "diagnostics"}
     np.testing.assert_array_equal(stored.vars["diagnostics"].values, [[2, 10], [3, 16]])
     exported = load_labber_data(str(labber.output.path))
     assert exported.data.name == "data"
     np.testing.assert_array_equal(exported.z, [1 + 2j, 3 - 4j])
     np.testing.assert_allclose(exported.axes[0].values, [1e-6, 2e-6])
+
+
+@dataclass
+class NamedResult(BaseResult):
+    values: Annotated[NDArray[np.float64], DataMeta("Voltage", unit="V")]
+
+
+@pytest.mark.parametrize("layout_name", ["common", "independent"])
+def test_named_run_preserves_native_across_derived_grids(
+    tmp_path: Path, layout_name: Literal["common", "independent"]
+) -> None:
+    def curves(result: NamedResult) -> dict[str, Variable]:
+        return {
+            "power": Variable(result.values**2, (Axis("X", "", np.arange(2)),), "W"),
+            "first": Variable(result.values[:1], (Axis("X", "", np.arange(1)),), "V"),
+        }
+
+    metadata, layout, ledger = storage(tmp_path)
+    spec = RunSpec(
+        tag=metadata.experiment,
+        result_type=NamedResult,
+        cfg_type=SavingCfg,
+        labber_builder=curves,
+        labber_layout=layout_name,
+    )
+    source = RunRecord(
+        SavingCfg(), NamedResult(np.array([2.0, 3.0])), metadata.model_dump(mode="json")
+    )
+    item = DataItem.from_run(
+        ArtifactKey("run", "measurement_data", "data"), source, spec=spec, comment=""
+    )
+    report = save_artifacts(
+        (SaveArtifact(ArtifactRef("run", "measurement_data"), (item,)),),
+        layout=layout,
+        record=source,
+        ledger=ledger,
+        origin="notebook",
+    )
+    outcomes = {entry.output.format: entry for entry in report.outputs}
+    native = outcomes["data_h5"]
+    assert native.status == "saved", native.error
+    stored = load(native.output.path)
+    np.testing.assert_array_equal(stored.vars["Voltage"].values, [2.0, 3.0])
+    assert stored.docs["metadata"] == source.metadata
+    labber = outcomes["labber"]
+    if layout_name == "common":
+        assert labber.status == "failed"
+        assert labber.error and "grid" in labber.error.lower()
+    else:
+        assert labber.status == "saved", labber.error
+        logs = load_grouped_labber_data(str(labber.output.path))
+        np.testing.assert_array_equal(
+            logs.variables[DataVariable("power")].z, [4.0, 9.0]
+        )
 
 
 def test_derived_grid_failure_does_not_block_native_save(tmp_path: Path) -> None:
@@ -324,18 +373,21 @@ def test_derived_grid_failure_does_not_block_native_save(tmp_path: Path) -> None
     outcomes = {entry.output.format: entry for entry in report.outputs}
     native = outcomes["data_h5"]
     assert native.status == "saved", native.error
-    assert set(load(native.output.path).vars) == {"data", "diagnostics"}
+    assert set(load(native.output.path).vars) == {"Time", "data", "diagnostics"}
     labber = outcomes["labber"]
     assert labber.status == "failed"
     assert labber.error and "grid" in labber.error.lower()
 
 
 def test_artifact_save_isolates_invalid_unselected_variable(tmp_path: Path) -> None:
-    spec = invalid_diagnostic_export_spec()
+    spec = replace(diagnostic_spec(), labber_variables=("data",))
     metadata, layout, ledger = storage(tmp_path)
     metadata = metadata.model_copy(update={"experiment": spec.tag})
+    valid = diagnostic_record(present=True)
     source = replace(
-        diagnostic_record(present=True), metadata=metadata.model_dump(mode="json")
+        valid,
+        result=replace(valid.result, diagnostics=np.ones((3, 2))),
+        metadata=metadata.model_dump(mode="json"),
     )
     report = save_artifacts(
         (
@@ -365,7 +417,7 @@ def test_artifact_save_isolates_invalid_unselected_variable(tmp_path: Path) -> N
     assert {item.output.format for item in failed} == {"data_h5", "labber"}
     for item in failed:
         assert item.error is not None
-        assert f"{spec.tag}: /vars/diagnostics: duplicate axis" in item.error
+        assert "/vars/diagnostics" in item.error and "Time" in item.error
         assert not item.output.path.exists()
     figures = [item for item in report.outputs if item.output.format == "png"]
     assert figures
@@ -396,75 +448,6 @@ def test_nonfinite_author_metadata_rejects_before_any_output_or_ledger(
 
     assert set(tmp_path.rglob("*")) == before
     assert ledger.events() == ()
-
-
-@pytest.mark.parametrize("start", [0.25, float("inf")], ids=["valid", "nonfinite"])
-def test_prepared_run_value_snapshot_and_failures_are_native_only(
-    tmp_path: Path, start: float
-) -> None:
-    @dataclass
-    class ResultWithFixedValues(SavingResult):
-        start: float
-        offsets: NDArray[np.float64]
-
-    metadata, layout, ledger = storage(tmp_path)
-    original = SavingCore.AXES_SPEC
-    spec = AxesSpec(
-        axes=original.axes,
-        z=original.z,
-        result_type=ResultWithFixedValues,
-        cfg_type=original.cfg_type,
-        tag=original.tag,
-        run_values=(
-            RunValueSpec(field_name="start", wire_name="start", unit="s"),
-            RunValueSpec(
-                field_name="offsets",
-                wire_name="offsets",
-                unit="Hz",
-                dtype=np.float64,
-                axis=RunValueAxis(variable=DataVariable("data"), label="frequency"),
-            ),
-        ),
-    )
-    cfg = SavingCfg()
-    signal = SavingCore().run(cfg, context=None)
-    record = RunRecord(
-        cfg,
-        ResultWithFixedValues(
-            signal.frequency, signal.signal, start, np.array([1.0, 2.0, 3.0])
-        ),
-        metadata=metadata.model_dump(mode="json"),
-    )
-    item = DataItem.from_run(
-        ArtifactKey("run", "measurement_data", "data"), record, spec=spec, comment=""
-    )
-    record.result.start = 0.5
-    record.result.offsets[:] = [4.0, 5.0, 6.0]
-    report = save_artifacts(
-        (SaveArtifact(ArtifactRef("run", "measurement_data"), (item,)),),
-        layout=layout,
-        record=record,
-        ledger=ledger,
-        origin="gui",
-    )
-    outputs = {result.output.format: result for result in report.outputs}
-    labber = outputs["labber"]
-    assert labber.status == "saved"
-    assert labber.output.path.is_file()
-    native = outputs["data_h5"]
-    if np.isfinite(start):
-        assert native.status == "saved"
-        assert read_doc(native.output.path, "run_values") == {
-            "version": 1,
-            "values": {
-                "start": {"unit": "s", "value": 0.25},
-                "offsets": {"unit": "Hz", "value": [1.0, 2.0, 3.0]},
-            },
-        }
-    else:
-        assert native.status == "failed"
-        assert native.error and "/docs/run_values/values/start/value" in native.error
-        assert not native.output.path.exists()
 
 
 def test_one_failed_destination_does_not_block_other_outputs(tmp_path: Path) -> None:

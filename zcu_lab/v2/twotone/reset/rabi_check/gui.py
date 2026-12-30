@@ -46,7 +46,7 @@ def _summary_lines(source: RunRecord[RabiCheckCfg, RabiCheckResult]) -> tuple[st
 
 
 DEFINITION = Adapter(
-    spec=RabiCheckExp.AXES_SPEC,
+    spec=RabiCheckExp.RUN_SPEC,
     make_form=_RabiCheck_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

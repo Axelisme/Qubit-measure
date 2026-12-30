@@ -10,11 +10,18 @@ from matplotlib.artist import Artist
 from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import PulseReadout, Reset, SweepCfg, TimelineBuilder
@@ -24,12 +31,18 @@ from zcu_lab.v2.support.device import set_output
 
 
 @dataclass(frozen=True)
-class CheckResult:
-    """Pump labels (0 off, 1 on), MHz frequencies, and complex IQ [output, freq]."""
+class CheckResult(BaseResult):
+    """MHz frequencies and complex IQ [pump off/on, freq]."""
 
-    outputs: NDArray[np.int_]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "data",
+            dims=(Dim("JPA Output", labels=("Off", "On")), "Frequency"),
+            unit="a.u.",
+        ),
+    ]
 
 
 def check_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -94,28 +107,31 @@ class CheckCfg(ConfigBase):
     ]
 
 
+def _labber_spectra(result: CheckResult) -> dict[str, Variable]:
+    axes = (
+        Axis("JPA Output", "a.u.", np.arange(2)),
+        Axis("Frequency", "Hz", result.freqs * 1e6),
+    )
+    return {"data": Variable(result.signals, axes, "a.u.")}
+
+
 class CheckExp(Experiment[CheckResult, CheckCfg]):
     OUTPUT_MAP: ClassVar[dict[int, Literal["off", "on"]]] = {0: "off", 1: "on"}
 
-    # freqs stored as Hz on disk -> scale=1e6; outputs are int JPA labels.
-    AXES_SPEC: ClassVar[AxesSpec[CheckResult, CheckCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("outputs", label="JPA Output", unit="a.u.", dtype=np.int_),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[CheckResult, CheckCfg]] = RunSpec(
+        tag="jpa/check",
         result_type=CheckResult,
         cfg_type=CheckCfg,
-        tag="jpa/check",
         cfg_schema_version="3.0",
+        labber_builder=_labber_spectra,
     )
 
     def run(self, cfg: CheckCfg, *, context: RunContext) -> CheckResult:
         """Compare the readout reflection spectrum with the JPA pump off and on.
 
         Disable the pump, acquire a reset/readout frequency sweep, then
-        enable it and repeat the same sweep. Return frequencies in MHz,
-        output labels 0/1, and mean complex IQ shaped [output, frequency].
+        enable it and repeat the same sweep. Return frequencies in MHz
+        and mean complex IQ shaped [output, frequency].
         The spectra diagnose the pump's effect, not qubit-state SNR.
 
         ``jpa_rf_dev`` must name the RF device in ``context.devices``.
@@ -126,7 +142,6 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         cfg = deepcopy(cfg)
         soc, soccfg = context.soc, context.soccfg
 
-        outputs = np.array([0, 1])
         freqs = sweep2array(
             cfg.freq,
             "freq",
@@ -142,7 +157,7 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         )
         ax.ticklabel_format(axis="x", style="plain", useOffset=False)
         line = live_line(ax, num_lines=2)
-        self._style_pump_states(outputs, ax.lines)
+        self._style_pump_states(ax.lines)
         ax.legend(loc="upper center", ncols=2)
 
         @context.plots.on_plot_thread
@@ -156,13 +171,13 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
 
         fig.show()
         signals_buffer = SignalBuffer(
-            (len(outputs), len(freqs)),
+            (2, len(freqs)),
             on_update=update,
         )
 
         # 2. Acquire OFF first, then ON; the final pump state is not restored.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for output, step in sched.scan("JPA on/off", outputs.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, output, step in sched.scan("JPA on/off", [0, 1]):
                 set_output(context.devices[cfg.jpa_rf_dev], self.OUTPUT_MAP[output])
 
                 # 3. Reset before each frequency-swept readout pulse.
@@ -175,12 +190,14 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
                 if cfg.reset is not None:
                     builder.emit(Reset("reset", cfg.reset))
                 builder.emit(PulseReadout("readout", cfg.readout, freq=freq))
-                run_acquire(step, builder.build(), soc, rounds=cfg.rounds)
+                run_acquire(
+                    step, builder.build(), soc, out=signals_buffer[i], rounds=cfg.rounds
+                )
 
         # 4. Retain complex spectra; magnitude is only a display transform.
         signals = signals_buffer.array
 
-        return CheckResult(outputs=outputs, freqs=freqs, signals=signals)
+        return CheckResult(freqs=freqs, signals=signals)
 
     def analyze(
         self, source: RunRecord[CheckCfg, CheckResult], options: None, *, plots: Plots
@@ -193,7 +210,6 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         del options
         result = source.result
 
-        outputs = result.outputs
         freqs = result.freqs
         signals2D = result.signals
         real_signals = check_signal2real(signals2D)
@@ -202,7 +218,7 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         _, ax = plots.subplots(num="fit", figsize=config.figsize)
         for values in real_signals:
             ax.plot(freqs, values, linestyle="-")
-        self._style_pump_states(outputs, ax.lines)
+        self._style_pump_states(ax.lines)
 
         ax.set(
             title="JPA pump check",
@@ -213,11 +229,9 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         ax.margins(y=0.25)
         ax.legend(loc="upper center", ncols=2)
 
-    def _style_pump_states(
-        self, outputs: NDArray[np.int_], lines: Iterable[Line2D]
-    ) -> None:
-        """Give overlapping pump-on and pump-off data distinguishable markers."""
-        for output, artist in zip(outputs, lines, strict=True):
+    def _style_pump_states(self, lines: Iterable[Line2D]) -> None:
+        """Give the overlapping pump-off, then pump-on lines distinct markers."""
+        for output, artist in enumerate(lines):
             pump_off = output == 0
             artist.set(
                 label=f"Pump {self.OUTPUT_MAP[output]}",

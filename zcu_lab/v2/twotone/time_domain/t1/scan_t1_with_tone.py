@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, ClassVar
@@ -14,11 +15,11 @@ from zcu_tools.analysis.fitting import (
     fit_decay,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -35,12 +36,15 @@ from .core import t1_signal2real
 
 
 @dataclass(frozen=True)
-class ScanT1WithToneResult:
+class ScanT1WithToneResult(BaseResult):
     """Test-tone gains in a.u., durations in us and mean IQ shaped (gain, time)."""
 
-    values: NDArray[np.float64]
-    times: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    values: Annotated[NDArray[np.float64], DataMeta("Readout Gain", unit="a.u.")]
+    times: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Readout Gain", "Time"), unit="a.u."),
+    ]
 
 
 @dataclass(frozen=True)
@@ -84,18 +88,21 @@ class ScanT1WithToneCfg(ConfigBase):
     ]
 
 
+def _labber_scan(result: ScanT1WithToneResult) -> Mapping[str, Variable]:
+    axes = (
+        Axis("Readout Gain", "a.u.", result.values),
+        Axis("Time", "s", result.times * 1e-6),
+    )
+    return {"data": Variable(result.signals, axes, "a.u.")}
+
+
 class ScanT1WithToneExp(Experiment[ScanT1WithToneResult, ScanT1WithToneCfg]):
-    # inner = times (result_shape, s on disk -> US_TO_S); outer = values (gain, a.u.)
-    AXES_SPEC: ClassVar[AxesSpec[ScanT1WithToneResult, ScanT1WithToneCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("times", label="Time", unit="s", scale=1e-6),
-            AxesSpec.Axis("values", label="Readout Gain", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[ScanT1WithToneResult, ScanT1WithToneCfg]] = RunSpec(
         result_type=ScanT1WithToneResult,
         cfg_type=ScanT1WithToneCfg,
         cfg_schema_version="4.0",
         tag="twotone/ge/t1_with_tone_sweep",
+        labber_builder=_labber_scan,
     )
 
     def run(
@@ -163,8 +170,8 @@ class ScanT1WithToneExp(Experiment[ScanT1WithToneResult, ScanT1WithToneCfg]):
         )
 
         # 3. Scan gains on the host; sweep tone duration inside each program.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for _, step in sched.scan("gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, gain, step in sched.scan("gain", gains.tolist()):
                 builder = TimelineBuilder(
                     soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
                 )
@@ -180,12 +187,12 @@ class ScanT1WithToneExp(Experiment[ScanT1WithToneResult, ScanT1WithToneCfg]):
                         "test_pulse",
                         cfg.test_pulse,
                         length=length_param,
-                        gain=step.value,
+                        gain=gain,
                     )
                 )
                 builder.emit(Readout("readout", cfg.readout))
                 prog = builder.build()
-                run_acquire(step, prog, soc, rounds=cfg.rounds)
+                run_acquire(step, prog, soc, out=signals_buffer[i], rounds=cfg.rounds)
 
         # 4. Preserve gain-major IQ averages and unfinished NaN slots.
         return ScanT1WithToneResult(

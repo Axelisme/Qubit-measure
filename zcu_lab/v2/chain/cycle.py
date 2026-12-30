@@ -14,13 +14,9 @@ from zcu_tools.analysis.readout_chain.stats import (
 )
 from zcu_tools.analysis.readout_normalization import ReadoutNormalizer
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout, TimelineBuilder, TimelineProgramV2
-
-# Each buffer row holds the statistic sums followed by block and adjacent-pair counts.
-_ACQUISITION_COLUMNS = READOUT_CHAIN_STATISTICS + 2
 
 
 def append_readout_chain_cycle(
@@ -102,23 +98,24 @@ def acquire_readout_chain(
             (statistics.sums, statistics.block_counts, statistics.pair_counts)
         ).astype(np.float64, copy=False)
 
+    # The last two columns hold the block and adjacent-pair counts.
+    columns = len(READOUT_CHAIN_STATISTICS) + 2
     buffer = SignalBuffer(
-        (len(coordinates), _ACQUISITION_COLUMNS), dtype=np.float64, on_update=update
+        (len(coordinates), columns), dtype=np.float64, on_update=update
     )
-    with Schedule(buffer, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         run_acquire_reduced(
             sched,
             program,
             context.soc,
+            out=buffer,
             rounds=rounds,
-            reducer=AdditiveShotReducer(round_sums, (_ACQUISITION_COLUMNS,)),
+            reducer=AdditiveShotReducer(round_sums, (columns,)),
         )
     return _unpack_sums(buffer.array.copy())
 
 
 def _unpack_sums(data: NDArray[np.float64]) -> ReadoutChainSums:
     # SignalBuffer starts at NaN; an untouched row has zero completed terms.
-    counts = np.nan_to_num(data[:, READOUT_CHAIN_STATISTICS:], nan=0.0).astype(np.int64)
-    return ReadoutChainSums(
-        data[:, :READOUT_CHAIN_STATISTICS], counts[:, 0], counts[:, 1]
-    )
+    counts = np.nan_to_num(data[:, -2:], nan=0.0).astype(np.int64)
+    return ReadoutChainSums(data[:, :-2], counts[:, 0], counts[:, 1])

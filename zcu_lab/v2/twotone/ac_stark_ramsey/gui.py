@@ -70,7 +70,7 @@ def _ramsey_summary_lines(source: AcStarkRamseyRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=AcStarkRamseyExp.AXES_SPEC,
+    spec=AcStarkRamseyExp.RUN_SPEC,
     make_form=_AcStarkRamsey_make_form,
     run=_run_acstarkramsey,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

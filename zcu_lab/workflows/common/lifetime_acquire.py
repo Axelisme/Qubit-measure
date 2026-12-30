@@ -6,8 +6,12 @@ import numpy as np
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.experiment.v2.utils.t1_sampling import materialize_nonuniform_t1_delays
@@ -69,7 +73,7 @@ def _run_t1_linear(cfg: T1Cfg, *, context: RunContext, retry: int) -> T1Result:
         (len(lengths),),
         on_update=update,
     )
-    with Schedule(signals, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
         )
@@ -85,15 +89,16 @@ def _run_t1_linear(cfg: T1Cfg, *, context: RunContext, retry: int) -> T1Result:
             sched,
             prog,
             context.soc,
+            out=signals,
             rounds=cfg.rounds,
             options=RunOptions(
                 retry=retry,
                 stop_condition=snr_checker(
-                    signals.at(), cfg.earlystop_snr, t1_signal2real
+                    signals.array, cfg.earlystop_snr, t1_signal2real
                 ),
             ),
         )
-    return T1Result(times=lengths, signals=signals.array)
+    return T1Result(times=lengths, average=signals.array)
 
 
 def _run_t1_decay(cfg: T1Cfg, *, context: RunContext, retry: int) -> T1Result:
@@ -114,7 +119,7 @@ def _run_t1_decay(cfg: T1Cfg, *, context: RunContext, retry: int) -> T1Result:
         (len(lengths),),
         on_update=update,
     )
-    with Schedule(signals, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
         )
@@ -129,15 +134,16 @@ def _run_t1_decay(cfg: T1Cfg, *, context: RunContext, retry: int) -> T1Result:
             sched,
             prog,
             context.soc,
+            out=signals,
             rounds=cfg.rounds,
             options=RunOptions(
                 retry=retry,
                 stop_condition=snr_checker(
-                    signals.at(), cfg.earlystop_snr, t1_signal2real
+                    signals.array, cfg.earlystop_snr, t1_signal2real
                 ),
             ),
         )
-    return T1Result(times=lengths, signals=signals.array)
+    return T1Result(times=lengths, average=signals.array)
 
 
 def run_t2echo(cfg: T2EchoCfg, *, context: RunContext, retry: int) -> T2EchoResult:
@@ -184,7 +190,7 @@ def run_t2echo(cfg: T2EchoCfg, *, context: RunContext, retry: int) -> T2EchoResu
         (len(lengths),),
         on_update=update,
     )
-    with Schedule(signals_buffer, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
         length_sweep = cfg.delay
         length_param = builder.add_sweep("delay", length_sweep)
@@ -214,11 +220,12 @@ def run_t2echo(cfg: T2EchoCfg, *, context: RunContext, retry: int) -> T2EchoResu
             sched,
             prog,
             soc,
+            out=signals_buffer,
             rounds=cfg.rounds,
             options=RunOptions(
                 retry=retry,
                 stop_condition=snr_checker(
-                    signals_buffer.at(), cfg.earlystop_snr, t2echo_signal2real
+                    signals_buffer.array, cfg.earlystop_snr, t2echo_signal2real
                 ),
             ),
         )
@@ -226,6 +233,6 @@ def run_t2echo(cfg: T2EchoCfg, *, context: RunContext, retry: int) -> T2EchoResu
     # Keep measured IQ separate from fitted coherence times and fringe frequency.
     return T2EchoResult(
         times=lengths,
-        signals=signals_buffer.array,
+        average=signals_buffer.array,
         true_activate_detune=true_detune if np.isfinite(true_detune) else None,
     )

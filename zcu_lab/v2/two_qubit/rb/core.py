@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from textwrap import fill
-from typing import ClassVar, Self
+from typing import Annotated, ClassVar, Self
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -17,14 +17,13 @@ from pydantic import model_validator
 from qick import QickConfig
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import FitQuality, IRBFitResult, analyze_irb
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -53,17 +52,18 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 )
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
+from .._phase_persistence import count_variables
 from .._rb import ArmDecay, SequenceReturns, mean_returns
-from .._readout import MuxResetCfg, PairStats, select_pair_tones, unplayed_classes
-
-_RETURN_LABEL = "Return probability P(g,g)"
-_FIGURE_SIZE = (12, 9)
-_CAP_SIZE = 3
-_ARM_STYLES = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
+from .._readout import (
+    MuxResetCfg,
+    PairStats,
+    select_pair_tones,
+    unplayed_classes,
+)
 
 
 @dataclass(frozen=True)
-class RBResult:
+class RBResult(BaseResult):
     """Float64 class counts with axes (seed, arm, depth, Qubit1, Qubit2).
 
     depths counts random Cliffords; seeds retains exact random.Random identities.
@@ -73,9 +73,22 @@ class RBResult:
     stays NaN.
     """
 
-    depths: NDArray[np.int64]
-    seeds: NDArray[np.int64]
-    stats: PairStats
+    depths: Annotated[NDArray[np.int64], DataMeta("Clifford depth")]
+    seeds: Annotated[NDArray[np.int64], DataMeta("Seed")]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                "Seed",
+                Dim("Arm", labels=("Reference", "CZ interleaved")),
+                "Clifford depth",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -110,24 +123,6 @@ class RBCfg(RBInputs[MuxResetCfg]):
         )
         select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         return self
-
-
-def restore_result(data: GroupedLoadData[RBCfg]) -> RBResult:
-    """Restore counts on (seed, arm, depth, Qubit1, Qubit2) from saved arrays.
-
-    data supplies the grouped sums variable and its persisted scan axes. Return
-    this experiment's Result with float64 class counts and its original axis
-    ordering. Missing counts or readout classes propagate load errors. Do not
-    mutate the loaded data, acquire or draw; no raw-IQ reconstruction is attempted.
-    """
-    sums = data.variable("sums")
-    return RBResult(
-        depths=sums.axes[2].astype(np.int64),
-        seeds=sums.axes[4].astype(np.int64),
-        stats=PairStats(
-            sums.z, classes=data.run_values.readout_classes("stats.classes")
-        ),
-    )
 
 
 def _build_program(
@@ -203,7 +198,7 @@ def _decays(
 
 
 def _format_axes(ax: Axes) -> None:
-    ax.set(xlabel="Number of random Cliffords", ylabel=_RETURN_LABEL)
+    ax.set(xlabel="Number of random Cliffords", ylabel="Return probability P(g,g)")
 
 
 def _plot_dots(
@@ -231,16 +226,17 @@ def _start_live_view(
     above the plot counts the sequences that each arm has measured so far.
     No fit is made. The returned function may be called from any thread.
     """
-    fig, ax = plots.subplots(num="return", figsize=_FIGURE_SIZE, layout="constrained")
+    fig, ax = plots.subplots(num="return", figsize=(12, 9), layout="constrained")
     title = fig.suptitle(_title(corrected=False), fontsize=15)
     _format_axes(ax)
-    ax.set_prop_cycle(color=[to_hex(color) for _, color, _ in _ARM_STYLES])
+    styles = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
+    ax.set_prop_cycle(color=[to_hex(color) for _, color, _ in styles])
     curves = [
-        live_errorbar(ax, label=arm, capsize=_CAP_SIZE, marker=marker)
-        for arm, _, marker in _ARM_STYLES
+        live_errorbar(ax, label=arm, capsize=3, marker=marker)
+        for arm, _, marker in styles
     ]
     empty = np.empty(0)
-    dots = [_plot_dots(ax, empty, empty, color) for _, color, _ in _ARM_STYLES]
+    dots = [_plot_dots(ax, empty, empty, color) for _, color, _ in styles]
     ax.legend(loc="upper right")
     fig.show()
 
@@ -252,7 +248,7 @@ def _start_live_view(
         measured = np.isfinite(returns.values).any(axis=2).sum(axis=0)
         counts = " · ".join(
             f"{arm} {count}"
-            for (arm, _, _), count in zip(_ARM_STYLES, measured, strict=True)
+            for (arm, _, _), count in zip(styles, measured, strict=True)
         )
         ax.set_title(f"Sequences measured, of {len(returns.values)}: {counts}")
         changed: list[Artist] = [ax.title, title]
@@ -277,10 +273,11 @@ def _draw_analysis(
     result is the estimate with the decays of the reference and interleaved arm, or the
     reason why there is none. Without fits the mean points are connected as in Run.
     """
-    fig, ax = plots.subplots(num="return", figsize=_FIGURE_SIZE, layout="constrained")
+    fig, ax = plots.subplots(num="return", figsize=(12, 9), layout="constrained")
     _format_axes(ax)
     means, sems = mean_returns(returns)
-    for arm, (name, color, marker) in enumerate(_ARM_STYLES):
+    styles = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
+    for arm, (name, color, marker) in enumerate(styles):
         _plot_dots(ax, *_dot_positions(depths, returns, arm), color)
         ax.errorbar(
             depths,
@@ -288,7 +285,7 @@ def _draw_analysis(
             yerr=sems[arm],
             fmt=f"{marker}-" if isinstance(result, str) else marker,
             color=color,
-            capsize=_CAP_SIZE,
+            capsize=3,
             label=name,
         )
     if isinstance(result, str):
@@ -296,7 +293,7 @@ def _draw_analysis(
     else:
         estimate, decays = result
         dense = np.linspace(depths[0], depths[-1], 401)
-        for decay, (name, color, _) in zip(decays, _ARM_STYLES, strict=True):
+        for decay, (name, color, _) in zip(decays, styles, strict=True):
             ax.plot(
                 dense,
                 decay.amplitude * decay.p**dense + decay.offset,
@@ -317,40 +314,17 @@ def _draw_analysis(
 class RBExp(Experiment[RBResult, RBCfg]):
     """Compare random Clifford sequences without and with an added CZ."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[RBResult, RBCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="Clifford depth",
-                        unit="",
-                        field_name="depths",
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Arm", unit="", values=(0, 1), dtype=np.int64
-                    ),
-                    VariableAxisSpec(
-                        label="Seed", unit="", field_name="seeds", dtype=np.int64
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Joint class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[RBResult, RBCfg]] = RunSpec(
+        tag="two_qubit/rb",
         result_type=RBResult,
         cfg_type=RBCfg,
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
         cfg_schema_version="9.1",
-        tag="two_qubit/rb",
-        result_builder=restore_result,
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Seed", "", result.seeds),
+            Axis("Arm", "", np.arange(2)),
+            Axis("Clifford depth", "", result.depths),
+        ),
     )
 
     Options = RBOptions
@@ -404,17 +378,17 @@ class RBExp(Experiment[RBResult, RBCfg]):
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for seed_programs, seed_step in sched.scan("seed", programs):
-                for program, arm_step in seed_step.scan("arm", seed_programs):
+        with Schedule(scope=context.scope) as sched:
+            for i, seed_programs, seed_step in sched.scan("seed", programs):
+                for j, program, arm_step in seed_step.scan("arm", seed_programs):
                     run_acquire_reduced(
                         arm_step,
                         program,
                         context.soc,
+                        out=buffer[i, j],
                         reducer=reducer,
                         rounds=config.rounds,
                     )
-        buffer.trigger_update(flush=True)
         return RBResult(depths, seeds, PairStats(buffer.array, classes=reducer.classes))
 
     def analyze(

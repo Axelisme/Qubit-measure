@@ -18,11 +18,10 @@ from zcu_tools.analysis.fitting import (
 from zcu_tools.analysis.fitting import RBAnalysis as ReferenceRBAnalysis
 from zcu_tools.analysis.fitting.base import expfunc
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     ComputedPulse,
@@ -41,16 +40,23 @@ from .._rb_sequence import TargetGate, make_seed_tables
 
 
 @dataclass(frozen=True)
-class RB_Result:
+class RB_Result(BaseResult):
     """Raw RB axes and IQ, including NaNs for unfinished acquisitions."""
 
-    sub_seeds: NDArray[np.int64]
+    sub_seeds: Annotated[NDArray[np.int64], DataMeta("Seed")]
     """Independent RNG seeds shared with the interleaved arm, if present."""
-    arms: NDArray[np.int64]
+    arms: Annotated[NDArray[np.int64], DataMeta("Arm (0=reference, 1=interleaved)")]
     """[0] for reference only; [0, 1] for reference followed by interleaved."""
-    depths: NDArray[np.int64]
+    depths: Annotated[NDArray[np.int64], DataMeta("Depth", unit="a.u.")]
     """Number of random Cliffords; interleaved also inserts this many targets."""
-    signals: NDArray[np.complex128]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "data",
+            dims=("Seed", "Arm (0=reference, 1=interleaved)", "Depth"),
+            unit="a.u.",
+        ),
+    ]
     """IQ averaged over reps and completed rounds, shape (seed, arm, depth)."""
 
 
@@ -144,22 +150,12 @@ def _live_plot(
 class RB_Exp(Experiment[RB_Result, RBCfg]):
     """Acquire reference RB and optionally an interleaved arm on the same seeds."""
 
-    AXES_SPEC: ClassVar[AxesSpec[RB_Result, RBCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("depths", label="Depth", unit="a.u.", dtype=np.int64),
-            AxesSpec.Axis(
-                "arms",
-                label="Arm (0=reference, 1=interleaved)",
-                unit="",
-                dtype=np.int64,
-            ),
-            AxesSpec.Axis("sub_seeds", label="Seed", unit="", dtype=np.int64),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[RB_Result, RBCfg]] = RunSpec(
         result_type=RB_Result,
         cfg_type=RBCfg,
         cfg_schema_version="5.0",
         tag="twotone/ge/rb",
+        labber_variables=("data",),
     )
 
     def run(self, cfg: RBCfg, *, context: RunContext) -> RB_Result:
@@ -188,9 +184,9 @@ class RB_Exp(Experiment[RB_Result, RBCfg]):
             on_update=update,
         )
         # 2. Acquire reference first, then the optional interleaved arm for each seed.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for seed, seed_step in sched.scan("seed", seeds.tolist()):
-                for arm, arm_step in seed_step.scan("arm", arms.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, seed, seed_step in sched.scan("seed", seeds.tolist()):
+                for j, arm, arm_step in seed_step.scan("arm", arms.tolist()):
                     builder = TimelineBuilder(
                         context.soccfg,
                         reps=run_cfg.reps,
@@ -297,9 +293,12 @@ class RB_Exp(Experiment[RB_Result, RBCfg]):
                     builder.emit(Readout("readout", run_cfg.readout))
                     # 5. ADR-0083: Average finished rounds in acquisition.
                     run_acquire(
-                        arm_step, builder.build(), context.soc, rounds=run_cfg.rounds
+                        arm_step,
+                        builder.build(),
+                        context.soc,
+                        out=buffer[i, j],
+                        rounds=run_cfg.rounds,
                     )
-            sched.trigger_update(flush=True)
         return RB_Result(
             sub_seeds=seeds,
             arms=arms,

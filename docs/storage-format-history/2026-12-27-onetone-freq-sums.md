@@ -2,7 +2,7 @@
 
 # One-tone 窄掃改存逐點 IQ 總和
 
-2026-12-27，`9399f657a`。實驗 tag 仍是 `onetone/freq`，cfg 仍是 3.0。用變數名辨認結果格式，不用 cfg 版號。
+2026-12-27，`9399f657a`。實驗 tag 仍是 `onetone/freq`，cfg 仍是 3.0。本表說明 Native major 3 的變數。新寫檔見 [One-tone 與 Lookback 的 Native major 4](2026-12-29-onetone-lookback-native.md)。
 
 | Native 變數 | 內容 | 怎麼分析 |
 | --- | --- | --- |

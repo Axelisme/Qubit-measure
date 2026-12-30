@@ -10,11 +10,16 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.singleshot import classify_result
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_shots,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, TimelineBuilder
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg, circle_classifier
@@ -23,9 +28,12 @@ from zcu_lab.v2.support.singleshot.util import raw_shots_to_signal
 
 
 @dataclass(frozen=True)
-class CheckResult:
-    shots: NDArray[np.int64]
-    signals: NDArray[np.complex128]
+class CheckResult(BaseResult):
+    """Raw complex IQ in shot order, with NaNs left in place."""
+
+    signals: Annotated[
+        NDArray[np.complex128], DataMeta("Signal", dims=("shot",), unit="a.u.")
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -81,24 +89,27 @@ class CheckCfg(ConfigBase):
     ]
 
 
+def _labber_shots(result: CheckResult) -> dict[str, Variable]:
+    axis = Axis("shot", "point", np.arange(result.signals.size))
+    return {"data": Variable(result.signals, (axis,), "a.u.")}
+
+
 class CheckExp(Experiment[CheckResult, CheckCfg]):
     Options: ClassVar[type[CheckAnalyzeOptions]] = CheckAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[CheckResult, CheckCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("shots", label="shot", unit="point", dtype=np.int64),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[CheckResult, CheckCfg]] = RunSpec(
+        tag="singleshot/check",
         result_type=CheckResult,
         cfg_type=CheckCfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="4.0",
-        tag="singleshot/check",
+        labber_builder=_labber_shots,
     )
 
     def run(self, cfg: CheckCfg, *, context: RunContext) -> CheckResult:
         """Collect an IQ cloud after a fixed qubit preparation and probe.
 
         Repeat optional reset, optional init pulse, probe pulse, then readout
-        for cfg.shots shots. Return shot indices and one complex IQ per shot,
+        for cfg.shots shots. Return one complex IQ per shot,
         not an averaged response. Analyze uses the saved readout's circle
         to inspect preparation and readout separation. Raw Run needs no classifier.
 
@@ -128,7 +139,7 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
 
         figure.show()
         signals_buffer = SignalBuffer((cfg.shots,), on_update=update)
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # Prepare the same state for every shot before probing and readout.
             builder = TimelineBuilder(
                 soccfg,
@@ -147,11 +158,11 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
                 sched, program, soc, options=RunOptions(progress=True)
             )
             if shots is not None:
-                signals_buffer.set(raw_shots_to_signal(shots, program)[0])
+                signals_buffer[...] = raw_shots_to_signal(shots, program)[0]
+        signals_buffer.flush_pending_update()
         signals = signals_buffer.array
 
-        shots = np.arange(cfg.shots, dtype=np.int64)
-        return CheckResult(shots=shots, signals=signals)
+        return CheckResult(signals=signals)
 
     def analyze(
         self,

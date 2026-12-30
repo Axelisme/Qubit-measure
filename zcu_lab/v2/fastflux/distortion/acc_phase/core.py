@@ -8,11 +8,10 @@ import numpy as np
 from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -28,10 +27,15 @@ from zcu_lab.v2.support import live_heatmap
 
 
 @dataclass(frozen=True)
-class AccPhaseResult:
-    lengths: NDArray[np.float64]
-    phases: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class AccPhaseResult(BaseResult):
+    """Mean IQ by first π/2 wait (us) and projection phase (deg)."""
+
+    lengths: Annotated[NDArray[np.float64], DataMeta("Wait Time", unit="us")]
+    phases: Annotated[NDArray[np.float64], DataMeta("Phase", unit="deg")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Wait Time", "Phase"), unit="a.u."),
+    ]
 
 
 @dataclass(frozen=True)
@@ -127,17 +131,12 @@ class AccPhaseCfg(ConfigBase):
 
 
 class AccPhaseExp(Experiment[AccPhaseResult, AccPhaseCfg]):
-    # inner phases stored as-is (deg) -> IDENTITY; outer lengths mem us, disk s -> US_TO_S
-    AXES_SPEC: ClassVar[AxesSpec[AccPhaseResult, AccPhaseCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("phases", label="Phase", unit="deg"),
-            AxesSpec.Axis("lengths", label="Wait Time", unit="s", scale=1e-6),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[AccPhaseResult, AccPhaseCfg]] = RunSpec(
+        tag="fastflux/distortion/acc_phase",
         result_type=AccPhaseResult,
         cfg_type=AccPhaseCfg,
         cfg_schema_version="3.0",
-        tag="fastflux/distortion/acc_phase",
+        labber_variables=("data",),
     )
 
     def run(self, config: AccPhaseCfg, *, context: RunContext) -> AccPhaseResult:
@@ -189,7 +188,7 @@ class AccPhaseExp(Experiment[AccPhaseResult, AccPhaseCfg]):
         )
 
         # 3. Acquire the joined flux and Ramsey sequence at each grid point.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -206,7 +205,7 @@ class AccPhaseExp(Experiment[AccPhaseResult, AccPhaseCfg]):
             builder.emit(Pulse("pi2_pulse2", cfg.pi2_pulse, phase=phase))
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         # 4. Preserve the measured IQ and actual scan coordinates.
         return AccPhaseResult(lengths, phases, signals_buffer.array)

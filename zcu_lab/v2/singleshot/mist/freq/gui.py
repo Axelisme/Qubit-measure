@@ -51,7 +51,7 @@ def _run(cfg: FreqCfg, *, context: RunContext) -> RunRecord[FreqCfg, FreqResult]
 
 
 DEFINITION = Adapter(
-    spec=FreqDepExp.AXES_SPEC,
+    spec=FreqDepExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

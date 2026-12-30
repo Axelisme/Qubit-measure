@@ -8,11 +8,10 @@ import numpy as np
 from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -28,10 +27,15 @@ from zcu_lab.v2.support import live_heatmap
 
 
 @dataclass(frozen=True)
-class TwoToneResult:
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class TwoToneResult(BaseResult):
+    """Mean IQ by flux pulse gain (a.u.) and probe frequency (MHz)."""
+
+    gains: Annotated[NDArray[np.float64], DataMeta("Flux Pulse Gain", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Flux Pulse Gain", "Frequency"), unit="a.u."),
+    ]
 
 
 def twotone_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -112,17 +116,12 @@ class TwotoneCfg(ConfigBase):
 
 
 class TwoToneExp(Experiment[TwoToneResult, TwotoneCfg]):
-    # inner freqs stores MHz on disk (disk Hz) -> scale=1e6; outer gains -> IDENTITY
-    AXES_SPEC: ClassVar[AxesSpec[TwoToneResult, TwotoneCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("gains", label="Flux Pulse Gain", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[TwoToneResult, TwotoneCfg]] = RunSpec(
+        tag="fastflux/twotone",
         result_type=TwoToneResult,
         cfg_type=TwotoneCfg,
         cfg_schema_version="3.0",
-        tag="fastflux/twotone",
+        labber_variables=("data",),
     )
 
     def run(self, config: TwotoneCfg, *, context: RunContext) -> TwoToneResult:
@@ -169,7 +168,7 @@ class TwoToneExp(Experiment[TwoToneResult, TwotoneCfg]):
             on_update=update,
         )
 
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # 3. Start flux and spectroscopy together; read out after both pulses finish.
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
@@ -186,7 +185,7 @@ class TwoToneExp(Experiment[TwoToneResult, TwotoneCfg]):
             builder.join("flux", "probe", into="default")
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         return TwoToneResult(gains, freqs, signals_buffer.array)
 

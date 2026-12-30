@@ -8,19 +8,11 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import (
-    Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
+from zcu_tools.datafile import Axis
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.populations import (
     can_correct_readout,
     estimate_population,
@@ -37,11 +29,11 @@ from zcu_tools.program.v2 import (
 )
 from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 
+from zcu_lab.v2.singleshot._calibration_labber import count_variables
 from zcu_lab.v2.support import live_errorbar
 
 BRANCH_LABELS = ("Before reset", "Reset only", "Reset + Rabi")
 BRANCH_COUNT = len(BRANCH_LABELS)
-_CLASS_COLORS = ("tab:blue", "tab:red", "tab:green")
 
 
 class ResetCheckStats(ProductSums):
@@ -51,14 +43,21 @@ class ResetCheckStats(ProductSums):
 
 
 @dataclass(frozen=True)
-class ResetCheckResult:
+class ResetCheckResult(BaseResult):
     """Rounded gains (a.u.) and labelled counts for the three branches.
 
     Branches are independent preparations, not paired shot trajectories.
     """
 
-    gains: NDArray[np.float64]
-    stats: ResetCheckStats
+    gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
+    stats: Annotated[
+        ResetCheckStats,
+        DataMeta(
+            "Class counts",
+            dims=("Gain", Dim("Reset State", labels=BRANCH_LABELS), "Readout class"),
+            unit="count",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -144,43 +143,20 @@ class ResetCheckCfg(ConfigBase):
     ]
 
 
-def restore_reset_check(data: GroupedLoadData[ResetCheckCfg]) -> ResetCheckResult:
-    """Restore the gain grid and labelled counts for the three reset branches."""
-    counts = data.variable("counts")
-    classes = data.run_values.readout_classes("stats.classes")
-    return ResetCheckResult(counts.axes[-1], ResetCheckStats(counts.z, classes=classes))
-
-
 class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
     Options: ClassVar[type[ResetCheckAnalyzeOptions]] = ResetCheckAnalyzeOptions
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[ResetCheckResult, ResetCheckCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="counts",
-                    axes=(
-                        VariableAxisSpec.generated_arange(
-                            label="Population", unit="None"
-                        ),
-                        VariableAxisSpec(
-                            values=tuple(range(BRANCH_COUNT)),
-                            label="Reset State",
-                            unit="None",
-                            dtype=np.int64,
-                        ),
-                        VariableAxisSpec(field_name="gains", label="Gain", unit="a.u."),
-                    ),
-                    z=VariableZSpec("stats.sums", label="Class counts", unit="count"),
-                ),
-            ),
-            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-            result_type=ResetCheckResult,
-            cfg_type=ResetCheckCfg,
-            cfg_schema_version="4.0",
-            tag="singleshot/reset_check",
-            result_builder=restore_reset_check,
-        )
+    RUN_SPEC: ClassVar[RunSpec[ResetCheckResult, ResetCheckCfg]] = RunSpec(
+        tag="singleshot/reset_check",
+        result_type=ResetCheckResult,
+        cfg_type=ResetCheckCfg,
+        cfg_schema_version="4.0",
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Gain", "a.u.", result.gains),
+            Axis("Reset State", "None", np.arange(BRANCH_COUNT)),
+            unit="count",
+        ),
     )
 
     def run(
@@ -248,7 +224,11 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             for line, bars, (state, color) in zip(
                 ax.lines,
                 ax.collections,
-                zip(labels, _CLASS_COLORS[: len(labels)], strict=True),
+                zip(
+                    labels,
+                    ("tab:blue", "tab:red", "tab:green")[: len(labels)],
+                    strict=True,
+                ),
                 strict=True,
             ):
                 line.set(
@@ -277,10 +257,11 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             dtype=np.float64,
             on_update=update,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # 3. Retain the cumulative class counts from completed rounds.
-            run_acquire_reduced(sched, program, soc, reducer=reducer, rounds=cfg.rounds)
-            sched.trigger_update(flush=True)
+            run_acquire_reduced(
+                sched, program, soc, out=buffer, reducer=reducer, rounds=cfg.rounds
+            )
         return ResetCheckResult(
             gains=gains,
             stats=ResetCheckStats(buffer.array, classes=reducer.classes),
@@ -338,7 +319,11 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
         order = np.argsort(result.gains)
         for branch, ax in enumerate(fig.axes):
             for outcome, (state, color) in enumerate(
-                zip(labels, _CLASS_COLORS[: len(labels)], strict=True)
+                zip(
+                    labels,
+                    ("tab:blue", "tab:red", "tab:green")[: len(labels)],
+                    strict=True,
+                )
             ):
                 ax.errorbar(
                     result.gains[order],

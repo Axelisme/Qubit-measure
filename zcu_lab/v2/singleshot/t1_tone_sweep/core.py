@@ -12,21 +12,31 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.fitting.multi_decay import fit_dual_transition_rates
+from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import correct_populations
-from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Axis, Experiment
+from zcu_tools.cfg_model import CircleClassifier, ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+)
+from zcu_tools.experiment.base import persistence_spec
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.t1_sampling import (
     materialize_nonuniform_t1_pulse_lengths,
 )
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     PulseReadout,
     Readout,
@@ -34,26 +44,40 @@ from zcu_tools.program.v2 import (
     SweepCfg,
     TableParam,
     TimelineBuilder,
-    shot_sums,
 )
-from zcu_tools.program.v2.modules.readout import require_circle_classifiers
+from zcu_tools.program.v2.modules.readout import (
+    circle_classifier,
+    require_circle_classifiers,
+)
+from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 from zcu_tools.progress_bar import make_pbar
 
 from zcu_lab.v2.support import live_errorbar
 
 
-@dataclass(frozen=True)
-class T1WithToneSweepResult:
-    """G/E/Other shot counts summed over acquired rounds in (outer value, initial state, length, population state) order.
+class T1WithToneSweepStats(ProductSums):
+    """Final readout counts with the circle classifier's g/e/Other labels."""
 
-    xs is probe gain (a.u.) or RF frequency (MHz). Lengths are in us.
-    Initial states are 0/1 for I/pi preparation;
-    population states are 0/1/2 for g/e/other. Unmeasured entries are NaN.
+    state = Classify("readout")
+
+
+@dataclass(frozen=True)
+class T1WithToneSweepResult(BaseResult):
+    """Counts in (outer value, preparation index, exposure time, readout class) order.
+
+    xs is probe gain (a.u.) or RF frequency (MHz). The two preparation indices
+    are 0 without π and 1 with π. Counts sum acquired rounds; NaN means missing.
     """
 
     xs: NDArray[np.float64]
-    lengths: NDArray[np.float64]
-    counts: NDArray[np.float64]
+    lengths: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
+    stats: T1WithToneSweepStats
+
+    def validate(self) -> None:
+        """Raise ValueError unless both preparations use g/e/Other class order."""
+        super().validate()
+        if self.stats.state.labels != CircleClassifier.labels:
+            raise ValueError("T1 tone sweep requires g/e/Other classes in that order")
 
 
 def complete_sweep_populations(
@@ -63,7 +87,8 @@ def complete_sweep_populations(
 
     Normalize counts and exclude outer rows with any missing fraction.
     """
-    populations = result.counts / result.counts.sum(axis=-1, keepdims=True)
+    counts = result.stats.count
+    populations = counts / counts.sum(axis=-1, keepdims=True)
     complete = np.all(np.isfinite(populations), axis=(1, 2, 3))
     return complete, populations[complete]
 
@@ -122,17 +147,16 @@ def _draw_population_maps(
 ) -> list[QuadMesh]:
     """Draw six population maps on figure's 2×3 shared axes and add one colorbar.
 
-    populations has shape (x, 2, length, 3) for start g/e and final g/e/Other;
-    centers and lengths are ascending. Label the panels and x axis, set the
-    limits, and leave NaN cells blank. Return the maps in row order: start g
-    with final g, e, Other, then start e.
+    populations has shape (x, 2, length, 3) for no-π / with-π preparation and
+    final g/e/Other. Centers and lengths are ascending. Return the maps in row
+    order with missing cells blank.
     """
     x_edges, length_edges = mesh_edges(centers), mesh_edges(lengths)
     axes = figure.axes
     meshes = []
     for i, ax in enumerate(axes):
         row, col = divmod(i, 3)
-        start = ("g", "e")[row]
+        preparation = ("No π pulse", "With π pulse")[row]
         state = ("g", "e", "Other")[col]
         ax.grid(False)
         mesh = ax.pcolormesh(
@@ -145,7 +169,7 @@ def _draw_population_maps(
             vmax=1,
         )
         meshes.append(mesh)
-        ax.set_title(f"Start {start} → P({state})", fontsize=12)
+        ax.set_title(f"{preparation} → P({state})", fontsize=12)
         if row == 1:
             ax.set_xlabel(xlabel)
         if col == 0:
@@ -165,14 +189,6 @@ def _draw_population_maps(
     return meshes
 
 
-_RATE_SERIES = {
-    "ge": (0, r"$\Gamma_{01}$", "blue"),
-    "eg": (1, r"$\Gamma_{10}$", "red"),
-    "eo": (2, r"$\Gamma_{1L}$", "darkorange"),
-    "go": (4, r"$\Gamma_{0L}$", "dodgerblue"),
-}
-
-
 def plot_rate_panel(
     ax: Axes,
     xs: NDArray[np.float64],
@@ -186,8 +202,14 @@ def plot_rate_panel(
     shape (N, 6, 6), both in ge, eg, eo, oe, go, og order. Draw covariance
     errors at the first and every fifth row after it. Plot errors propagate.
     """
+    series = {
+        "ge": (0, r"$\Gamma_{01}$", "blue"),
+        "eg": (1, r"$\Gamma_{10}$", "red"),
+        "eo": (2, r"$\Gamma_{1L}$", "darkorange"),
+        "go": (4, r"$\Gamma_{0L}$", "dodgerblue"),
+    }
     for transition in transitions:
-        i, label, color = _RATE_SERIES[transition]
+        i, label, color = series[transition]
         error = np.sqrt(covariances[:, i, i])
         error[np.arange(error.size) % 5 != 0] = np.nan
         ax.errorbar(xs, rates[:, i], yerr=error, fmt=".-", label=label, color=color)
@@ -283,35 +305,43 @@ class T1WithToneSweepCommonCfg(ConfigBase):
     ] = Field(default=0, ge=0)
 
 
-def tone_sweep_axes[CfgT: T1WithToneSweepCommonCfg](
-    cfg_type: type[CfgT], *, tag: str, outer_axis: Axis
-) -> AxesSpec[T1WithToneSweepResult, CfgT]:
-    """Map classified counts and the variant's xs axis to Native storage."""
-    return AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                values=(0, 1, 2), label="Population", unit="None", dtype=np.int64
-            ),
-            AxesSpec.Axis(
-                "lengths", label="Time", unit="s", scale=1e-6, dtype=np.float64
-            ),
-            AxesSpec.Axis(
-                values=(0, 1), label="Initial State", unit="None", dtype=np.int64
-            ),
-            outer_axis,
-        ),
-        z=AxesSpec.Z("counts", label="Class counts", unit="count", dtype=np.float64),
-        data_variable=DataVariable("counts"),
-        result_type=T1WithToneSweepResult,
+def tone_sweep_run_spec[ResultT: T1WithToneSweepResult, CfgT: T1WithToneSweepCommonCfg](
+    result_type: type[ResultT],
+    cfg_type: type[CfgT],
+    *,
+    tag: str,
+    sweep_unit: str,
+    sweep_scale: float,
+) -> RunSpec[ResultT, CfgT]:
+    """Keep the count grid and the variant's sweep units in Labber."""
+
+    def labber_counts(result: ResultT) -> dict[str, Variable]:
+        return {
+            "counts": Variable(
+                result.stats.sums,
+                (
+                    Axis("Sweep Value", sweep_unit, result.xs * sweep_scale),
+                    Axis("Initial State", "None", np.arange(2, dtype=np.float64)),
+                    Axis("Time", "s", result.lengths * 1e-6),
+                    Axis("Population", "None", np.arange(3, dtype=np.float64)),
+                ),
+                "count",
+            )
+        }
+
+    return RunSpec(
+        tag=tag,
+        result_type=result_type,
         cfg_type=cfg_type,
         cfg_schema_version="6.0",
-        tag=tag,
+        labber_builder=labber_counts,
     )
 
 
-class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
-    Experiment[T1WithToneSweepResult, CfgT]
-):
+class T1WithToneSweepBase[
+    ResultT: T1WithToneSweepResult,
+    CfgT: T1WithToneSweepCommonCfg,
+](Experiment[ResultT, CfgT]):
     """Share acquisition, the live view and the Analyze fit and figures.
 
     Subclasses choose the swept field, its display coordinate and the options.
@@ -413,8 +443,8 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         ax_g, ax_e = latest.axes
         title = latest.suptitle(f"{self._title} · Latest row")
         lines = []
-        for ax, start in ((ax_g, "g"), (ax_e, "e")):
-            ax.set(title=f"Start {start}", ylabel="Population", ylim=(0.0, 1.0))
+        for ax, preparation in ((ax_g, "No π pulse"), (ax_e, "With π pulse")):
+            ax.set(title=preparation, ylabel="Population", ylim=(0.0, 1.0))
             lines.append(live_errorbar(ax, num_lines=3))
             for line, label in zip(ax.lines, ("P(g)", "P(e)", "P(other)"), strict=True):
                 line.set_label(label)
@@ -423,12 +453,12 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         latest.show()
         return meshes, lines, title
 
-    def run(self, cfg: CfgT, *, context: RunContext) -> T1WithToneSweepResult:
+    def run(self, cfg: CfgT, *, context: RunContext) -> ResultT:
         """Measure tone-driven relaxation versus probe gain or frequency.
 
         For each outer sweep value, prepare without/with a pi pulse, apply
         the probe for each table-driven length, then read out. Return classified
-        g/e/other counts summed over rounds with axes (outer value, initial g/e, length, state).
+        g/e/Other counts summed over rounds with axes (outer value, preparation, length, class).
         Lengths are in us; missing acquisitions remain NaN.
 
         Pass this variant's cfg; another type raises TypeError. cfg.delay
@@ -438,8 +468,8 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         Zero and descending nonnegative gain sweeps are allowed. Classification
         uses the first readout tone's circle classifier.
         """
-        spec = self.AXES_SPEC
-        if spec is None or not isinstance(cfg, spec.cfg_type):
+        spec = persistence_spec(type(self))
+        if not isinstance(spec, RunSpec) or not isinstance(cfg, spec.cfg_type):
             raise TypeError(
                 "Use the gain or frequency experiment with its matching cfg"
             )
@@ -448,7 +478,9 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         # Copy the cfg and select the classifier before dispatching acquisition.
         cfg = deepcopy(cfg)
         require_circle_classifiers(cfg.readout)
-        axis = Classify("readout")
+        # A stop before the first row still returns a result with the run's classes.
+        classifier = circle_classifier(cfg.readout, ro_ch=cfg.readout.ro_ch)
+        classes = (ReadoutClasses.from_classifier(classifier),)
         soc, soccfg = context.soc, context.soccfg
         sweep_name = self._scan_field
         xs = sweep2array(
@@ -501,10 +533,8 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         )
 
         # 3. Scan gain/frequency on the host; GE and length loops run on-board.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for value_idx, (value, step) in enumerate(
-                sched.scan(sweep_name, xs.tolist())
-            ):
+        with Schedule(scope=context.scope) as sched:
+            for value_idx, value, step in sched.scan(sweep_name, xs.tolist()):
                 probe_cfg = cfg.probe_pulse.model_copy(deep=True)
                 probe_cfg.set_param(sweep_name, value)
                 current_index = value_idx
@@ -537,10 +567,12 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
                     step,
                     program,
                     soc,
+                    out=buffer[value_idx],
                     options=RunOptions(retry=cfg.acquire_retry),
-                    reducer=shot_sums(program, [axis]),
+                    reducer=product_sums(program, T1WithToneSweepStats.axes),
                     rounds=cfg.rounds,
                 )
 
         # 4. Keep cumulative counts, including partial rows, in saved-axis order.
-        return T1WithToneSweepResult(xs=xs, lengths=lengths, counts=buffer.array)
+        stats = T1WithToneSweepStats(buffer.array, classes=classes)
+        return spec.result_type(xs=xs, lengths=lengths, stats=stats)

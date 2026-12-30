@@ -4,9 +4,6 @@ import math
 
 from zcu_tools.analysis.fitting import FitQuality
 
-_CENTER_LABELS = {"sg": "g-center", "se": "e-center"}
-_MAX_RELATIVE_ERROR = 0.5
-
 
 def ge_center_relative_error_reasons(quality: FitQuality) -> list[str]:
     """Explain joint relative center errors that fail the <=0.5 gate.
@@ -16,7 +13,8 @@ def ge_center_relative_error_reasons(quality: FitQuality) -> list[str]:
     count. The returned list is empty when both centers pass.
     """
     reasons: list[str] = []
-    for name, label in _CENTER_LABELS.items():
+    max_relative_error = 0.5
+    for name, label in (("sg", "g-center"), ("se", "e-center")):
         path = f"relative_parameter_errors.{name}"
         issues = [
             f"joint {issue.path}: {issue.reason}"
@@ -27,14 +25,14 @@ def ge_center_relative_error_reasons(quality: FitQuality) -> list[str]:
         error = quality.relative_parameter_errors.get(name)
         if error is None or not math.isfinite(error):
             reasons.append(
-                f"relative {label} error unavailable (required <={_MAX_RELATIVE_ERROR})"
+                f"relative {label} error unavailable (required <={max_relative_error})"
             )
         elif issues:
             reasons.append(
-                f"relative {label} error={error} (required <={_MAX_RELATIVE_ERROR})"
+                f"relative {label} error={error} (required <={max_relative_error})"
             )
-        elif error > _MAX_RELATIVE_ERROR:
-            reasons.append(f"relative {label} error={error} >{_MAX_RELATIVE_ERROR}")
+        elif error > max_relative_error:
+            reasons.append(f"relative {label} error={error} >{max_relative_error}")
     return reasons
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -14,13 +14,12 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -39,8 +38,8 @@ from zcu_tools.program.v2 import (
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.jpa.auto_optimize.optimizer import JPAOptimizer
 from zcu_lab.v2.support import live_line, live_scatter
@@ -48,16 +47,33 @@ from zcu_lab.v2.support.device import set_flux, set_rf_frequency, set_rf_power
 
 
 @dataclass(frozen=True)
-class JPAOptimizeResult:
-    """Sampled [flux device value, MHz, dBm] rows, optimizer phases, and GE SNR.
+class JPAOptimizeResult(BaseResult):
+    """Sampled device bias, pump MHz/dBm, optimizer phase indices, and GE SNR.
 
-    All arrays follow iteration order; unmeasured params/signals remain NaN.
-    Phase labels record the search stage, not a physical pulse phase.
+    All arrays follow iteration order; unmeasured settings and scores remain
+    NaN. Phase labels record the search stage, not a physical pulse phase.
     """
 
-    params: NDArray[np.float64]
-    phases: NDArray[np.int32]
-    signals: NDArray[np.float64]
+    fluxes: Annotated[
+        NDArray[np.float64], DataMeta("jpa_flux", dims=("Iteration",), unit="a.u.")
+    ]
+    freqs: Annotated[
+        NDArray[np.float64], DataMeta("jpa_freq", dims=("Iteration",), unit="MHz")
+    ]
+    powers: Annotated[
+        NDArray[np.float64], DataMeta("jpa_power", dims=("Iteration",), unit="dBm")
+    ]
+    phases: Annotated[
+        NDArray[np.int32], DataMeta("jpa_phase", dims=("Iteration",), unit="index")
+    ]
+    signals: Annotated[
+        NDArray[np.float64], DataMeta("snr", dims=("Iteration",), unit="a.u.")
+    ]
+
+    @property
+    def params(self) -> NDArray[np.float64]:
+        """Return candidate rows in [bias device value, pump MHz, pump dBm] order."""
+        return np.column_stack((self.fluxes, self.freqs, self.powers))
 
 
 @dataclass(frozen=True)
@@ -65,78 +81,6 @@ class JPAOptimizeAnalysis:
     best_flux: float
     best_freq: float
     best_power: float
-
-
-def _validate_jpa_auto_arrays(
-    params: NDArray[np.float64],
-    phases: NDArray[Any],
-    signals: NDArray[np.float64],
-) -> None:
-    if params.ndim != 2 or params.shape[1] != 3:
-        raise ValueError(
-            f"JPA auto-optimize params must have shape (N, 3), got {params.shape}"
-        )
-    if phases.ndim != 1:
-        raise ValueError(
-            f"JPA auto-optimize phases must be 1-D, got shape {phases.shape}"
-        )
-    if signals.ndim != 1:
-        raise ValueError(
-            f"JPA auto-optimize signals must be 1-D, got shape {signals.shape}"
-        )
-    if phases.shape[0] != params.shape[0]:
-        raise ValueError(
-            "JPA auto-optimize phases length must match params rows "
-            f"(got phases={phases.shape}, params={params.shape})"
-        )
-    if signals.shape[0] != params.shape[0]:
-        raise ValueError(
-            "JPA auto-optimize signals length must match params rows "
-            f"(got signals={signals.shape}, params={params.shape})"
-        )
-
-
-JPA_AUTO_FLUX_VARIABLE = "jpa_flux"
-JPA_AUTO_FREQ_VARIABLE = "jpa_freq"
-JPA_AUTO_POWER_VARIABLE = "jpa_power"
-JPA_AUTO_PHASE_VARIABLE = "jpa_phase"
-JPA_AUTO_SNR_VARIABLE = "snr"
-JPA_AUTO_GROUPED_VARIABLES = (
-    JPA_AUTO_FLUX_VARIABLE,
-    JPA_AUTO_FREQ_VARIABLE,
-    JPA_AUTO_POWER_VARIABLE,
-    JPA_AUTO_PHASE_VARIABLE,
-    JPA_AUTO_SNR_VARIABLE,
-)
-
-
-def _validate_jpa_auto_result(result: JPAOptimizeResult) -> None:
-    _validate_jpa_auto_arrays(
-        np.asarray(result.params, dtype=np.float64),
-        np.asarray(result.phases),
-        np.asarray(result.signals, dtype=np.float64),
-    )
-
-
-def _build_jpa_auto_result(
-    data: GroupedLoadData[JPAOptCfg],
-) -> JPAOptimizeResult:
-    """Build the JPA result from grouped saved variables without acquiring or plotting."""
-    params = np.column_stack(
-        [
-            data.variable(JPA_AUTO_FLUX_VARIABLE).z,
-            data.variable(JPA_AUTO_FREQ_VARIABLE).z,
-            data.variable(JPA_AUTO_POWER_VARIABLE).z,
-        ]
-    ).astype(np.float64)
-    phases = data.variable(JPA_AUTO_PHASE_VARIABLE).z.astype(np.int32)
-    signals = data.variable(JPA_AUTO_SNR_VARIABLE).z.astype(np.float64)
-    _validate_jpa_auto_arrays(params, phases, signals)
-    return JPAOptimizeResult(
-        params=params,
-        phases=phases,
-        signals=signals,
-    )
 
 
 class JPAOptCfg(ConfigBase):
@@ -259,85 +203,21 @@ class JPAOptCfg(ConfigBase):
     ]
 
 
-_JPA_AUTO_ITERATION_AXIS = (
-    VariableAxisSpec.generated_arange(label="Iteration", unit="a.u.", dtype=np.int64),
-)
-JPA_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable=JPA_AUTO_FLUX_VARIABLE,
-            axes=_JPA_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="params",
-                label="JPA Flux",
-                # Canonical flux unit is the neutral device-native value: the
-                # generic set_flux knob carries no physical-unit guarantee, so
-                # a.u. is the only honest cross-device contract (identity
-                # scale; legacy 'A' grouped files migrate, never load).
-                unit="a.u.",
-                dtype=np.float64,
-                index=0,
-                index_axis=1,
-            ),
-        ),
-        VariableSpec(
-            variable=JPA_AUTO_FREQ_VARIABLE,
-            axes=_JPA_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="params",
-                label="JPA Frequency",
-                unit="Hz",
-                scale=1e6,
-                dtype=np.float64,
-                index=1,
-                index_axis=1,
-            ),
-        ),
-        VariableSpec(
-            variable=JPA_AUTO_POWER_VARIABLE,
-            axes=_JPA_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="params",
-                label="JPA Power",
-                unit="dBm",
-                dtype=np.float64,
-                index=2,
-                index_axis=1,
-            ),
-        ),
-        VariableSpec(
-            variable=JPA_AUTO_PHASE_VARIABLE,
-            axes=_JPA_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="phases",
-                label="JPA Phase",
-                unit="index",
-                dtype=np.int32,
-            ),
-        ),
-        VariableSpec(
-            variable=JPA_AUTO_SNR_VARIABLE,
-            axes=_JPA_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="signals",
-                label="SNR",
-                unit="a.u.",
-                dtype=np.float64,
-            ),
-        ),
-    ),
-    result_type=JPAOptimizeResult,
-    cfg_type=JPAOptCfg,
-    tag="jpa/auto_optimize",
-    cfg_schema_version="3.0",
-    result_builder=_build_jpa_auto_result,
-    result_validator=_validate_jpa_auto_result,
-)
+def _labber_trials(result: JPAOptimizeResult) -> dict[str, Variable]:
+    axis = Axis("Iteration", "a.u.", np.arange(result.signals.size))
+    return {
+        name: Variable(array.values, (axis,), array.unit)
+        for name, array in result.save().items()
+    }
 
 
 class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
-    AXES_SPEC: ClassVar[GroupedAxesSpec[JPAOptimizeResult, JPAOptCfg]] = (
-        JPA_AUTO_GROUPED_AXES_SPEC
+    RUN_SPEC: ClassVar[RunSpec[JPAOptimizeResult, JPAOptCfg]] = RunSpec(
+        tag="jpa/auto_optimize",
+        result_type=JPAOptimizeResult,
+        cfg_type=JPAOptCfg,
+        cfg_schema_version="3.0",
+        labber_builder=_labber_trials,
     )
 
     def run(self, cfg: JPAOptCfg, *, context: RunContext) -> JPAOptimizeResult:
@@ -366,14 +246,14 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
         optimizer = JPAOptimizer(
             flux_sweep, freq_sweep, gain_sweep, num_points, cfg.seed
         )
-        params = np.full((num_points, 3), np.nan, dtype=np.float64)
+        fluxes, freqs, powers = np.full((3, num_points), np.nan, dtype=np.float64)
         phases = np.zeros(num_points, dtype=np.int32)
         unit = "a.u." if cfg.flux_unit == "native" else cfg.flux_unit
         update = self._show_search_plot(context, unit)
 
         def plot_fn(data: NDArray[np.float64]) -> None:
             """Update the live JPA artists from the latest acquired signals."""
-            update(JPAOptimizeResult(params=params, phases=phases, signals=data))
+            update(JPAOptimizeResult(fluxes, freqs, powers, phases, data))
 
         signals_buffer = SignalBuffer(
             (num_points,), dtype=np.float64, on_update=plot_fn
@@ -389,8 +269,8 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
             return snr_as_signal(sums, skew_penalty=cfg.skew_penalty)
 
         # 2. Use the previous SNR to choose and apply the next pump/bias setting.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for idx, step in sched.scan("Iteration", range(num_points)):
+        with Schedule(scope=context.scope) as sched:
+            for idx, _, step in sched.scan("Iteration", range(num_points)):
                 last_snr = None
                 if idx > 0:
                     last_snr = np.abs(signals_buffer.array[idx - 1])
@@ -402,17 +282,17 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
                         f"phase={optimizer.phase}"
                     )
 
-                params[idx, :] = cur_params
+                fluxes[idx], freqs[idx], powers[idx] = cur_params
                 phases[idx] = optimizer.phase
                 set_flux(
                     context.devices[cfg.jpa_flux_dev],
-                    params[idx, 0],
+                    fluxes[idx],
                     unit=cfg.flux_unit,
                     stop=context.scope.stop,
                     progress=False,
                 )
-                set_rf_frequency(context.devices[cfg.jpa_rf_dev], 1e6 * params[idx, 1])
-                set_rf_power(context.devices[cfg.jpa_rf_dev], params[idx, 2])
+                set_rf_frequency(context.devices[cfg.jpa_rf_dev], 1e6 * freqs[idx])
+                set_rf_power(context.devices[cfg.jpa_rf_dev], powers[idx])
 
                 # 3. Compare reset-only and pi-prepared readout for this candidate.
                 builder = TimelineBuilder(
@@ -438,15 +318,14 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
                     step,
                     prog,
                     soc,
-                    reducer=shot_sums(prog, [IQ("readout", order=3)]),
+                    out=signals_buffer[idx],
+                    reducer=product_sums(prog, (IQ("readout", order=3),)),
                     options=RunOptions(converter=score),
                     rounds=cfg.rounds,
                 )
 
         # 4. Keep candidates, search phases, and measured SNR paired by iteration.
-        return JPAOptimizeResult(
-            params=params, phases=phases, signals=signals_buffer.array
-        )
+        return JPAOptimizeResult(fluxes, freqs, powers, phases, signals_buffer.array)
 
     def _search_panels(
         self, plots: Plots, name: str, unit: str
@@ -496,7 +375,12 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
             artists: list[Artist] = list(progression.set(candidates, scores))
             for viewer, xs in zip(
                 viewers,
-                (candidates[measured], *result.params[measured].T),
+                (
+                    candidates[measured],
+                    result.fluxes[measured],
+                    result.freqs[measured],
+                    result.powers[measured],
+                ),
                 strict=True,
             ):
                 (scatter,) = viewer.set(xs, scores[measured], colors=stages)

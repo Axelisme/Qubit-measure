@@ -26,11 +26,12 @@ from zcu_lab.v2.twotone.zigzag_scan.core import (
 
 from .form import make_freq_form, make_gain_form
 from .freq import ZigZagScanFreqCfg as FreqCfg
-from .freq import ZigZagScanFreqExp
+from .freq import ZigZagScanFreqExp, ZigZagScanFreqResult
 from .gain import ZigZagScanGainCfg as GainCfg
-from .gain import ZigZagScanGainExp
+from .gain import ZigZagScanGainExp, ZigZagScanGainResult
 
-type ZigZagScanRunResult[CfgT: ZigZagScanCommonCfg] = RunRecord[CfgT, ZigZagScanResult]
+type GainRun = RunRecord[GainCfg, ZigZagScanGainResult]
+type FreqRun = RunRecord[FreqCfg, ZigZagScanFreqResult]
 
 
 @dataclass
@@ -78,7 +79,7 @@ class FreqAnalyzeParams:
 
 
 def _analyze_gain(
-    req: AnalyzeRequest[ZigZagScanRunResult[GainCfg], GainAnalyzeParams],
+    req: AnalyzeRequest[GainRun, GainAnalyzeParams],
     *,
     plots: Plots,
 ) -> ZigZagScanAnalysis:
@@ -91,7 +92,7 @@ def _analyze_gain(
 
 
 def _analyze_freq(
-    req: AnalyzeRequest[ZigZagScanRunResult[FreqCfg], FreqAnalyzeParams],
+    req: AnalyzeRequest[FreqRun, FreqAnalyzeParams],
     *,
     plots: Plots,
 ) -> ZigZagScanAnalysis:
@@ -103,23 +104,23 @@ def _analyze_freq(
     )
 
 
-def _run_gain(cfg: GainCfg, *, context: RunContext) -> ZigZagScanRunResult[GainCfg]:
+def _run_gain(cfg: GainCfg, *, context: RunContext) -> GainRun:
     return RunRecord(cfg=cfg, result=ZigZagScanGainExp().run(cfg, context=context))
 
 
-def _run_freq(cfg: FreqCfg, *, context: RunContext) -> ZigZagScanRunResult[FreqCfg]:
+def _run_freq(cfg: FreqCfg, *, context: RunContext) -> FreqRun:
     return RunRecord(cfg=cfg, result=ZigZagScanFreqExp().run(cfg, context=context))
 
 
-def _summary_lines[CfgT: ZigZagScanCommonCfg](
-    source: ZigZagScanRunResult[CfgT],
+def _summary_lines[CfgT: ZigZagScanCommonCfg, ResultT: ZigZagScanResult](
+    source: RunRecord[CfgT, ResultT],
 ) -> tuple[str, ...]:
     cfg = source.cfg
     return () if cfg is None else (f"Reps × Rounds: {cfg.reps} × {cfg.rounds}",)
 
 
 GAIN_DEFINITION = Adapter(
-    spec=ZigZagScanGainExp.AXES_SPEC,
+    spec=ZigZagScanGainExp.RUN_SPEC,
     make_form=make_gain_form,
     run=_run_gain,
     guide=Guide(markdown=Path(__file__).with_name("guide.gain.md")),
@@ -132,7 +133,7 @@ GAIN_DEFINITION = Adapter(
 
 
 FREQ_DEFINITION = Adapter(
-    spec=ZigZagScanFreqExp.AXES_SPEC,
+    spec=ZigZagScanFreqExp.RUN_SPEC,
     make_form=make_freq_form,
     run=_run_freq,
     guide=Guide(markdown=Path(__file__).with_name("guide.freq.md")),

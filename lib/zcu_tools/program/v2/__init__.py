@@ -41,10 +41,9 @@ from .mux_iq import mux_iq_sums
 from .read_axes import (
     IQ,
     Classify,
-    CubicIQMoments,
-    shot_sums,
-    split_cubic_sums,
-    split_sums,
+    IQStats,
+    ProductSums,
+    product_sums,
 )
 from .sweep import LogSweepCfg, RangeCfg, SweepCfg
 from .table_param import TableParam, TableRawParam

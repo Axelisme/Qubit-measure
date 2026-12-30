@@ -10,7 +10,25 @@ from numpy.typing import NDArray
 
 _READS = 5
 _LEFT, _RIGHT = np.triu_indices(_READS, k=1)
-_SUMS = 1 + 2 * _READS + 3 * (_READS + len(_LEFT))
+# Column labels follow the component and pair order of readout_tuning_sums.
+FIVE_READ_STATISTICS = (
+    "Block count",
+    *(f"{component}{i}" for i in range(1, _READS + 1) for component in ("I", "Q")),
+    *(
+        label
+        for i in range(1, _READS + 1)
+        for label in (f"I{i}²", f"I{i} Q{i}", f"Q{i}²")
+    ),
+    *(
+        label
+        for left, right in zip(_LEFT + 1, _RIGHT + 1, strict=True)
+        for label in (
+            f"I{left} I{right}",
+            f"(I{left} Q{right} + Q{left} I{right})/2",
+            f"Q{left} Q{right}",
+        )
+    ),
+)
 _MEAN_END = 1 + 2 * _READS
 _OWN_END = _MEAN_END + 3 * _READS
 _DECAY_POWER = _RIGHT - _LEFT - 1
@@ -35,7 +53,7 @@ def readout_tuning_sums(iq: NDArray[np.floating]) -> NDArray[np.float64]:
 
     blocks = iq.astype(np.float64, copy=False)
     batch = iq.shape[:-3]
-    sums = np.empty((*batch, _SUMS), dtype=np.float64)
+    sums = np.empty((*batch, len(FIVE_READ_STATISTICS)), dtype=np.float64)
     sums[..., 0] = iq.shape[-3]
     sums[..., 1:_MEAN_END] = blocks.sum(axis=-3).reshape(*batch, 2 * _READS)
     own = _symmetric_products(blocks, blocks).sum(axis=-3)
@@ -75,7 +93,7 @@ def score_readout_tuning(sums: NDArray[np.float64]) -> ReadoutTuningScores:
     or fitted amplitude, a retention at either endpoint, and r² outside
     (0, 1] give an invalid score. Wrong shape raises ValueError.
     """
-    if sums.shape[-1:] != (_SUMS,):
+    if sums.shape[-1:] != (len(FIVE_READ_STATISTICS),):
         raise ValueError(f"Expected (..., 56) tuning sums, got {sums.shape}")
 
     batch = sums.shape[:-1]
@@ -153,7 +171,7 @@ def analyze_readout_tuning_map(sums: NDArray[np.float64]) -> ReadoutTuningMapAna
     highest cell, breaking ties in scan order. Frequencies are never
     averaged together. Wrong shape raises ValueError.
     """
-    if sums.ndim != 3 or sums.shape[-1] != _SUMS:
+    if sums.ndim != 3 or sums.shape[-1] != len(FIVE_READ_STATISTICS):
         raise ValueError(f"Expected (freqs, gains, 56) tuning sums, got {sums.shape}")
 
     r2 = np.empty(sums.shape[:2])

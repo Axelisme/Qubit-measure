@@ -10,11 +10,16 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -29,20 +34,17 @@ from zcu_tools.simulate import value2flux
 from zcu_lab.v2.support import live_heatmap, live_line
 from zcu_lab.v2.support.device import set_flux
 
-_TITLE = "MIST flux map"
-_GAIN_LABEL = "Probe gain (a.u.)"
-_SHIFT_LABEL = "Magnitude of mean IQ shift (a.u.)"
-_CMAP = "viridis"
-_HISTORY = 4
-
 
 @dataclass(frozen=True)
-class FluxDepResult:
+class FluxDepResult(BaseResult):
     """Flux device values, probe gains, and mean complex IQ [flux, gain]."""
 
-    values: NDArray[np.float64]
-    gains: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    values: Annotated[NDArray[np.float64], DataMeta("Flux value", unit="a.u.")]
+    gains: Annotated[NDArray[np.float64], DataMeta("Power", unit="a.u.")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Flux value", "Power"), unit="a.u."),
+    ]
 
 
 @pydantic_dataclass(frozen=True)
@@ -162,12 +164,7 @@ def _flux_label(cfg: FluxDepCfg | None) -> str:
 class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
     Options: ClassVar[type[FluxDepAnalyzeOptions]] = FluxDepAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[FluxDepResult, FluxDepCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("gains", label="Power", unit="a.u."),
-            AxesSpec.Axis("values", label="Flux value", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[FluxDepResult, FluxDepCfg]] = RunSpec(
         result_type=FluxDepResult,
         cfg_type=FluxDepCfg,
         tag="mist/flux_dep",
@@ -204,14 +201,14 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
 
         fig, _ = context.plots.subplots(1, 2, num="measurement", figsize=(10, 4))
         heat_ax, line_ax = fig.axes
-        fig.suptitle(_TITLE)
+        fig.suptitle("MIST flux map")
         heat_ax.set(
             xlabel=_flux_label(cfg),
-            ylabel=_GAIN_LABEL,
+            ylabel="Probe gain (a.u.)",
         )
         line_ax.set(
-            xlabel=_GAIN_LABEL,
-            ylabel=_SHIFT_LABEL,
+            xlabel="Probe gain (a.u.)",
+            ylabel="Magnitude of mean IQ shift (a.u.)",
             title="Latest bias row and recent rows",
         )
         heat_ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
@@ -219,9 +216,10 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
         heat_ax.grid(False)
         heatmap = live_heatmap(heat_ax)
         image = heat_ax.images[0]
-        image.set_cmap(_CMAP)
-        fig.colorbar(image, ax=heat_ax, label=_SHIFT_LABEL)
-        lines = live_line(line_ax, num_lines=_HISTORY)
+        image.set_cmap("viridis")
+        fig.colorbar(image, ax=heat_ax, label="Magnitude of mean IQ shift (a.u.)")
+        history_size = 4
+        lines = live_line(line_ax, num_lines=history_size)
         for artist in line_ax.lines[:-1]:
             artist.set(marker="None", color="0.6")
         line_ax.lines[-1].set(marker=".", color="C0")
@@ -236,8 +234,8 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
             real = mist_signal2real(data)
             valid = np.flatnonzero(~np.all(np.isnan(real), axis=1))
             current = int(valid[-1]) if valid.size else -1
-            history = np.full((_HISTORY, len(gains)), np.nan)
-            for offset, index in enumerate(valid[-_HISTORY:][::-1]):
+            history = np.full((history_size, len(gains)), np.nan)
+            for offset, index in enumerate(valid[-history_size:][::-1]):
                 history[-offset - 1] = real[index]
             title = line_ax.set_title(
                 f"Latest: {values[current]:.4g} {cfg.flux_unit} (blue)"
@@ -257,8 +255,8 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
         )
 
         # 2. Set each external bias before acquiring its full gain trace.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for flux, step in sched.scan("flux", values.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, flux, step in sched.scan("flux", values.tolist()):
                 set_flux(
                     context.devices[cfg.flux_dev],
                     flux,
@@ -278,7 +276,7 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
                 builder.emit(Pulse("probe_pulse", cfg.probe_pulse, gain=gain))
                 builder.emit(Readout("readout", cfg.readout))
                 prog = builder.build()
-                run_acquire(step, prog, soc, rounds=cfg.rounds)
+                run_acquire(step, prog, soc, out=signals_buffer[i], rounds=cfg.rounds)
 
         # 4. Preserve raw complex response; baseline subtraction is display-only.
         return FluxDepResult(values=values, gains=gains, signals=signals_buffer.array)
@@ -314,7 +312,7 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
         amp_diff = mist_signal2real(signals)
         if options.ac_coeff is None:
             ys = gains
-            ylabel = _GAIN_LABEL
+            ylabel = "Probe gain (a.u.)"
         else:
             ys = options.ac_coeff * gains**2
             ylabel = r"Mean photon number $\bar n$"
@@ -325,8 +323,8 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
         ax.set(xlabel=xlabel, ylabel=ylabel)
         ax.grid(False)
         ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
-        image = ax.pcolormesh(xs, ys, amp_diff.T, shading="nearest", cmap=_CMAP)
-        fig.colorbar(image, ax=ax, label=_SHIFT_LABEL)
+        image = ax.pcolormesh(xs, ys, amp_diff.T, shading="nearest", cmap="viridis")
+        fig.colorbar(image, ax=ax, label="Magnitude of mean IQ shift (a.u.)")
 
         if flux_half is not None and flux_period is not None:
             # Retain device-value references when the main axis uses calibrated flux.
@@ -339,9 +337,9 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
                 xs[tick_indices],
                 labels=[f"{value:.3g}" for value in dev_values[tick_indices]],
             )
-            fig.suptitle(_TITLE)
+            fig.suptitle("MIST flux map")
         else:
-            ax.set_title(_TITLE)
+            ax.set_title("MIST flux map")
 
         if options.auto_range:
             ax.set_xlim(xs[0], xs[-1])

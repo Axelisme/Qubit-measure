@@ -72,7 +72,7 @@ def _summary_lines(source: CKPRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=CKP_Exp.AXES_SPEC,
+    spec=CKP_Exp.RUN_SPEC,
     make_form=_CKP_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

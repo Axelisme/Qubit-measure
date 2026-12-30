@@ -423,7 +423,7 @@ class TransitionFit:
 def _validated_counts(
     sums: ReadoutChainSums,
 ) -> tuple[Real, tuple[int, NDArray[np.int64]]]:
-    if sums.sums.ndim != 2 or sums.sums.shape[1] != READOUT_CHAIN_STATISTICS:
+    if sums.sums.ndim != 2 or sums.sums.shape[1] != len(READOUT_CHAIN_STATISTICS):
         raise ValueError("Expected one row of 49 readout-chain sums per point")
     exposure = round_lengths(sums.block_counts, sums.pair_counts, len(sums.sums))
     if np.any(sums.pair_counts == 0):

@@ -112,7 +112,7 @@ def _summary_lines(source: RBRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=RB_Exp.AXES_SPEC,
+    spec=RB_Exp.RUN_SPEC,
     make_form=_RB_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

@@ -297,8 +297,8 @@ def test_producer_failure_preserves_previous_notebook_record_and_evidence() -> N
             if self.fail:
                 if context is None:
                     raise ValueError("RunContext required")
-                with Schedule(SignalBuffer((3,)), scope=context.scope) as sched:
-                    run_acquire(sched, Program(), context.soc)
+                with Schedule(scope=context.scope) as sched:
+                    run_acquire(sched, Program(), context.soc, out=SignalBuffer((3,)))
             return super().run(config, context=context)
 
     core = Core()
@@ -351,7 +351,7 @@ def test_sigint_cooperative_acquisition_preserves_saveable_result(
     loaded = load(native)
     loaded_metadata = metadata_from_container(loaded)
     assert loaded_metadata.completion == "stopped"
-    restored, _ = load_run(native, spec=core.AXES_SPEC)
+    restored, _ = load_run(native, spec=core.RUN_SPEC)
     np.testing.assert_allclose(restored.result.signal, expected, equal_nan=True)
     np.testing.assert_allclose(
         load_labber_data(str(labber)).z, expected, equal_nan=True

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from unittest.mock import MagicMock
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.experiment import AxesSpec, ZSpec
+from zcu_tools.experiment import BaseResult, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter, ContextReadiness, SessionEnv
@@ -26,7 +26,7 @@ class ChoiceCfg(ConfigBase):
 
 
 @dataclass
-class ChoiceResult:
+class ChoiceResult(BaseResult):
     value: str
 
 
@@ -47,9 +47,7 @@ def test_form_output_is_forwarded_without_rebuilding() -> None:
         return Form(ChoiceCfg, {})
 
     adapter = Adapter(
-        spec=AxesSpec(
-            axes=(),
-            z=ZSpec("value", "value", ""),
+        spec=RunSpec(
             result_type=ChoiceResult,
             cfg_type=ChoiceCfg,
             tag="test/choice",

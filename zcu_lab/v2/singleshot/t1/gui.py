@@ -52,7 +52,7 @@ def _run(cfg: T1Cfg, *, context: RunContext) -> RunRecord[T1Cfg, T1Result]:
 
 
 DEFINITION = Adapter(
-    spec=T1Exp.AXES_SPEC,
+    spec=T1Exp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

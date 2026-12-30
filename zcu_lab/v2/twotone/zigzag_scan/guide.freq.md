@@ -18,4 +18,4 @@ The minimum marker and `best_value` identify a candidate within the search inter
 
 If the minimum sits at an edge, shift or widen the search before using it. If it is interior, scan more finely around it and confirm with an independent trace. Update only the intended pulse or qubit frequency after review; there is no writeback.
 
-Save identifies this run as `twotone/zigzag_scan/freq`. Native scan coordinates are in Hz; Run, Analyze and Search bounds use MHz. Load does not accept the old shared tag.
+Save identifies this run as `twotone/zigzag_scan/freq`. Load requires Native major 4 with this tag. Native scan coordinates are in Hz; Run, Analyze and Search bounds use MHz. Load does not accept the old shared tag.

@@ -26,7 +26,7 @@ from pathlib import Path
 name = str(Path(path).expanduser().resolve())
 source = read_spectrum_source(name)
 native = (
-    project_native_spectrum(source, variable="signals", device_axis="flux_dev")
+    project_native_spectrum(source, variable="data", device_axis="Flux device value")
     if isinstance(source, Container)
     else project_labber_spectrum(source)
 )

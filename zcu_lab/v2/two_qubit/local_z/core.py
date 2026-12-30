@@ -13,14 +13,13 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -56,15 +55,12 @@ from .._local_z import (
     fit_corrections,
     validate_sequence,
 )
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
-
-_FIGURE_SIZE = (12, 9)
-_CAP_SIZE = 3
-_QUBIT_STYLES = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
 
 
 @dataclass(frozen=True)
-class LocalZResult:
+class LocalZResult(BaseResult):
     """Summed counts with target × quadrature × n leading axes.
 
     Fixed targets [0,1] denote Qubit1/Qubit2; quadratures [0,1] denote X/Y.
@@ -72,8 +68,21 @@ class LocalZResult:
     Rounds add without averaging. Unmeasured points remain NaN.
     """
 
-    gate_counts: NDArray[np.int64]
-    stats: PairStats
+    gate_counts: Annotated[NDArray[np.int64], DataMeta("CZ gate count")]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                Dim("Target", labels=("Qubit1", "Qubit2")),
+                Dim("Projection", labels=("X", "Y")),
+                "CZ gate count",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 class LocalZCfg(ConfigBase):
@@ -181,20 +190,6 @@ class LocalZCfg(ConfigBase):
         return self
 
 
-def restore_result(data: GroupedLoadData[LocalZCfg]) -> LocalZResult:
-    """Restore summed counts and their numbers of CZs from a native file.
-
-    Files without counts or their class labels raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    classes = data.run_values.readout_classes("stats.classes")
-    return LocalZResult(
-        gate_counts=sums.axes[2].astype(np.int64),
-        stats=PairStats(sums.z, classes=classes),
-    )
-
-
 def _measured(stats: PairStats, *, correct: bool = True) -> QubitProjections:
     """Return each target's contrast and variance from its own independent shots."""
     q1, q1_sem, corrected = target_contrast(stats, "qubit1", correct=correct)
@@ -269,12 +264,12 @@ def _start_live_view(
     Each qubit gets one curve of accumulated phase with shot SEM. No fit is made. The
     returned function may be called from any thread.
     """
-    fig, ax = plots.subplots(num="local_z", figsize=_FIGURE_SIZE, layout="constrained")
+    fig, ax = plots.subplots(num="local_z", figsize=(12, 9), layout="constrained")
     fig.suptitle(title, fontsize=15)
     _format_axes(ax, gate_counts)
     curves = [
-        live_errorbar(ax, label=qubit, capsize=_CAP_SIZE, marker=marker)
-        for qubit, _, marker in _QUBIT_STYLES
+        live_errorbar(ax, label=qubit, capsize=3, marker=marker)
+        for qubit, marker in (("Qubit1", "o"), ("Qubit2", "s"))
     ]
     ax.legend(loc="upper left")
     fig.show()
@@ -306,11 +301,12 @@ def _draw_analysis(
 
     Without a line, that qubit's points are connected as in Run.
     """
-    fig, ax = plots.subplots(num="local_z", figsize=_FIGURE_SIZE, layout="constrained")
+    fig, ax = plots.subplots(num="local_z", figsize=(12, 9), layout="constrained")
     _format_axes(ax, gate_counts)
     dense = np.linspace(gate_counts[0], gate_counts[-1], 201)
+    styles = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
     for (name, color, marker), values, variances, fit in zip(
-        _QUBIT_STYLES, points.values, points.variances, analysis.fits, strict=True
+        styles, points.values, points.variances, analysis.fits, strict=True
     ):
         phase, sem = accumulated_phase(gate_counts, values, variances)
         ax.errorbar(
@@ -319,7 +315,7 @@ def _draw_analysis(
             yerr=sem,
             fmt=f"{marker}-" if fit.slope_deg is None else marker,
             color=color,
-            capsize=_CAP_SIZE,
+            capsize=3,
             label=f"{name} ± shot SEM",
         )
         if fit.slope_deg is not None and fit.intercept_deg is not None:
@@ -337,46 +333,17 @@ def _draw_analysis(
 class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
     """Measure each qubit's phase per CZ and the pair of corrections that undo it."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[LocalZResult, LocalZCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="CZ gate count",
-                        unit="",
-                        field_name="gate_counts",
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Projection X or Y",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Target Qubit1 or Qubit2",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Joint class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    RUN_SPEC: ClassVar[RunSpec[LocalZResult, LocalZCfg]] = RunSpec(
+        tag="two_qubit/local_z",
         result_type=LocalZResult,
         cfg_type=LocalZCfg,
         cfg_schema_version="8.1",
-        tag="two_qubit/local_z",
-        result_builder=restore_result,
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Target Qubit1 or Qubit2", "", np.arange(2)),
+            Axis("Projection X or Y", "", np.arange(2)),
+            Axis("CZ gate count", "", result.gate_counts),
+        ),
     )
 
     def run(self, config: LocalZCfg, *, context: RunContext) -> LocalZResult:
@@ -413,8 +380,8 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for gates, step in sched.scan("gate_count", config.gate_count):
+        with Schedule(scope=context.scope) as sched:
+            for i, gates, step in sched.scan("gate_count", config.gate_count):
                 if gates == config.gate_count[0]:
                     prog = first_program
                 else:
@@ -425,6 +392,7 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
                     step,
                     prog,
                     context.soc,
+                    out=buffer[i],
                     reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),

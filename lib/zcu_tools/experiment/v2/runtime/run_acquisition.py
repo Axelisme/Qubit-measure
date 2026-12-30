@@ -1,11 +1,12 @@
-"""Acquire a built program into an active Schedule or step.
+"""Acquire a built program in an active Schedule or step.
 
-These functions connect the two sides: Schedule knows loops, slots and stopping
+These functions connect the two sides: Schedule knows loops and stopping
 but no program; a program knows acquisition but no Schedule. Every function takes
 the active Schedule or step first, as owner, and retries producer errors. owner is
 positional-only so that a program may accept its own option of that name. Except for
-run_acquire_shots, they write converted data to owner's default SignalBuffer slot,
-trigger live updates and can stop early on the data. Cancellation returns partial
+run_acquire_shots, they write converted data to the explicit out buffer or slot,
+trigger live updates and can stop early on the data. A throttled last frame is
+drawn when the Schedule exits without an exception. Cancellation returns partial
 slot data, or None for shots; only a stopped Schedule token records a stopped
 outcome. KeyboardInterrupt propagates without retry, exhausted producer errors
 propagate unchanged, and conversion or update errors propagate without retry.
@@ -42,6 +43,7 @@ from zcu_tools.experiment.v2.runtime.acquisition import (
     require_positive_rounds,
 )
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, ScheduleStep
+from zcu_tools.experiment.v2.runtime.signal_buffer import SignalBuffer, SignalSlot
 from zcu_tools.program.acquisition import ShotReducer, ShotResult
 
 T_Raw = TypeVar("T_Raw")
@@ -55,14 +57,15 @@ class RunOptions(Generic[T_Raw]):
     retry is the nonnegative number of extra attempts (default one), including
     shot overrun. Zero never retries. Exhausted producer failures propagate as
     the original exception; concurrent cancellation does not suppress them.
-    Overrun restores the pre-acquire slot. External stop and interruption never
+    Overrun restores the pre-acquire slot, and so does every failed attempt when
+    accumulating. External stop and interruption never
     retry. progress=False hides native acquisition progress; the rounds bar uses
     label "rounds" and remains visible only at the
     root. stop_condition is a no-argument callback run after each completed round
     has been converted and written. True or StopDecision(met=True) stops this
     acquire, not the Schedule. Finite StopDecision values are logged on early
-    completion. converter maps cumulative and final raw payloads to the owner's
-    slot shape. None selects the default: integrated requires one ADC and one
+    completion. converter maps cumulative and final raw payloads to the
+    output shape. None selects the default: integrated requires one ADC and one
     read per shot; decimated requires one ADC and retains all repetition/read/
     sample axes; reduced writes the reducer output unchanged. Ambiguous defaults raise ValueError
     requesting an explicit converter. run_acquire_shots instead returns retained
@@ -96,7 +99,7 @@ _CONTROLLED_OPTIONS = {
 
 def _adapt_run_options(
     options: RunOptions[T_Raw] | None, qick_options: dict[str, object]
-) -> tuple[RunOptions[T_Raw], int, AcquireOptions]:
+) -> tuple[RunOptions[T_Raw], AcquireOptions]:
     """Reject controlled options, then select policy and consume validated rounds."""
     for name, instead in _CONTROLLED_OPTIONS.items():
         if name in qick_options:
@@ -105,8 +108,8 @@ def _adapt_run_options(
     rounds = require_positive_rounds(qick_options.pop("rounds", 1))
     return (
         selected,
-        rounds,
         AcquireOptions(
+            rounds=rounds,
             retry=selected.retry,
             progress=selected.progress,
             stop_condition=selected.stop_condition,
@@ -204,15 +207,21 @@ def run_acquire(
     program: IntegratedProgram[list[NDArray[np.float64]]],
     soc: object,
     *,
+    out: SignalBuffer | SignalSlot,
+    accumulate: bool = False,
     options: RunOptions[list[NDArray[np.float64]]] | None = None,
     **qick_options: object,
 ) -> SignalArray:
-    """Acquire IQ, write owner's slot and trigger live updates.
+    """Acquire IQ, write out and trigger live updates.
 
     Run means slot/live updates, automatic retry via options.retry, and
     data-driven stopping via options.stop_condition. Native program acquire
     only returns data; this function owns the run side effects.
-    owner is an active Schedule or step with a writable default SignalBuffer slot.
+    owner is an active Schedule or step. out is a SignalBuffer or indexed
+    selection matching the converted shape. Overwrite by default.
+    accumulate=True adds this acquisition to the previous output once, and a
+    cell still NaN takes its first result directly. Accumulate only sums and
+    counts: added means, such as default IQ, are not the overall mean.
     program supplies synchronous acquire; soc is its borrowed transport.
     options controls retry, native progress, stop and raw conversion. With
     no converter, require one ADC and one read per shot, otherwise raise
@@ -227,10 +236,11 @@ def run_acquire(
     """
     if isinstance(program, _ShotMaskPrecheck):
         program.check_shot_mask_options(threshold=qick_options.get("threshold"))
-    selected, rounds, acquire_options = _adapt_run_options(options, qick_options)
+    selected, acquire_options = _adapt_run_options(options, qick_options)
     return AcquisitionRunner(owner, soc).run(
+        out=out,
+        accumulate=accumulate,
         acquire=program.acquire,
-        rounds=rounds,
         signal_fn=(
             default_raw2signal_fn if selected.converter is None else selected.converter
         ),
@@ -272,10 +282,10 @@ def run_acquire_shots(
     mask-only ADCs. Native QICK threshold projection cannot be combined
     with registered mask sources.
     """
-    selected, rounds, acquire_options = _adapt_run_options(options, qick_options)
+    selected, acquire_options = _adapt_run_options(options, qick_options)
     if selected.converter is not None or selected.stop_condition is not None:
         raise ValueError("run_acquire_shots does not convert or apply data stop")
-    if rounds != 1:
+    if acquire_options.rounds != 1:
         raise ValueError("run_acquire_shots requires rounds=1")
     completed = AcquisitionRunner(owner, soc).run_shots(
         acquire=program.acquire,
@@ -296,15 +306,21 @@ def run_acquire_decimated(
     program: DecimatedProgram[list[NDArray[np.float64]]],
     soc: object,
     *,
+    out: SignalBuffer | SignalSlot,
+    accumulate: bool = False,
     options: RunOptions[list[NDArray[np.float64]]] | None = None,
     **qick_options: object,
 ) -> SignalArray:
-    """Acquire traces, write owner's slot and trigger live updates.
+    """Acquire traces, write out and trigger live updates.
 
     Run means slot/live updates, automatic retry via options.retry, and
     data-driven stopping via options.stop_condition. Native program acquire
     only returns data; this function owns the run side effects.
-    owner is an active Schedule or step with a writable default SignalBuffer slot.
+    owner is an active Schedule or step. out is a SignalBuffer or indexed
+    selection matching the converted shape. Overwrite by default.
+    accumulate=True adds this acquisition to the previous output once, and a
+    cell still NaN takes its first result directly. Accumulate only sums and
+    counts: added means, such as default IQ, are not the overall mean.
     program supplies synchronous acquire_decimated; soc is its transport.
     options controls retry, native progress, stop and raw conversion. With
     no converter, require one ADC, otherwise raise ValueError requesting an
@@ -319,10 +335,11 @@ def run_acquire_decimated(
     """
     if isinstance(program, _ShotMaskPrecheck):
         program.check_shot_mask_options(decimated=True)
-    selected, rounds, acquire_options = _adapt_run_options(options, qick_options)
+    selected, acquire_options = _adapt_run_options(options, qick_options)
     return AcquisitionRunner(owner, soc).run(
+        out=out,
+        accumulate=accumulate,
         acquire=program.acquire_decimated,
-        rounds=rounds,
         signal_fn=(
             default_decimated_raw2signal_fn
             if selected.converter is None
@@ -333,22 +350,29 @@ def run_acquire_decimated(
     )
 
 
-def run_acquire_reduced[State](
+# tolerated: The reducer is required beside the owner, program, output and policy.
+def run_acquire_reduced[State](  # noqa: PLR0913
     owner: Schedule[Any] | ScheduleStep[Any, Any],
     /,
     program: ReducedProgram,
     soc: object,
     *,
+    out: SignalBuffer | SignalSlot,
+    accumulate: bool = False,
     reducer: ShotReducer[State],
     options: RunOptions[NDArray[np.float64]] | None = None,
     **qick_options: object,
 ) -> SignalArray:
-    """Reduce shot rounds, write owner's slot and trigger live updates.
+    """Reduce shot rounds, write out and trigger live updates.
 
     Run means slot/live updates, automatic retry via options.retry, and
     data-driven stopping via options.stop_condition. Native program acquire
     only returns data; this function owns the run side effects.
-    owner is an active Schedule or step with a writable default SignalBuffer slot.
+    owner is an active Schedule or step. out is a SignalBuffer or indexed
+    selection matching the converted shape. Overwrite by default.
+    accumulate=True adds this acquisition to the previous output once, and a
+    cell still NaN takes its first result directly. Accumulate only sums and
+    counts: added means, such as default IQ, are not the overall mean.
     program needs only acquire_reduced; soc is its transport. Each completed
     round updates reducer state with normalized visible ADC IQ and a keep mask.
     options selects retry/progress/stop and conversion; converter=None writes
@@ -359,7 +383,7 @@ def run_acquire_reduced[State](
     cancellation. KeyboardInterrupt and exhausted producer errors propagate unchanged.
     None producer results, conversion and update failures propagate without retry.
     """
-    selected, rounds, acquire_options = _adapt_run_options(options, qick_options)
+    selected, acquire_options = _adapt_run_options(options, qick_options)
 
     def convert(raw: NDArray[np.float64] | None) -> SignalArray:
         if raw is None:
@@ -367,8 +391,9 @@ def run_acquire_reduced[State](
         return raw if selected.converter is None else selected.converter(raw)
 
     return AcquisitionRunner(owner, soc).run(
+        out=out,
+        accumulate=accumulate,
         acquire=program.acquire_reduced,
-        rounds=rounds,
         signal_fn=convert,
         options=acquire_options,
         acquire_kwargs=dict(qick_options, reducer=reducer),

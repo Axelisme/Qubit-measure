@@ -38,7 +38,7 @@ def acquire(cfg: T1Cfg, *, context: RunContext) -> T1Result:
         raise ValueError("This example only supports linear T1 sampling.")
     times = sweep2array(cfg.delay, "time", {"soccfg": context.soccfg})
     signals = SignalBuffer((len(times),))
-    with Schedule(signals, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
         )
@@ -51,14 +51,14 @@ def acquire(cfg: T1Cfg, *, context: RunContext) -> T1Result:
         builder.emit(Readout("readout", cfg.readout))
         program = builder.build()
         run_acquire(
-            sched, program, context.soc, rounds=cfg.rounds,
+            sched, program, context.soc, out=signals, rounds=cfg.rounds,
             options=RunOptions(
                 stop_condition=snr_checker(
-                    signals.at(), cfg.earlystop_snr, lambda iq: rotate2real(iq).real
+                    signals.array, cfg.earlystop_snr, lambda iq: rotate2real(iq).real
                 ),
             ),
         )
-    return T1Result(times=times, signals=signals.array)
+    return T1Result(times=times, average=signals.array)
 
 
 async def run_t1(
@@ -72,7 +72,7 @@ Async helper 收 `Scope` 與 typed cfg，不收另一個 WorkflowEnv。
 `run_core` 複製 cfg，並透過 `Scope.call` 建立 operation child。
 它在呼叫 acquire 前擷取 connected device snapshot，寫入 `RunRecord.metadata["device_snapshot"]`。
 Acquire 正常回傳就交付 `Completed(value, facts)`，值在 `t1_record.value`，當次事實在 `t1_record.facts`。
-保存沿用 `T1Exp.AXES_SPEC`，因此 GUI 仍能以單一 T1 實驗開啟 native 檔。
+保存沿用 `T1Exp.RUN_SPEC`，因此 GUI 仍能以單一 T1 實驗開啟 Native 檔。這個例子只取平均 IQ，不保存 shot 統計。
 本例不建立 operation 即時圖。要顯示即時曲線，在 acquire 內用 `context.plots` 建圖。
 更新函式以 `context.plots.on_plot_thread` 裝飾，再傳給 `SignalBuffer(on_update=...)`。
 `facts.stopped` 只記錄 operation 自身在結束時的 stop bit。只取消其子孫不會把它標成 stopped。
@@ -120,7 +120,7 @@ for cfg, iteration in zip(plan.points, env.iterations(), strict=False):
             t1_record,
             iteration.dir / "t1.h5",
             completion="stopped" if t1_record.facts.stopped else "complete",
-            spec=T1Exp.AXES_SPEC,
+            spec=T1Exp.RUN_SPEC,
             snapshot=plan.snapshot,
             identity=iteration.identity,
         )
@@ -139,7 +139,7 @@ for cfg, iteration in zip(plan.points, env.iterations(), strict=False):
             repeat_record,
             iteration.dir / "t1-repeat.h5",
             completion="stopped" if repeat_record.facts.stopped else "complete",
-            spec=T1Exp.AXES_SPEC,
+            spec=T1Exp.RUN_SPEC,
             snapshot=plan.snapshot,
             identity=iteration.identity,
         )

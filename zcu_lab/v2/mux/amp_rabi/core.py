@@ -26,7 +26,7 @@ shot sums (ADR-0093).
 
 Results and cancellation
 ------------------------
-MuxRabiResult.tone_indices is int64 (K,) in participant order. Coordinates are
+MuxAmpRabiResult.tone_indices is int64 (K,) in participant order. Coordinates are
 float64 (K,P) on each drive's actual hardware-quantized gain grid. Signals are
 complex128 (K,P), corrected average IQ in a.u. Live and fit figures show each
 original tone's real-axis projection with same-direction shot SEM. Cancellation
@@ -46,10 +46,11 @@ MuxFitFailure with a reason, and a fit_i figure. Pi/pi2 gains and errors use
 DAC full-scale fractions in a.u. within [-1, 1]. FitQuality describes the numerical fit; a finite fit
 alone does not establish calibration quality.
 
-Native persistence retains the full cfg, original indices, independent gain axes
-and complex IQ plus optional shot sums (ADR-0063). Labber keeps coordinates
-and signals on their original common grid. The source pulse and its scalar length remain available to a
-calibration caller for pulse-copy and pi-product proposals.
+Native keeps the full cfg, original tone indices and independent gain grids.
+When shot sums exist it stores only the sums and derives mean IQ from them.
+Mean-only historical data still loads. Labber keeps coordinates and mean IQ
+on their original common grid. The source pulse and its scalar length remain
+available for pulse-copy and pi-product proposals.
 
 Calling and ownership
 ---------------------
@@ -91,8 +92,7 @@ from zcu_tools.analysis.fitting import (
     fit_rabi,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import Experiment
-from zcu_tools.experiment.axes_spec import GroupedAxesSpec
+from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils.sweep import make_sweep
@@ -105,7 +105,6 @@ from zcu_tools.program.v2 import (
     ResetCfg,
     TimelineBuilder,
     mux_iq_sums,
-    split_sums,
 )
 from zcu_tools.program.v2.modules import (
     MuxReadout,
@@ -113,23 +112,20 @@ from zcu_tools.program.v2.modules import (
     Pulse,
     PulseCfg,
 )
+from zcu_tools.program.v2.read_axes import IQStats
 from zcu_tools.program.v2.utils import sweep2param
 
-from zcu_lab.v2.mux._moments import project_iq, validate_iq_moments
+from zcu_lab.v2.mux._moments import MuxIQStats, project_iq
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.mux import (
+    MuxAmpRabiResult,
     MuxFitFailure,
-    MuxRabiResult,
-    validate_mux_result,
 )
-from zcu_lab.v2.support.mux_persistence import mux_rabi_spec
+from zcu_lab.v2.support.mux_persistence import mux_rabi_run_spec
 from zcu_lab.v2.support.mux_sweep_cfg import (
     MuxDriveToneCfg,
     validate_mux_scan,
 )
-
-_SWEEP_LABEL = "Drive pulse gain (a.u.)"
-_IQ_LABEL = "IQ projection (a.u.)"
 
 
 @validated_dataclass(frozen=True)
@@ -333,7 +329,7 @@ def _plot_amp_fit(
     ax.set_title(f"{result_label}\n{quality_label}", fontsize=10)
 
 
-class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
+class MuxAmpRabiExp(Experiment[MuxAmpRabiResult, MuxAmpRabiCfg]):
     """Measure each participant's Rabi oscillation versus drive gain.
 
     Reset precedes simultaneous drives and a shared mux readout at each point.
@@ -341,17 +337,16 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
     complex IQ and original index; saved data also retains the complete cfg.
     """
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[MuxRabiResult, MuxAmpRabiCfg]] = mux_rabi_spec(
+    RUN_SPEC: ClassVar[RunSpec[MuxAmpRabiResult, MuxAmpRabiCfg]] = mux_rabi_run_spec(
+        MuxAmpRabiResult,
         MuxAmpRabiCfg,
         tag="mux/rabi/amp",
-        coordinate_label="Pulse gain",
         unit="",
-        scale=1.0,
     )
 
     Options: ClassVar[type[AmpRabiAnalyzeOptions]] = AmpRabiAnalyzeOptions
 
-    def run(self, config: MuxAmpRabiCfg, *, context: RunContext) -> MuxRabiResult:
+    def run(self, config: MuxAmpRabiCfg, *, context: RunContext) -> MuxAmpRabiResult:
         """Sweep participant gains together and measure their averaged complex IQ.
 
         config supplies reset, readout, drives, gain sweeps and averaging controls;
@@ -381,7 +376,7 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
                 num=f"measurement_{index}", layout="constrained"
             )
             fig.suptitle(f"Mux amplitude Rabi · {cfg.tones[index].name}")
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(xlabel="Drive pulse gain (a.u.)", ylabel="IQ projection (a.u.)")
             viewer = live_errorbar(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ ± shot SEM")
             ax.legend(loc="upper right")
@@ -390,7 +385,7 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]):
-            _, mean = split_sums(data)
+            mean = IQStats(data).mean
             artists = []
             for row, viewer in enumerate(viewers):
                 measured = mean[:, row]
@@ -406,7 +401,7 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
         moments = SignalBuffer(
             (*scan.coordinates.T.shape, 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             drives = []
             for index in scan.indices:
                 tone = cfg.tones[index]
@@ -452,21 +447,22 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
                 sched,
                 prog,
                 context.soc,
+                out=moments,
                 rounds=cfg.rounds,
                 reducer=mux_iq_sums(prog, "readout"),
             )
 
         # Preserve compiled coordinates and completed-round IQ; NaN marks no completed round.
-        moments.trigger_update(flush=True)
         tone_sums = np.swapaxes(moments.array, 0, 1).copy()
-        _, mean = split_sums(tone_sums)
-        return MuxRabiResult(
-            np.asarray(scan.indices, dtype=np.int64), scan.coordinates, mean, tone_sums
+        return MuxAmpRabiResult(
+            np.asarray(scan.indices, dtype=np.int64),
+            scan.coordinates,
+            stats=MuxIQStats(tone_sums),
         )
 
     def analyze(
         self,
-        source: RunRecord[MuxAmpRabiCfg, MuxRabiResult],
+        source: RunRecord[MuxAmpRabiCfg, MuxAmpRabiResult],
         options: AmpRabiAnalyzeOptions,
         *,
         plots: Plots,
@@ -480,21 +476,21 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
         """
         # 1. Validate saved gain/IQ axes before calibrating the original participant tones.
         result = source.result
-        validate_mux_result(result)
-        moments = result.iq_moments
-        validate_iq_moments(moments, result.signals)
+        result.validate()
+        moments = None if result.stats is None else result.stats.sums
+        signals = result.signals
         outcomes: list[MuxAmpRabiFit | MuxFitFailure] = []
         # 2. Analyze each tone on its own acquired grid after the requested leading-point skip.
         for row, raw_index in enumerate(result.tone_indices):
             index = int(raw_index)
-            signal = result.signals[row, options.skip :]
+            signal = signals[row, options.skip :]
             finite = np.isfinite(signal)
             xs = result.coordinates[row, options.skip :][finite]
             signal = signal[finite]
             cfg = source.cfg
             tone = f"Tone {index}" if cfg is None else cfg.tones[index].name
             fig, ax = plots.subplots(num=f"fit_{index}", figsize=(7, 5))
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(xlabel="Drive pulse gain (a.u.)", ylabel="IQ projection (a.u.)")
             fig.suptitle(f"Mux amplitude Rabi · {tone}")
             real, sem = project_iq(
                 signal,

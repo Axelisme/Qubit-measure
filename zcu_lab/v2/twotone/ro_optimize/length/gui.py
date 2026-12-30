@@ -115,7 +115,7 @@ def _run(cfg: LengthCfg, *, context: RunContext) -> RunRecord[LengthCfg, LengthR
 
 
 DEFINITION = Adapter(
-    spec=LengthExp.AXES_SPEC,
+    spec=LengthExp.RUN_SPEC,
     make_form=_RoOptLength_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

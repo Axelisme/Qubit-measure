@@ -43,7 +43,15 @@ from zcu_tools.analysis.singleshot import (
     calc_confusion_matrix,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
+from zcu_tools.datafile import Variable, variable_from_array
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
+    Experiment,
+    RunRecord,
+    RunSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.utils.single_shot.ge import (
     GEFit,
@@ -69,7 +77,7 @@ from zcu_tools.program.v2.modules import (
     Pulse,
 )
 
-from zcu_lab.v2.support.mux import MuxFitFailure
+from zcu_lab.v2.support.mux import MuxFitFailure, validate_tone_indices
 from zcu_lab.v2.support.mux_sweep_cfg import (
     MuxDriveToneCfg,
     validate_participants,
@@ -87,25 +95,42 @@ from zcu_lab.v2.support.singleshot.util import ge_signals_by_state
 
 
 @dataclass(frozen=True)
-class MuxGEResult:
+class MuxGEResult(BaseResult):
     """Paired ADC-length-normalized raw complex IQ, not averaged or classified.
 
-    signals is complex128 (K,2,S), original active tone order, probe off/on,
-    then shot. shot_indices is int64 arange(S); the fixed preparation axis is [0,1]
-    (probe off/on, not physical pure-state labels), tone_indices is int64 (K,)
+    signals is complex128 (K,2,S), original active tone order, probe off/on
+    (not physical pure-state labels), then shot. tone_indices is int64 (K,)
     of original full-readout indices. All tones at a preparation/shot position
     share the same acquisition shot. The two preparations are separate acquires,
     not a four-state joint assignment calibration. Exactly one completed round
     per preparation is retained; missing preparations remain NaN in every tone.
     """
 
-    signals: NDArray[np.complex128]
-    shot_indices: NDArray[np.int64]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=("Tone", Dim("Probe On", labels=("Off", "On")), "Shot Index"),
+            unit="a.u.",
+        ),
+    ]
+    tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
 
-    tone_indices: NDArray[np.int64]
+    def validate(self) -> None:
+        """Raise ValueError for invalid axes or unpaired shots across tones.
 
-    def __post_init__(self) -> None:
-        validate_ge_result(self)
+        A missing preparation must be wholly NaN across all tones and shots.
+        """
+        super().validate()
+        validate_tone_indices(self.tone_indices)
+        if not self.signals.size:
+            raise ValueError("signals must hold at least one shot per tone")
+        for preparation in range(2):
+            row = self.signals[:, preparation, :]
+            if not (np.isfinite(row).all() or np.isnan(row).all()):
+                raise ValueError(
+                    "each preparation must be wholly finite or wholly missing"
+                )
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -530,43 +555,6 @@ def _validate_fixed_pulse(pulse: Pulse.Cfg) -> None:
         raise ValueError("pulse length must be fixed")
 
 
-def validate_ge_result(result: MuxGEResult) -> None:
-    """Raise ValueError for malformed raw axes or broken cross-tone shot availability.
-
-    Require (K,2,S) complex128, K,S>0, unique original nonnegative
-    int64 indices, [0,1] preparations and arange(S) shots. Missing preparation
-    rows must be wholly NaN across all tones/shots; finite rows stay unfiltered.
-    Raises ValueError; no cfg, fitting, mutation or hardware access occurs.
-    """
-    indices = result.tone_indices
-    if (
-        indices.ndim != 1
-        or indices.dtype != np.int64
-        or not indices.size
-        or np.any(indices < 0)
-        or len(np.unique(indices)) != len(indices)
-    ):
-        raise ValueError(
-            "tone_indices must be unique nonnegative int64 in participant order"
-        )
-    signals = result.signals
-    if (
-        signals.dtype != np.complex128
-        or signals.ndim != 3
-        or signals.shape[:2] != (indices.size, 2)
-        or signals.shape[2] == 0
-    ):
-        raise ValueError("signals must be complex128 (K,2,S), K,S>0")
-    if result.shot_indices.dtype != np.int64 or not np.array_equal(
-        result.shot_indices, np.arange(signals.shape[2])
-    ):
-        raise ValueError("shot/preparation axes must preserve acquisition order")
-    for preparation in range(2):
-        row = signals[:, preparation, :]
-        if np.isinf(row).any() or not (np.isfinite(row).all() or np.isnan(row).all()):
-            raise ValueError("each preparation must be wholly finite or wholly missing")
-
-
 def _raw_signal(
     prog: TimelineProgramV2,
     readout: MuxReadout,
@@ -589,31 +577,30 @@ def _validate_source(source: RunRecord[MuxGECfg, MuxGEResult]) -> None:
     then compare original tone order and shot count when cfg exists. Return None
     without mutating source or drawing.
     """
-    validate_ge_result(source.result)
+    source.result.validate()
     if source.cfg is not None:
         cfg = source.cfg.model_copy(deep=True)
         indices = list(cfg.participants)
-        if not np.array_equal(indices, source.result.tone_indices) or cfg.shots != len(
-            source.result.shot_indices
+        if (
+            not np.array_equal(indices, source.result.tone_indices)
+            or cfg.shots != source.result.signals.shape[2]
         ):
             raise ValueError("source cfg active indices/shots do not match raw result")
+
+
+def _labber_ge(result: MuxGEResult) -> dict[str, Variable]:
+    return {"data": variable_from_array(result.save(), "Signal", index_missing=True)}
 
 
 class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
     """Record paired mux IQ clouds and fit each participating qubit's GE separation."""
 
-    AXES_SPEC: ClassVar[AxesSpec[MuxGEResult, MuxGECfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("shot_indices", label="Shot Index", unit="", dtype=np.int64),
-            AxesSpec.Axis(values=(0, 1), label="Probe On", unit="", dtype=np.int64),
-            AxesSpec.Axis("tone_indices", label="Tone", unit="", dtype=np.int64),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[MuxGEResult, MuxGECfg]] = RunSpec(
+        tag="mux/singleshot/ge",
         result_type=MuxGEResult,
         cfg_type=MuxGECfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="4.0",
-        tag="mux/singleshot/ge",
+        labber_builder=_labber_ge,
     )
 
     Options: ClassVar[type[MuxGEAnalyzeOptions]] = MuxGEAnalyzeOptions
@@ -640,7 +627,6 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
         readout = cfg.readout.with_updates(
             tones=[cfg.readout.tones[i] for i in indices]
         )
-        shots = np.arange(cfg.shots, dtype=np.int64)
 
         # Show paired preparations without averaging away their IQ spread.
         empty = np.empty(0, dtype=np.complex128)
@@ -666,8 +652,8 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
             return tuple(fig for fig, _, _ in live_frames)
 
         buffer = SignalBuffer((2, cfg.shots, len(indices)), on_update=update)
-        with Schedule(buffer, scope=context.scope) as sched:
-            for with_probe, step in sched.scan("probe on", [False, True]):
+        with Schedule(scope=context.scope) as sched:
+            for j, with_probe, step in sched.scan("probe on", [False, True]):
                 # 2. Start tone branches together; read out after the longest one.
                 # Init runs in both preparations, probe only in the second.
                 builder = TimelineBuilder(
@@ -699,6 +685,7 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                     step,
                     prog,
                     context.soc,
+                    out=buffer[j],
                     rounds=1,
                     options=RunOptions(
                         converter=partial(_raw_signal, prog, readout_module)
@@ -706,10 +693,8 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                 )
 
         # 3. Keep completed preparations in participant/preparation/shot order.
-        buffer.trigger_update(flush=True)
         return MuxGEResult(
             buffer.array.transpose(2, 0, 1).copy(),
-            shots,
             np.asarray(indices, dtype=np.int64),
         )
 

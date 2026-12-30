@@ -10,9 +10,9 @@ from matplotlib.figure import Figure
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.resources.entry import ArtifactKey
 
-from ..axes_spec import AxesSpec, GroupedAxesSpec
 from ..native_persistence import PreparedRunData, prepare_run_data
 from ..records import RunRecord
+from ..run_spec import RunSpec
 from .analysis_document import AnalysisDocument
 
 CfgT = TypeVar("CfgT", bound=ConfigBase)
@@ -88,7 +88,7 @@ class DataItem(ArtifactItem):
         key: ArtifactKey,
         source: RunRecord[CfgT, ResultT],
         *,
-        spec: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT],
+        spec: RunSpec[ResultT, CfgT],
         comment: str,
     ) -> "DataItem":
         """Prepare a typed run once, retaining errors as failed data outputs.

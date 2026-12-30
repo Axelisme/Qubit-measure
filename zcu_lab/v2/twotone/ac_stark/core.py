@@ -12,13 +12,20 @@ from numpy.typing import NDArray
 from pydantic import Field
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import (
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
     Schedule,
     SignalBuffer,
+    run_acquire,
 )
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_gain, sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
@@ -37,12 +44,15 @@ from zcu_lab.v2.support.resonance import get_resonance_freq
 
 
 @dataclass(frozen=True)
-class AcStarkResult:
+class AcStarkResult(BaseResult):
     """Stark gains, probe frequencies in MHz, and mean IQ shaped (Ngain, Nfreq)."""
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains: Annotated[NDArray[np.float64], DataMeta("Stark Pulse Gain", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Stark Pulse Gain", "Frequency"), unit="a.u."),
+    ]
 
 
 @validated_dataclass(frozen=True)
@@ -158,16 +168,12 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
     Options: ClassVar[type[AcStarkAnalyzeOptions]] = AcStarkAnalyzeOptions
 
     # gains stored in a.u. -> IDENTITY; freqs stored in Hz on disk -> MHZ_TO_HZ
-    AXES_SPEC: ClassVar[AxesSpec[AcStarkResult, AcStarkCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("gains", label="Stark Pulse Gain", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[AcStarkResult, AcStarkCfg]] = RunSpec(
+        tag="twotone/ge/ac_stark",
         result_type=AcStarkResult,
         cfg_type=AcStarkCfg,
         cfg_schema_version="4.0",
-        tag="twotone/ge/ac_stark",
+        labber_variables=("data",),
     )
 
     def run(
@@ -214,8 +220,8 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
         )
 
         # 3. Acquire one frequency trace per Stark gain, retaining its SNR early stop.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for _, step in sched.scan("gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, gain, step in sched.scan("gain", gains.tolist()):
                 builder = TimelineBuilder(
                     soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
                 )
@@ -225,7 +231,7 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
                 # The Stark tone does not block the probe or the following readout.
                 builder.fork("default", into=["stark", "probe"])
                 builder.emit(
-                    Pulse("stark_tone", cfg.stark_tone, gain=step.value),
+                    Pulse("stark_tone", cfg.stark_tone, gain=gain),
                     timeline="stark",
                 )
                 builder.emit(Pulse("probe", cfg.probe, freq=freq), timeline="probe")
@@ -236,10 +242,11 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
                     step,
                     program,
                     soc,
+                    out=signals_buffer[i],
                     rounds=cfg.rounds,
                     options=RunOptions(
                         stop_condition=snr_checker(
-                            signals_buffer[step],
+                            signals_buffer.array[i],
                             cfg.earlystop_snr,
                             lambda x: rotate2real(x).real,
                             after_check=update_snr,

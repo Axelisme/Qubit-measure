@@ -43,7 +43,7 @@ def FiguresAdapter_analyze(req, *, plots) -> None:
 
 
 FiguresAdapter = Adapter(
-    spec=SavingCore.AXES_SPEC,
+    spec=SavingCore.RUN_SPEC,
     make_form=FiguresAdapter_make_form,
     run=FiguresAdapter_run,
     guide=None,

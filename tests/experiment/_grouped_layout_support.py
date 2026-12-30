@@ -1,20 +1,14 @@
 """Synthetic mixed-rank grouped data shared by the public save contracts."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from typing import Annotated
 
 import numpy as np
-import pytest
+from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import DataVariable, LabberPayload
-from zcu_tools.experiment import (
-    GroupedAxesSpec,
-    GroupedLoadData,
-    RunRecord,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
+from zcu_tools.experiment import BaseResult, DataMeta, RunRecord, RunSpec
 
 
 class MixedCfg(ConfigBase):
@@ -22,66 +16,24 @@ class MixedCfg(ConfigBase):
 
 
 @dataclass(frozen=True)
-class MixedResult:
-    delays: np.ndarray
-    tones: np.ndarray
-    signals: np.ndarray
-    detunes: np.ndarray
+class MixedResult(BaseResult):
+    delays: Annotated[NDArray[np.float64], DataMeta("Delay", unit="us")]
+    tones: Annotated[NDArray[np.int64], DataMeta("Tone")]
+    signals: Annotated[
+        NDArray[np.complex128], DataMeta("signals", dims=("Tone", "Delay"), unit="V")
+    ]
+    detunes: Annotated[
+        NDArray[np.float64], DataMeta("detunes", dims=("Tone",), unit="MHz")
+    ]
 
 
-def build_mixed(data: GroupedLoadData[MixedCfg]) -> MixedResult:
-    signal = data.variable("signals")
-    return MixedResult(
-        signal.axes[0], signal.axes[1], signal.z, data.variable("detunes").z
+def mixed_spec(*, independent: bool) -> RunSpec[MixedResult, MixedCfg]:
+    return RunSpec(
+        result_type=MixedResult,
+        cfg_type=MixedCfg,
+        tag="test/mixed-grids",
+        labber_layout="independent" if independent else "common",
     )
-
-
-MIXED_COMMON = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            "signals",
-            (
-                VariableAxisSpec(
-                    label="Delay", unit="s", field_name="delays", scale=1e-6
-                ),
-                VariableAxisSpec(
-                    label="Tone", unit="", field_name="tones", dtype=np.int64
-                ),
-            ),
-            VariableZSpec(
-                "signals", label="Signal", unit="V", scale=1e-3, dtype=np.complex128
-            ),
-        ),
-        VariableSpec(
-            "detunes",
-            (
-                VariableAxisSpec(
-                    label="Tone", unit="", field_name="tones", dtype=np.int64
-                ),
-            ),
-            VariableZSpec(
-                "detunes", label="Detune", unit="Hz", scale=1e6, dtype=np.float64
-            ),
-        ),
-    ),
-    result_type=MixedResult,
-    cfg_type=MixedCfg,
-    tag="test/mixed-grids",
-    result_builder=build_mixed,
-)
-
-
-def mixed_spec(*, independent: bool) -> GroupedAxesSpec[MixedResult, MixedCfg]:
-    if not independent:
-        return MIXED_COMMON
-    try:
-        return replace(MIXED_COMMON, labber_layout="independent")
-    except TypeError as error:
-        if "labber_layout" not in str(error):
-            raise
-        pytest.fail(
-            "GroupedAxesSpec must accept explicitly declared independent layout"
-        )
 
 
 def mixed_record() -> RunRecord[MixedCfg, MixedResult]:
@@ -90,7 +42,11 @@ def mixed_record() -> RunRecord[MixedCfg, MixedResult]:
         result=MixedResult(
             delays=np.array([1.0, 2.0, 4.0]),
             tones=np.array([2, 5]),
-            signals=np.array([[1 + 2j, 3 - 4j, 5 + 6j], [7 - 8j, 9 + 10j, 11 - 12j]]),
+            signals=np.array(
+                [[1 + 2j, 3 - 4j, 5 + 6j], [7 - 8j, 9 + 10j, 11 - 12j]],
+                dtype=np.complex128,
+            )
+            * 1e-3,
             detunes=np.array([0.25, -0.5]),
         ),
     )
