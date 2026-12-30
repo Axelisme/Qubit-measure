@@ -26,7 +26,7 @@ status: accepted
 
 **規則。** 比較與迭代用有物理意義的特徵場景。先按耦合、失諧、時長、包絡、tone 間距、讀出事件或能態數等約化軸定覆蓋，再檢查實驗座標是否已被覆蓋。凍結 pulse 的能態對見[工具的場景宣告契約](../../tools/simulation-benchmark.md#fixed-scenarios-companions-and-reference-cache)。例如 AC Stark 與 FTF mux 的兩個恆幅 tone 可共用三軸：耦合乘時長、耦合除以失諧、耦合平方乘時長再除以失諧。若約化遺漏會改變結果的物理，就補物理軸，不為單一實驗命名新場景。序列按 gate 種類與數量宣告；RB 型場景用隨機相位，不用會抵消部分近似誤差的固定循環。固定場景、測試與一次性研究可讀哪些 lab 設定，見 [ADR-0072〈使用者空間的依賴原則〉](0072-module-boundaries.md#使用者空間的依賴原則)。
 
-Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物理條件相同、只差實驗名的列只留一列；缺少主要成本或優勢場景就補列，不覆寫舊 pin 或基線。舊列留在 index 供顯式選取，不列入預設。遷移批用同一庫做前後對照。只有遷移批與整項工作收尾才跑整庫，不當每次改動的回歸。預設選集見 [Pareto〈Owner 與用途〉](../../tools/data/family_pareto/README.md#owner-與用途)。落選範例見[〈Dyson 的其他候選〉](../../tools/data/family_pareto/README.md#dyson-的其他候選)、[〈Floquet 的其他候選〉](../../tools/data/family_pareto/README.md#floquet-的其他候選)及[〈歷史場景〉](../../tools/data/family_pareto/README.md#歷史場景)。
+Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物理條件相同、只差實驗名的列只留一列；缺少主要成本或優勢場景就補列，不覆寫已發布的物理與參考解 pin。用不到的場景連同宣告、index 和數值檔一起刪除，不留著供查。落選但仍用得到的對照列可留在 index，不列入預設。遷移批用同一庫做前後對照。只有遷移批與整項工作收尾才跑整庫，不當每次改動的回歸。預設選集見 [Pareto〈Owner 與用途〉](../../tools/data/family_pareto/README.md#owner-與用途)。落選範例見[〈Dyson 的其他候選〉](../../tools/data/family_pareto/README.md#dyson-的其他候選)和[〈Floquet 的其他候選〉](../../tools/data/family_pareto/README.md#floquet-的其他候選)。
 
 開工與收尾如何使用完整 Run，見[模擬維護流程](../../lib/zcu_tools/simulate/maintenance.md)。兩個時機內都可為了配對或估噪音而重跑；[算法與版本的比較](../../tools/simulation-benchmark.md#比較算法和版本)是另一項量測，不替代完整 Run。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086〈成本關與數值精度〉](0086-simulator-charter.md#成本關與數值精度)的速度成本仍量完整 Run。
 
@@ -34,11 +34,11 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 ## 模擬器速度目標
 
-**規則。** 正常參數下，[核心耗時](#模擬器的測試與量測分層不做-e2e)平均每個 Result 掃描格點或每次實際 acquire 的候選評估不超過 **0.1 秒**。格點數是各掃描軸長度的乘積，不乘 reps 或 software rounds。候選評估即使量多個 seed 也只計一次。未取數就拒絕的候選與還沒走到的候選各報數量，不進分母。無掃描軸、只取 shots 的場景仍以整次 Run 核心耗時 **180 秒** 為目標。
+**規則。** 正常參數下，[核心耗時](#模擬器的測試與量測分層不做-e2e)平均每個 Result 掃描格點或每次實際 acquire 的候選評估不超過 **0.1 秒**。格點數是各掃描軸長度的乘積，不乘 reps 或 software rounds。候選評估即使量多個 seed 也只計一次，沒取數的候選不進分母。無掃描軸、只取 shots 的場景仍以整次 Run 核心耗時 **180 秒** 為目標。
 
 核心耗時是編譯、建物理模型、演化、讀出和 raw materialize 五段的和。建物理模型獨立一欄，才看得出一次 Run 花多少時間重建模型。它包含 FTF 縮小維度的模型，不含沿用現有模型的時間。
 
-正常場景用現行 reps 和 rounds 的 Form 預設；等距掃描[以每軸至少 31 點作為 Form 初值](../discussions/2026-11-23-scan-defaults-min-31-odd.md#結論)，不是輸入限制；離散掃描按實際軸長。為降低量測成本，可明示縮減外層掃描軸或 rounds，按完整值與實測值的比例線性外推，但只從量完的核心耗時推，不從逾時前綴推。分開報實測與外推；已知分母的耗時下限只可證明超標，不能證明達標。[逐點速度的分母與外推報表](../../tools/simulation-run.md#實驗-run-牆鐘)說明 manifest 與判定欄。
+正常場景用現行 reps 和 rounds 的 Form 預設；等距掃描[以每軸至少 31 點作為 Form 初值](../discussions/2026-11-23-scan-defaults-min-31-odd.md#結論)，不是輸入限制；離散掃描按實際軸長。為降低量測成本，可明示縮減外層掃描軸或 rounds，按完整值與實測值的比例線性外推，但只從量完的核心耗時推，不從逾時前綴推。外推值要註明，不和實測混用。已知分母的耗時下限只可證明超標，不能證明達標。[逐點速度的分母與換算方法](../../tools/simulation-run.md#實驗-run-牆鐘)說明 manifest、判定欄和換算。報表只列實測。場景清單沒有逐次評估的實驗，所以工具不計候選數，要量時再補。
 
 **依據。** 使用者 2026-11-23 裁定[按掃描格點或評估計而非整次計](../discussions/2026-11-23-simulator-speed-per-point.md)，因為逐次評估及掃描的工作量取決於點數。同意從完成的縮減場景外推，保留只取 shots 的 180 秒例外。2026-12-23 裁定建物理模型計入核心耗時並獨立一欄，因為換 DC 點或損耗漂移都要重建，不計會低估這類掃描；同日裁定 FTF 縮小維度的模型一起計入。兩項都長期適用整個 repo。
 

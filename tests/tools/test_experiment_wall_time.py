@@ -3,129 +3,35 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Collection
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 from pydantic import ValidationError
 from zcu_tools.gui.form import FormErrors
 
+from tests.tools.wall_time_support import (
+    ADAPTERS,
+    FREQUENCY,
+    CompletedRun,
+    FailedRun,
+    LostRun,
+    make_inventory,
+    write_inputs,
+    write_scenes,
+)
 from tools.experiment_wall_time import (
     Inventory,
+    Run,
     RunObservation,
     WallTimeCase,
     main,
 )
 
-if TYPE_CHECKING:
-    from tools.experiment_wall_time import Run
-
-_FREQUENCY = {"fake/frequency"}
-_ADAPTERS = _FREQUENCY | {"fake/power", "other"}
-
-
-def _write_scenes(directory: Path, *scenes: str | dict[str, object]) -> Path:
-    path = directory / "case-inputs.json"
-    path.write_text(
-        json.dumps(
-            {
-                "entry": "demo",
-                "point": "initial",
-                "unpinned": {"form": "current Form", "point": "fixture point"},
-                "scenes": [
-                    {
-                        "metric": {"kind": "shots"},
-                        **(
-                            {
-                                "scene_id": scene,
-                                "adapter": scene,
-                                "basis": "test workload",
-                            }
-                            if isinstance(scene, str)
-                            else scene
-                        ),
-                    }
-                    for scene in scenes
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-    return path
-
 
 @pytest.fixture
 def data_dir(tmp_path: Path) -> Path:
-    """Supply minimal hashed inputs for tests which replace the Run edge."""
-    data_dir = tmp_path / "inputs"
-    documents = data_dir / "fixture/result/demo/points/initial"
-    documents.mkdir(parents=True)
-    (documents / "library.yaml").write_bytes(b"modules")
-    (data_dir / "ftf-settings.yaml").write_bytes(b"settings")
-    (data_dir / "board-profile.yaml").write_bytes(b"profile")
-    _write_scenes(data_dir, *sorted(_ADAPTERS))
-    return data_dir
-
-
-class _CompletedRun:
-    def __init__(self, terminal_s: float) -> None:
-        self.terminal_s = terminal_s
-
-    def start(self) -> RunObservation:
-        return RunObservation(0.0, datetime(2026, 11, 21, tzinfo=UTC).isoformat())
-
-    def wait_until(
-        self, _deadline: float, _interrupted: Callable[[], bool], *, idle: bool = False
-    ) -> RunObservation:
-        finished = datetime(2026, 11, 21, tzinfo=UTC) + timedelta(
-            seconds=self.terminal_s
-        )
-        return RunObservation(self.terminal_s, finished.isoformat())
-
-    def cancel(self) -> None:
-        pytest.fail("a completed Run should not be cancelled")
-
-    def failure(self) -> str | None:
-        return None
-
-    def result(self) -> object:
-        pytest.fail("a shots-only Run does not need a Result denominator")
-
-    def is_idle(self) -> bool:
-        return True
-
-
-class _FailedRun(_CompletedRun):
-    def __init__(self, reason: str, idle: Callable[[], bool]) -> None:
-        super().__init__(7.0)
-        self.reason = reason
-        self.check_idle = idle
-
-    def failure(self) -> str:
-        return self.reason
-
-    def is_idle(self) -> bool:
-        return self.check_idle()
-
-
-def _inventory(
-    adapters: Collection[str],
-    measure: Callable[[WallTimeCase, Path, Path], float | FormErrors],
-) -> Inventory:
-    def prepare(
-        case: WallTimeCase,
-        data_dir: Path,
-        telemetry: Path,
-        record_attempt: Callable[[Run | FormErrors], None],
-    ) -> None:
-        result = measure(case, data_dir, telemetry)
-        record_attempt(
-            result if isinstance(result, FormErrors) else _CompletedRun(result)
-        )
-
-    return Inventory(adapters, prepare)
+    return write_inputs(tmp_path)
 
 
 def test_main_keeps_committed_rows_when_interrupted_before_the_next_run(
@@ -145,7 +51,7 @@ def test_main_keeps_committed_rows_when_interrupted_before_the_next_run(
         main(
             ["--output", str(output)],
             data_dir=data_dir,
-            discover=lambda: _inventory(_ADAPTERS, measure),
+            discover=lambda: make_inventory(ADAPTERS, measure),
             read_commit=lambda: "abc",
         )
         == 3
@@ -163,7 +69,7 @@ def test_main_keeps_committed_rows_when_interrupted_before_the_next_run(
 def test_interrupted_run_has_a_persisted_start_but_no_measured_time(
     tmp_path: Path, data_dir: Path
 ) -> None:
-    _write_scenes(data_dir, *sorted(_FREQUENCY))
+    write_scenes(data_dir, *sorted(FREQUENCY))
     output = tmp_path / "output"
     cancelled = False
 
@@ -209,7 +115,7 @@ def test_interrupted_run_has_a_persisted_start_but_no_measured_time(
         main(
             ["--output", str(output)],
             data_dir=data_dir,
-            discover=lambda: Inventory(_FREQUENCY, measure),
+            discover=lambda: Inventory(FREQUENCY, measure),
             read_commit=lambda: "abc",
         )
         == 3
@@ -228,29 +134,19 @@ def test_report_only_recovers_from_persisted_facts_after_a_hard_stop(
 ) -> None:
     output = tmp_path / "output"
 
-    class LostRun(_CompletedRun):
-        def wait_until(
-            self,
-            deadline: float,
-            interrupted: Callable[[], bool],
-            *,
-            idle: bool = False,
-        ) -> RunObservation:
-            raise OSError("batch vanished after dispatch")
-
     def measure(
         case: WallTimeCase,
         _data_dir: Path,
         _telemetry: Path,
         attempt: Callable[[Run | FormErrors], None],
     ) -> None:
-        attempt(LostRun(6.0) if case.adapter == "fake/power" else _CompletedRun(6.0))
+        attempt(LostRun(6.0) if case.adapter == "fake/power" else CompletedRun(6.0))
 
     with pytest.raises(OSError, match="batch vanished"):
         main(
             ["--output", str(output)],
             data_dir=data_dir,
-            discover=lambda: Inventory(_ADAPTERS, measure),
+            discover=lambda: Inventory(ADAPTERS, measure),
             read_commit=lambda: "abc",
         )
     assert not (output / "report.json").exists()
@@ -282,7 +178,7 @@ def test_report_only_recovers_from_persisted_facts_after_a_hard_stop(
     assert "| other | other | — |" in summary
 
 
-@pytest.mark.parametrize("recover", ["report-only", "resume-from"])
+@pytest.mark.parametrize("recover", ["report-only", "resume"])
 @pytest.mark.parametrize(
     ("corruption", "diagnostic"),
     [
@@ -308,14 +204,14 @@ def test_invalid_row_journal_is_a_tool_error_not_a_usage_error(
     corruption: dict[str, object] | None,
     diagnostic: str,
 ) -> None:
-    _write_scenes(data_dir, *sorted(_FREQUENCY))
+    write_scenes(data_dir, *sorted(FREQUENCY))
     source = tmp_path / "original"
 
     def measure(_case: WallTimeCase, _data_dir: Path, _telemetry: Path) -> float:
         return 2.0
 
     def discover() -> Inventory:
-        return _inventory(_FREQUENCY, measure)
+        return make_inventory(FREQUENCY, measure)
 
     assert (
         main(
@@ -333,11 +229,10 @@ def test_invalid_row_journal_is_a_tool_error_not_a_usage_error(
         encoding="utf-8",
     )
     (source / "report.json").unlink()
-    continued = tmp_path / "continued"
     argv = (
         ["--report-only", "--output", str(source)]
         if recover == "report-only"
-        else ["--resume-from", str(source), "--output", str(continued)]
+        else ["--resume", str(source)]
     )
     with pytest.raises(ValueError, match=diagnostic):
         main(
@@ -347,10 +242,9 @@ def test_invalid_row_journal_is_a_tool_error_not_a_usage_error(
             read_commit=lambda: "abc",
         )
     assert not (source / "report.json").exists()
-    assert not continued.exists()
 
 
-@pytest.mark.parametrize("version", [{}, {"format_version": 3}], ids=["cases", "v3"])
+@pytest.mark.parametrize("version", [{}, {"format_version": 4}], ids=["cases", "v4"])
 def test_report_only_tells_legacy_batches_to_use_their_original_commit(
     tmp_path: Path, version: dict[str, int]
 ) -> None:
@@ -375,13 +269,13 @@ def test_report_only_rejects_a_journal_without_core_fields(
     tmp_path: Path,
     data_dir: Path,
 ) -> None:
-    _write_scenes(data_dir, *sorted(_FREQUENCY))
+    write_scenes(data_dir, *sorted(FREQUENCY))
     output = tmp_path / "original"
     assert (
         main(
             ["--output", str(output)],
             data_dir=data_dir,
-            discover=lambda: _inventory(_FREQUENCY, lambda *_: 2.0),
+            discover=lambda: make_inventory(FREQUENCY, lambda *_: 2.0),
             read_commit=lambda: "abc",
         )
         == 0
@@ -398,100 +292,6 @@ def test_report_only_rejects_a_journal_without_core_fields(
         main(["--report-only", "--output", str(output)])
     assert not (output / "report.json").exists()
     assert not (output / "summary.md").exists()
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        None,
-        "commit",
-        "case-inputs.json",
-        "board-profile.yaml",
-        "ftf-settings.yaml",
-        "fixture/result/demo/points/initial/library.yaml",
-    ],
-)
-def test_resume_reuses_only_matching_committed_rows_and_marks_the_first_new_run_cold(
-    tmp_path: Path,
-    data_dir: Path,
-    change: str | None,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    source = tmp_path / "original"
-    output = tmp_path / "continued"
-
-    def original(case: WallTimeCase, _data_dir: Path, _telemetry: Path) -> float:
-        if case.adapter != "fake/frequency":
-            raise KeyboardInterrupt
-        return 6.0
-
-    assert (
-        main(
-            ["--output", str(source)],
-            data_dir=data_dir,
-            discover=lambda: _inventory(_ADAPTERS, original),
-            read_commit=lambda: "abc",
-        )
-        == 3
-    )
-    (source / "report.json").unlink()  # Resume from rows, not the rendered report.
-    ran = []
-
-    def continued(case: WallTimeCase, _data_dir: Path, _telemetry: Path) -> float:
-        ran.append(case.adapter)
-        return 2.0
-
-    commit = "def" if change == "commit" else "abc"
-    if change not in {None, "commit"}:
-        assert change is not None
-        path = data_dir / change
-        path.write_bytes(path.read_bytes() + b"\n")
-    argv = ["--output", str(output), "--resume-from", str(source), "--select", "fake"]
-
-    def discover() -> Inventory:
-        return _inventory(_ADAPTERS, continued)
-
-    if change is not None:
-        with pytest.raises(SystemExit) as raised:
-            main(
-                argv,
-                data_dir=data_dir,
-                discover=discover,
-                read_commit=lambda: commit,
-            )
-        assert raised.value.code == 2
-        assert (
-            "commit differs" if change == "commit" else "input SHA-256 differs"
-        ) in capsys.readouterr().err
-        assert not ran
-        assert not output.exists()
-        return
-
-    assert (
-        main(
-            argv,
-            data_dir=data_dir,
-            discover=discover,
-            read_commit=lambda: commit,
-        )
-        == 0
-    )
-    assert ran == ["fake/power"]
-    report = json.loads((output / "report.json").read_text(encoding="utf-8"))
-    kept, measured = report["rows"]
-    assert (kept["adapter"], kept["wall_s"], kept["reused"]) == (
-        "fake/frequency",
-        6.0,
-        True,
-    )
-    assert Path(kept["case_directory"]) == source / "cases/001"
-    assert (measured["adapter"], measured["wall_s"], measured["reused"]) == (
-        "fake/power",
-        2.0,
-        False,
-    )
-    assert measured["cold_start"] is True
-    assert report["coverage"] == {"resolved": 2, "selected": 2, "manifest": 3}
 
 
 @pytest.mark.parametrize(
@@ -526,14 +326,14 @@ def test_failed_run_is_journaled_before_idle_check_and_never_timed(
     ) -> None:
         dispatched.append(case.adapter)
         if case.adapter == "fake/frequency":
-            attempt(_FailedRun(reason, lambda: check_idle(telemetry.parent)))
+            attempt(FailedRun(reason, lambda: check_idle(telemetry.parent)))
         else:
-            attempt(_CompletedRun(2.0))
+            attempt(CompletedRun(2.0))
 
     code = main(
         ["--output", str(output), "--select", selection],
         data_dir=data_dir,
-        discover=lambda: Inventory(_ADAPTERS, measure),
+        discover=lambda: Inventory(ADAPTERS, measure),
         read_commit=lambda: "abc",
     )
 
@@ -573,13 +373,13 @@ def test_summary_groups_identical_diagnostics_and_lists_each_failure_record(
         attempt: Callable[[Run | FormErrors], None],
     ) -> None:
         reason = distinct if case.adapter == "fake/power" else shared
-        attempt(_FailedRun(reason, lambda: True))
+        attempt(FailedRun(reason, lambda: True))
 
     assert (
         main(
             ["--output", str(output)],
             data_dir=data_dir,
-            discover=lambda: Inventory(_ADAPTERS, measure),
+            discover=lambda: Inventory(ADAPTERS, measure),
             read_commit=lambda: "abc",
         )
         == 0
@@ -597,48 +397,6 @@ def test_summary_groups_identical_diagnostics_and_lists_each_failure_record(
         assert f"`{row['adapter']}`" in group
         assert f"`{record.as_posix()}`" in group
         assert json.loads((output / record).read_text())["reason"] == row["reason"]
-
-
-def test_resume_keeps_a_failed_run_and_its_original_diagnostic_without_retrying(
-    tmp_path: Path, data_dir: Path
-) -> None:
-    source, resumed = tmp_path / "source", tmp_path / "resumed"
-
-    def measure(
-        _case: WallTimeCase,
-        _data_dir: Path,
-        _telemetry: Path,
-        attempt: Callable[[Run | FormErrors], None],
-    ) -> None:
-        attempt(_FailedRun("ValueError('bad pulse')", lambda: True))
-
-    def run_at(output: Path, discover: Callable[[], Inventory], *options: str) -> int:
-        return main(
-            ["--output", str(output), "--select", "fake/frequency", *options],
-            data_dir=data_dir,
-            discover=discover,
-            read_commit=lambda: "abc",
-        )
-
-    assert run_at(source, lambda: Inventory(_FREQUENCY, measure)) == 0
-
-    def no_retry(*_args: object) -> None:
-        pytest.fail("an already resolved Run must not be prepared")
-
-    assert (
-        run_at(
-            resumed,
-            lambda: Inventory(_FREQUENCY, no_retry),
-            "--resume-from",
-            str(source),
-        )
-        == 0
-    )
-    [row] = json.loads((resumed / "report.json").read_text())["rows"]
-    assert row["status"] == "run_failed" and row["reused"] is True
-    diagnostic = resumed / row["case_directory"] / row["failure_record"]
-    assert diagnostic.is_relative_to(source)
-    assert json.loads(diagnostic.read_text())["reason"] == "ValueError('bad pulse')"
 
 
 @pytest.mark.parametrize("seconds", ["179.9", "nan", "inf", "-inf", "2147483.648"])
@@ -678,7 +436,7 @@ def test_main_selects_exact_experiment(tmp_path: Path, data_dir: Path) -> None:
                 str(output),
             ],
             data_dir=data_dir,
-            discover=lambda: _inventory(_ADAPTERS, measure),
+            discover=lambda: make_inventory(ADAPTERS, measure),
             read_commit=lambda: "abc",
         )
         == 0
@@ -690,7 +448,7 @@ def test_main_selects_exact_experiment(tmp_path: Path, data_dir: Path) -> None:
 def test_main_selects_scenes_before_adapter_families_and_keeps_same_adapter_runs(
     tmp_path: Path, data_dir: Path
 ) -> None:
-    _write_scenes(
+    write_scenes(
         data_dir,
         {
             "scene_id": "fake",
@@ -716,7 +474,7 @@ def test_main_selects_scenes_before_adapter_families_and_keeps_same_adapter_runs
             main(
                 ["--output", str(output), *args],
                 data_dir=data_dir,
-                discover=lambda: _inventory(_ADAPTERS, measure),
+                discover=lambda: make_inventory(ADAPTERS, measure),
                 read_commit=lambda: "abc",
             )
             == 0
@@ -724,120 +482,18 @@ def test_main_selects_scenes_before_adapter_families_and_keeps_same_adapter_runs
         report = json.loads((output / "report.json").read_text())
         return [(row["scene_id"], row["adapter"]) for row in report["rows"]]
 
-    source = tmp_path / "exact"
-    assert run(source, "--select", "fake") == [("fake", "fake/frequency")]
-    assert run(tmp_path / "all", "--resume-from", str(source)) == [
+    assert run(tmp_path / "exact", "--select", "fake") == [("fake", "fake/frequency")]
+    assert run(tmp_path / "all") == [
         ("fake", "fake/frequency"),
         ("wide", "fake/frequency"),
     ]
-    assert seen == [("fake/frequency", 3), ("fake/frequency", 9)]
-
-
-def test_stale_scene_is_unmeasured_and_resume_retries_it_after_adapter_returns(
-    tmp_path: Path, data_dir: Path
-) -> None:
-    stale, active = "old-scout", "second-scout"
-    _write_scenes(
-        data_dir,
-        {"scene_id": stale, "adapter": "scan/retired", "basis": "kept workload"},
-        {"scene_id": active, "adapter": "scan/current", "basis": "live workload"},
-    )
-    seen: list[str] = []
-
-    def measure(case: WallTimeCase, _inputs: Path, _telemetry: Path) -> float:
-        seen.append(case.adapter)
-        return 2.0
-
-    source, continued = tmp_path / "source", tmp_path / "continued"
-
-    def run(output: Path, adapters: tuple[str, ...], *args: str) -> int:
-        return main(
-            ["--output", str(output), "--select", "scan", *args],
-            data_dir=data_dir,
-            discover=lambda: _inventory(dict.fromkeys(adapters), measure),
-            read_commit=lambda: "abc",
-        )
-
-    assert run(source, ("scan/current",)) == 3
-    assert seen == ["scan/current"]
-    report_path = source / "report.json"
-    report = json.loads(report_path.read_text())
-    missing, measured = report["rows"]
-    assert (missing["scene_id"], missing["adapter"], missing["status"]) == (
-        stale,
-        "scan/retired",
-        "missing_adapter",
-    )
-    assert "scan/retired" in missing["reason"] and "manifest" in missing["reason"]
-    assert missing["started_at"] is None and missing["wall_s"] is None
-    assert missing["wall_s_lower_bound"] is None and missing["case_directory"] is None
-    assert measured["wall_s"] == 2.0
-    assert report["coverage"] == {"resolved": 1, "selected": 2, "manifest": 2}
-    report_path.unlink()
-    assert (
-        main(
-            ["--report-only", "--output", str(source)],
-            data_dir=tmp_path / "absent",
-            discover=lambda: pytest.fail("report-only must not load the registry"),
-        )
-        == 3
-    )
-    assert json.loads(report_path.read_text()) == report
-
-    assert (
-        run(continued, ("scan/current", "scan/retired"), "--resume-from", str(source))
-        == 0
-    )
-    assert seen == ["scan/current", "scan/retired"]
-    retried, reused = json.loads((continued / "report.json").read_text())["rows"]
-    assert (retried["scene_id"], retried["reused"]) == (stale, False)
-    assert (reused["scene_id"], reused["reused"]) == (active, True)
-
-
-def test_main_reports_known_ftf_exclusions_without_trying_run(
-    tmp_path: Path, data_dir: Path
-) -> None:
-    _write_scenes(
-        data_dir,
-        "fake/frequency",
-        {
-            "scene_id": "fake/jpa",
-            "adapter": "fake/jpa",
-            "basis": "pump scan",
-            "ftf_exclusion": "FTF has no JPA pump device",
-        },
-    )
-
-    def measure(case: WallTimeCase, _data_dir: Path, _telemetry: Path) -> float:
-        if case.adapter == "fake/jpa":
-            pytest.fail("the known FTF-excluded adapter was sent to Run")
-        return 4.0
-
-    output = tmp_path / "output"
-    assert (
-        main(
-            ["--output", str(output)],
-            data_dir=data_dir,
-            discover=lambda: _inventory(_FREQUENCY | {"fake/jpa"}, measure),
-            read_commit=lambda: "abc",
-        )
-        == 0
-    )
-    report = json.loads((output / "report.json").read_text(encoding="utf-8"))
-    measured, excluded = report["rows"]
-    assert measured["wall_s"] == 4.0
-    assert excluded["status"] == "not_runnable"
-    assert excluded["reason"] == "FTF has no JPA pump device"
-    assert excluded["wall_s"] is None
-    assert "FTF has no JPA pump device" in (output / "summary.md").read_text(
-        encoding="utf-8"
-    )
+    assert seen == [("fake/frequency", 3), ("fake/frequency", 3), ("fake/frequency", 9)]
 
 
 def test_select_merges_family_with_overlapping_exact_scene(
     tmp_path: Path, data_dir: Path
 ) -> None:
-    _write_scenes(
+    write_scenes(
         data_dir,
         "narrow",
         {
@@ -862,7 +518,7 @@ def test_select_merges_family_with_overlapping_exact_scene(
         main(
             ["--select", "wide", "--select", "scan", "--output", str(output)],
             data_dir=data_dir,
-            discover=lambda: _inventory(
+            discover=lambda: make_inventory(
                 {"scan/frequency", "scan/power", "narrow"}, measure
             ),
             read_commit=lambda: "abc",
@@ -875,7 +531,7 @@ def test_select_merges_family_with_overlapping_exact_scene(
 def test_main_retains_unresolved_form_fields_and_slots_in_their_row(
     tmp_path: Path, data_dir: Path
 ) -> None:
-    _write_scenes(data_dir, "fake/blocked", "fake/frequency")
+    write_scenes(data_dir, "fake/blocked", "fake/frequency")
 
     def measure(
         case: WallTimeCase, _data_dir: Path, _telemetry: Path
@@ -894,7 +550,7 @@ def test_main_retains_unresolved_form_fields_and_slots_in_their_row(
         main(
             ["--output", str(output)],
             data_dir=data_dir,
-            discover=lambda: _inventory(_FREQUENCY | {"fake/blocked"}, measure),
+            discover=lambda: make_inventory(FREQUENCY | {"fake/blocked"}, measure),
             read_commit=lambda: "abc",
         )
         == 0
@@ -917,7 +573,7 @@ def test_main_retains_unresolved_form_fields_and_slots_in_their_row(
 def test_main_propagates_non_experiment_failures(
     tmp_path: Path, data_dir: Path, failure: str, expected: type[Exception]
 ) -> None:
-    _write_scenes(data_dir, *sorted(_FREQUENCY))
+    write_scenes(data_dir, *sorted(FREQUENCY))
 
     def measure(_case: WallTimeCase, _data_dir: Path, telemetry: Path) -> float:
         if failure == "setup":
@@ -935,7 +591,7 @@ def test_main_propagates_non_experiment_failures(
         main(
             ["--output", str(output)],
             data_dir=data_dir,
-            discover=lambda: _inventory(_FREQUENCY, measure),
+            discover=lambda: make_inventory(FREQUENCY, measure),
             read_commit=lambda: "abc",
         )
     assert not (output / "report.json").exists()
@@ -944,7 +600,7 @@ def test_main_propagates_non_experiment_failures(
 def test_main_keeps_run_wall_when_telemetry_is_missing(
     tmp_path: Path, data_dir: Path
 ) -> None:
-    _write_scenes(data_dir, *sorted(_FREQUENCY))
+    write_scenes(data_dir, *sorted(FREQUENCY))
     output = tmp_path / "output"
 
     def measure(_case: WallTimeCase, _data_dir: Path, _telemetry: Path) -> float:
@@ -954,7 +610,7 @@ def test_main_keeps_run_wall_when_telemetry_is_missing(
         main(
             ["--output", str(output)],
             data_dir=data_dir,
-            discover=lambda: _inventory(_FREQUENCY, measure),
+            discover=lambda: make_inventory(FREQUENCY, measure),
             read_commit=lambda: "abc",
         )
         == 0
