@@ -13,6 +13,7 @@ from zcu_tools.progress_bar import make_pbar
 
 from .identifiability import FitCorrelation, calculate_fit_correlation
 from .loss import least_squares_cost, reduced_chi2_from_cost
+from .weights import FluxResidualWeighting, build_flux_residual_weights
 
 type Bounds = Mapping[str, tuple[float, float]]
 type RobustLoss = Literal["linear", "soft_l1", "huber", "cauchy", "arctan"]
@@ -43,6 +44,8 @@ class FitOptions(TypedDict, total=False):
     """Parameters to hold at init; none by default."""
     loss: RobustLoss
     """Loss of scipy.optimize.least_squares; "linear" by default."""
+    weighting: FluxResidualWeighting | None
+    """How crowded fluxes share weight; every sample counts fully by default."""
     max_nfev: int | None
     """Most model evaluations before giving up; scipy decides by default."""
 
@@ -76,17 +79,15 @@ def fit_noise(
     residual: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     observed: pd.DataFrame,
     init: Mapping[str, float],
-    *,
-    observation_count: float,
     **options: Unpack[FitOptions],
 ) -> NoiseFit:
     """Minimize residual(model(values)) over the logarithm of every free parameter.
 
-    init names every parameter with a positive start value. observed supplies the
-    measured columns of the result table. observation_count is the effective
-    number of independent samples for reduced chi2 and standard errors. options
-    are the FitOptions. A parameter missing from init, or a start value outside
-    its range, raises ValueError; an unknown option raises TypeError.
+    init names every parameter with a positive start value. residual returns each
+    sample's deviation in units of its error; weighting then scales it. observed
+    supplies the measured columns of the result table, including flux. options are
+    the FitOptions. A parameter missing from init, or a start value outside its
+    range, raises ValueError; an unknown option raises TypeError.
     """
     # Python itself lets a misspelled name through **options.
     misspelled = options.keys() - FitOptions.__annotations__.keys()
@@ -95,6 +96,14 @@ def fit_noise(
     start = {name: float(value) for name, value in init.items()}
     fixed, given = tuple(options.get("fixed", ())), dict(options.get("bounds") or {})
     max_nfev = options.get("max_nfev")
+    weights = build_flux_residual_weights(
+        observed["flux"].to_numpy(np.float64), options.get("weighting")
+    )
+    observation_count = weights.effective_observation_count
+
+    def weigh(modelled: NDArray[np.float64]) -> NDArray[np.float64]:
+        return residual(modelled) * weights.residual_weights
+
     unknown = (set(fixed) | set(given)) - set(start)
     if unknown:
         raise ValueError(
@@ -122,7 +131,7 @@ def fit_noise(
 
         def residual_at(logs: NDArray[np.float64]) -> NDArray[np.float64]:
             bar.update()
-            weighted = residual(model(values_at(logs)))
+            weighted = weigh(model(values_at(logs)))
             # The optimizer rejects non-finite residuals; a huge one makes it step back.
             return np.where(np.isfinite(weighted).all(), weighted, 1e12)
 
@@ -156,7 +165,7 @@ def fit_noise(
             stderr[name] = values[name] * log_std if np.isfinite(log_std) else None
 
     modelled = model(values)
-    residuals = residual(modelled)
+    residuals = weigh(modelled)
     return NoiseFit(
         values=values,
         stderr=stderr,

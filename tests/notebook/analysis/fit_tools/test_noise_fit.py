@@ -7,9 +7,15 @@ import numpy as np
 import pandas as pd
 import pytest
 from numpy.typing import NDArray
-from zcu_tools.notebook.analysis.fit_tools import FitOptions, NoiseFit, fit_noise
+from zcu_tools.notebook.analysis.fit_tools import (
+    FitOptions,
+    FluxResidualWeighting,
+    NoiseFit,
+    fit_noise,
+)
 
 X = np.linspace(1.0, 5.0, 9)
+FLUX = np.array([0.1] * 6 + [0.3, 0.5, 0.7])  # crowded in the first of four bins
 SCATTER = np.array([0.1, -0.1, 0.05, 0.0, -0.05, 0.1, -0.1, 0.0, 0.05])
 
 
@@ -28,9 +34,8 @@ def fit_line(
     return fit_noise(
         model,
         lambda y: y - observed,
-        pd.DataFrame({"x": X, "y": observed}),
+        pd.DataFrame({"flux": FLUX, "y": observed}),
         init,
-        observation_count=X.size,
         **options,
     )
 
@@ -46,6 +51,18 @@ def test_single_parameter_matches_the_closed_form_estimate() -> None:
     assert fit.success and fit.at_bounds == ()
     np.testing.assert_allclose(fit.table["model"], slope * X, rtol=1e-6)
     np.testing.assert_allclose(fit.table["residual"], fit.table["model"] - y)
+
+
+def test_crowded_fluxes_share_the_weight_of_one_bin() -> None:
+    weighting = FluxResidualWeighting(mode="equal_flux_bin", bin_count=4)
+    fit = fit_line({"slope": 1.0}, weighting=weighting)
+    y = 3.0 * X + SCATTER
+    weight = np.where(FLUX == 0.1, 1 / 6, 1.0)
+    slope = np.sum(weight * X * y) / np.sum(weight * X**2)
+    assert fit.values["slope"] == pytest.approx(slope, rel=1e-6)
+    residual = np.sqrt(weight) * (slope * X - y)
+    np.testing.assert_allclose(fit.table["residual"], residual, atol=1e-6)
+    assert fit.reduced_chi2 == pytest.approx(np.sum(residual**2) / (4 - 1), rel=1e-6)
 
 
 def test_fixed_parameters_keep_their_value_and_have_no_uncertainty() -> None:

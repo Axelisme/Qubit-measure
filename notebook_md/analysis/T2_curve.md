@@ -24,397 +24,226 @@ jupyter:
     version: 3.13.11
 ---
 
-# T2 Curve
+# T2 curve
 
 **Readers:** operator, lab-author. Fit T2 echo samples with T1, flux-noise and photon-shot-noise contributions.
+
+The notebook reads the files of one entry: the fit exported by the Fluxdep GUI,
+the sample records and, when they exist, the fit exported by the Dispersive GUI
+and the T1 fit saved by [T1 curve](T1_curve.md). Without a Dispersive fit it
+leaves photon shot noise out. Without a T1 fit it draws 2·T1 from the samples.
 
 Model:
 
 `1/T2e = 1/(2*T1) + sqrt(ln 2) * A_phi * |domega01/dPhi| + n_th * kappa * chi^2/(kappa^2 + chi^2)`.
+
+The fit always subtracts the measured T1, never the T1 model.
 
 # Import
 
 ```python
 %load_ext autoreload
 
+import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from IPython.display import display
-from zcu_tools.resources.qubit_params import QubitParams
 from zcu_tools.analysis.flux import DevicePeriod, FluxFrame
 from zcu_tools.resources.record_table import flux_from_frame
 
 %autoreload 2
+import zcu_tools.notebook.analysis.fit_tools as zfit
+import zcu_tools.notebook.analysis.t1_curve as zt1
 import zcu_tools.notebook.analysis.t2_curve as zt2
-from zcu_tools.notebook.analysis.fit_tools import (
-    add_device_axis,
-    correct_flux_from_f01,
-    find_weak_parameters,
-    make_weak_parameter_table,
-    plot_fit_correlation,
-)
 ```
 
-# Project
+# Read the entry
+
+`kappa` is the resonator linewidth κ/(2π). No file stores it, so type it here.
 
 ```python
-chip_name = "Q12_2D[7]"
-qub_name = "Q4"
-result_dir = f"../../result/{chip_name}/{qub_name}"
-samples_filename = "samples.csv"
-image_dir = None
-figure_paths = {}
+entry = Path("../../result/Q12_2D7")
+qubit = "Q4"
+image_dir = entry / "image" / "t2_curve" / qubit
+image_dir.mkdir(parents=True, exist_ok=True)
+
+fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
+
+resonator = None
+path = entry / "dispersive" / f"{qubit}.json"
+if path.exists():
+    dispersive = json.loads(path.read_text())["params"]
+    resonator = {"bare_rf": dispersive["bare_rf"], "g": dispersive["g"], "kappa": 14.8e-3}  # GHz
+
+t1_fit = None
+path = entry / "t1_curve" / f"{qubit}.json"
+if path.exists():
+    t1_fit = json.loads(path.read_text())["params"]
+
+print("EJ, EC, EL =", params, "GHz")
+print("resonator =", resonator)
+print("T1 fit =", t1_fit)
 ```
 
-# Read samples and choose flux
+# Samples and flux
 
-The author reads the CSV and supplies one normalized flux value per row.
-`flux_from_frame` is an independent option for reconstructing flux from the
-record's dotted offset, periods and device values. To use another coordinate source, replace
-that call with your own row-aligned array.
+Column names and units are listed in
+[sample columns](../../lib/zcu_tools/resources/record_table/README.md#樣本欄名).
+Rows recorded before the flux calibration have no flux and drop out of the window below.
+To supply another flux source, assign your own `samples["flux"]`.
 
 ```python
-samples = pd.read_csv(Path(result_dir) / samples_filename)
-params = QubitParams(Path(result_dir) / "params.json", readonly=True).require_fluxdep_fit()
+samples = pd.read_json(entry / "records/components" / f"{qubit}.jsonl", lines=True)
+samples = samples.drop_duplicates("run_id", keep="last")
 
 fallback_frame = None
-# For rows without a frame, explicitly choose the unit and frame:
-# fallback_frame = FluxFrame(
-#     offset=-params.flux_int / params.flux_period,
-#     devices={"bias_device": DevicePeriod(params.flux_period, "A")},
-# )
-fluxs = flux_from_frame(
-    samples, fallback_frame=fallback_frame
-)
+# For rows without a calibration, choose one explicitly. Units must match the record:
+# fallback_frame = FluxFrame(0.1, {"bias_device": DevicePeriod(8.2e-3, "A")})
+samples["flux"] = flux_from_frame(samples, fallback_frame=fallback_frame)
+print(len(samples), "rows,", int(samples["flux"].isna().sum()), "without flux")
 ```
 
 # Optional f01 correction
 
-Choose whether to correct before analysis. Missing observed frequencies use
-model f01 at the supplied flux. This tool reports its own corrections;
-analysis stages do not infer this preprocessing history.
+Move each flux to where the model f01 matches the measured one. Rows without
+`freq_mhz` keep their flux.
 
 ```python
 apply_f01_correction = False
-max_abs_flux_correction = 0.03
 
 if apply_f01_correction:
-    observed_ghz = (
-        1e-3 * samples["freq_mhz"].to_numpy(dtype=np.float64)
-        if "freq_mhz" in samples.columns else None
+    measured = samples["flux"].notna() & samples["freq_mhz"].notna()
+    correction = zfit.correct_flux_from_f01(
+        samples.loc[measured, "flux"].to_numpy(),
+        1e-3 * samples.loc[measured, "freq_mhz"].to_numpy(),
+        params,
+        max_abs_flux_correction=0.03,
     )
-    correction = correct_flux_from_f01(
-        fluxs, observed_ghz, params.params,
-        max_abs_flux_correction=max_abs_flux_correction,
-    )
-    display(pd.DataFrame({
-        "author flux": correction.raw_fluxs,
-        "corrected flux": correction.corrected_fluxs,
-        "accepted": correction.accepted,
-        "applied correction": correction.applied_flux_corrections,
-    }))
-    fluxs = correction.corrected_fluxs
+    print("skipped", correction.skipped_count, "of", int(measured.sum()))
+    samples.loc[measured, "flux"] = correction.corrected_fluxs
 ```
 
-# Load analysis inputs
+# Pair T1 with T2
+
+A workflow writes T1 and T2 of one flux in one row. Single Runs write them in
+separate rows, so join rows whose flux agrees to 1e-4 Φ0 and take the first
+value of each column. Fluxes that differ by a whole period are equivalent;
+shift each one into the window first.
 
 ```python
-ctx = zt2.load_t2_curve_context(
-    result_dir=result_dir,
-    samples_filename=samples_filename,
-    fluxs=fluxs,
-    image_dir=image_dir,
-)
-display(ctx.params_table)
-display(ctx.samples_preview)
+window = (0.49, 0.53)
+max_relative_error = 0.5
+
+samples["flux"], _, inside = zfit.align_flux_to_window(samples["flux"].to_numpy(), window)
+columns = ["flux", "t1_us", "t1_err_us", "t2e_us", "t2e_err_us"]
+pairs = samples[inside].groupby(samples["flux"].round(4), as_index=False)[columns].first()
+t2 = pairs[
+    (pairs["t2e_us"] < 2 * pairs["t1_us"])  # also drops a flux without T1 or T2
+    & ~(pairs["t2e_err_us"] >= max_relative_error * pairs["t2e_us"])
+]
+print(len(t2), "of", int(pairs["t2e_us"].notna().sum()), "T2 fluxes selected")
+display(pairs)
+
+fig, ax = zt2.plot_t2(pairs)
+# Add the bias of one device on top:
+# frame = fluxdep["flux"]
+# devices = {name: DevicePeriod(period, frame["unit"][name]) for name, period in frame["period"].items()}
+# zfit.add_device_axis(ax, FluxFrame(frame["offset"], devices), device_name="bias_device")
+fig.savefig(image_dir / "T2e_vs_flux.png")
 ```
 
-# Optional device-value axis
+# Probe flux noise
 
-Normalized-flux plots do not need a device frame. Enable this only when you
-want a second axis in the chosen device's A, V or native unit. The frame maps
-zero flux to `flux_int`; it does not choose a device or read hardware.
+Flux noise alone explains every sample with its own `A_phi`. The median is a
+start value for the fit. Pass `known={"n_th": 1e-3}` with `resonator=resonator`
+to subtract a known photon number first.
 
 ```python
-show_device_axis = False
-device_axis_name = "bias_device"
-device_axis_frame = None
-if show_device_axis:
-    device_axis_frame = FluxFrame(
-        offset=-params.flux_int / params.flux_period,
-        devices={device_axis_name: DevicePeriod(params.flux_period, "A")},
-    )
+flux_probe = zt2.probe_t2(t2, params, "A_phi")
+init = {"A_phi": flux_probe["A_phi"].median()}
+print(f"A_phi = {init['A_phi']:.3e} Phi0/sqrt(Hz), at most {flux_probe['A_phi'].max():.3e}")
+
+fig, _ = zt2.plot_t2_probe(flux_probe, "A_phi", init["A_phi"])
+fig.savefig(image_dir / "Gamma_phi_vs_flux_sensitivity.png")
 ```
 
-# Select measurement rows
+# Probe photon shot noise
+
+Away from half flux, flux noise passes for photons. So start from the smallest
+`n_th`, and compare it with the sample next to half flux.
 
 ```python
-cal = zt2.calibrate_t2_flux(ctx)
-display(cal.summary_table)
+if resonator is not None:
+    photon_probe = zt2.probe_t2(t2, params, "n_th", resonator=resonator)
+    init["n_th"] = photon_probe["n_th"].min()
+    half = t2.loc[(t2["flux"] - 0.5).abs().idxmin()]
+    print(f"n_th = {init['n_th']:.3e}")
+
+    fig, _ = zt2.plot_t2_probe_flux(photon_probe, "n_th", init["n_th"])
+    fig.savefig(image_dir / "n_th_vs_flux.png")
+    fig, _ = zt2.plot_t2_photon_limit(half, params, resonator)
+    fig.savefig(image_dir / "T2e_thermal_photon_limit.png")
 ```
 
-# Fit Window
+# Combined fit
+
+`init` names the mechanisms to include; remove one with `init.pop("n_th")`.
+A name in `at_bounds` means the result is the bound, not a fit.
 
 ```python
-analysis_flux_range = (0.49, 0.53)
-max_rel_t2e_err = 0.5
-use_weighted_points_only = False
-
-T1_error_policy = zt2.MeasurementErrorPolicy(
-    nan_policy="bin_median",
-    fallback_error=1.0,
-)
-T2e_error_policy = zt2.MeasurementErrorPolicy(
-    nan_policy="bin_median",
-    absolute_floor=0.2,
-    relative_floor=0.05,
-)
-flux_weighting = zt2.FluxResidualWeighting(
-    mode="equal_flux_bin",
-    bin_width=0.002,
-    origin=analysis_flux_range[0],
-)
-```
-
-```python
-data = zt2.prepare_t2_dephasing_data(
-    cal,
-    analysis_flux_range=analysis_flux_range,
-    max_rel_t2e_err=max_rel_t2e_err,
-    use_weighted_points_only=use_weighted_points_only,
-)
-```
-
-```python
-fig, _ = zt2.plot_t2_flux_calibration(data)
-figure_paths["flux_calibration"] = zt2.save_t2_curve_figure(
-    fig, ctx, "flux_calibration.png"
-)
-
-fig, ax = zt2.plot_t2_dephasing_data(data)
-if device_axis_frame is not None:
-    add_device_axis(ax, device_axis_frame, device_name=device_axis_name)
-figure_paths["t2e_vs_flux"] = zt2.save_t2_curve_figure(fig, ctx, "T2e_vs_flux.png")
-```
-
-```python
-display(data.summary_table)  # observed/model f01 and integer branch shifts
-```
-
-# Flux-Noise-Only Probe
-
-```python
-readout_kappa_over_2pi_mhz = 14.75412896809815
-
-flux_assumed_n_th = 0.0
-flux_probe_statistic = "median"
-flux_A_phi_init = None
-flux_A_phi_bounds = None
-flux_probe_min_sensitivity_fraction = 1e-3
-```
-
-```python
-flux_probe = zt2.analyze_flux_noise_limit(
-    data,
-    readout_kappa_over_2pi_mhz=readout_kappa_over_2pi_mhz,
-    assumed_n_th=flux_assumed_n_th,
-    A_phi_init=flux_A_phi_init,
-    A_phi_bounds=flux_A_phi_bounds,
-    statistic=flux_probe_statistic,
-    min_sensitivity_fraction=flux_probe_min_sensitivity_fraction,
-    T1_error_policy=T1_error_policy,
-    T2_error_policy=T2e_error_policy,
-    flux_weighting=flux_weighting,
-    residual_mode="gamma",
-    loss="linear",
+bounds = {"A_phi": (1e-8, 1e-4), "n_th": (1e-8, 1e-1)}
+fit = zt2.fit_t2(
+    t2,
+    params,
+    init,
+    resonator=resonator,
+    bounds={name: bounds[name] for name in init},
+    # fixed=("n_th",),
+    t1_errors=zt2.MeasurementErrorPolicy(nan_policy="bin_median", fallback_error=1.0),  # us
+    t2_errors=zt2.MeasurementErrorPolicy(
+        nan_policy="bin_median",
+        absolute_floor=0.2,  # us
+        relative_floor=0.05,
+    ),
+    weighting=zt2.FluxResidualWeighting(
+        mode="equal_flux_bin", bin_width=0.002, origin=window[0]
+    ),
     max_nfev=10000,
-    progress=True,
 )
-```
-
-```python
-print(f"A_phi probe = {1e6 * flux_probe.A_phi_fit:.3f} uPhi0/sqrtHz")
-print(f"A_phi pointwise upper = {1e6 * flux_probe.A_phi_upper:.3f} uPhi0/sqrtHz")
-
-fig, _ = zt2.plot_flux_noise_probe(flux_probe)
-figure_paths["flux_noise_probe"] = zt2.save_t2_curve_figure(
-    fig, ctx, "Gamma_phi_vs_flux_sensitivity.png"
-)
-```
-
-# Photon-Shot-Noise-Only Probe
-
-```python
-photon_assumed_A_phi = 0.0
-photon_probe_statistic = "min"
-photon_n_th_init = None
-photon_n_th_bounds = None
-thermal_probe_n_th = (0.0, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2)
-```
-
-```python
-photon_probe = zt2.analyze_photon_shot_noise_limit(
-    data,
-    readout_kappa_over_2pi_mhz=readout_kappa_over_2pi_mhz,
-    assumed_A_phi=photon_assumed_A_phi,
-    n_th_init=photon_n_th_init,
-    n_th_bounds=photon_n_th_bounds,
-    statistic=photon_probe_statistic,
-    thermal_probe_n_th=thermal_probe_n_th,
-    T1_error_policy=T1_error_policy,
-    T2_error_policy=T2e_error_policy,
-    flux_weighting=flux_weighting,
-    residual_mode="gamma",
-    loss="linear",
-    max_nfev=10000,
-    progress=True,
-)
-```
-
-```python
-if photon_probe is None:
-    print("photon shot noise disabled: missing dispersive inputs")
-else:
-    print(f"n_th probe = {photon_probe.n_th_init:.3e}")
-    print(f"n_th photon-only fit = {photon_probe.n_th_fit:.3e}")
-    print(f"half-flux equivalent n_th = {photon_probe.thermal.half_equivalent_n_th:.3e}")
-
-    fig, _ = zt2.plot_photon_shot_noise_probe(photon_probe)
-    figure_paths["photon_shot_noise_probe"] = zt2.save_t2_curve_figure(
-        fig, ctx, "T2e_thermal_photon_limit.png"
-    )
-
-    fig, _ = zt2.plot_nth_limit_vs_flux(photon_probe)
-    figure_paths["n_th_vs_flux"] = zt2.save_t2_curve_figure(fig, ctx, "n_th_vs_flux.png")
-```
-
-# Combined Fit
-
-```python
-active_mechanisms = (
-    ("flux_noise", "photon_shot_noise")
-    if ctx.photon_shot_noise_enabled else ("flux_noise",)
-)
-fixed_mechanisms = ()
-
-fit_A_phi_override = None
-fit_n_th_override = None
-
-residual_mode = "gamma"
-loss = "linear"
-max_nfev = 10000
-```
-
-```python
-fit_init = zt2.make_t2_fit_init(
-    active_mechanisms=active_mechanisms,
-    flux_probe=flux_probe,
-    photon_probe=photon_probe,
-    A_phi=fit_A_phi_override,
-    n_th=fit_n_th_override,
-)
-fit_bounds = zt2.make_t2_fit_bounds(
-    fit_init,
-    factor=1000.0,
-    A_phi_lower_floor=1e-8,
-    n_th_lower_floor=1e-8,
-    A_phi_upper_cap=1e-4,
-    n_th_upper_cap=1e-1,
-)
-fixed = zt2.mechanisms_to_fixed_params(fixed_mechanisms)
-```
-
-```python
-combined_fit = zt2.fit_t2_curve(
-    data,
-    readout_kappa_over_2pi_mhz=readout_kappa_over_2pi_mhz,
-    init=fit_init,
-    bounds=fit_bounds,
-    fixed=fixed,
-    residual_mode=residual_mode,
-    loss=loss,
-    max_nfev=max_nfev,
-    progress=True,
-    T1_error_policy=T1_error_policy,
-    T2_error_policy=T2e_error_policy,
-    flux_weighting=flux_weighting,
-)
-
-print(zt2.t2_parameter_text(combined_fit.fit_result))
-print("fixed =", combined_fit.fit_result.fixed)
-print("free =", combined_fit.fit_result.free)
-print("flux weighting =", combined_fit.fit_result.flux_weights.mode)
-print(
-    "effective flux bins =",
-    f"{combined_fit.fit_result.flux_weights.effective_observation_count:g}",
-)
+print(fit.message, "| reduced chi2 =", fit.reduced_chi2)
+print("fixed =", fit.fixed, "| at bounds =", fit.at_bounds)
+display(pd.DataFrame({"value": fit.values, "stderr": fit.stderr}))
+display(fit.table)
 ```
 
 # Identifiability
 
-Covariance uses natural-log free parameters in `fit_result.free` order.
-The table flags |correlation| > 0.95 or σ(ln p) > 1 and lists each reason.
-Fixed and inactive parameters are not in the matrix.
+The matrix uses the natural logarithm of the free parameters.
+The table lists parameters with |correlation| > 0.95 or σ(ln p) > 1 and why.
+A standard error of `None` means the samples do not constrain the parameter.
 
 ```python
-correlation = combined_fit.fit_result.correlation
-if correlation is None:
-    print("No correlation matrix is available.")
+if fit.correlation is not None:
+    fig, _ = zfit.plot_fit_correlation(fit.correlation)
+    fig.savefig(image_dir / "T2_correlation.png", bbox_inches="tight")
+display(zfit.make_weak_parameter_table(zfit.find_weak_parameters(fit.correlation)))
+```
+
+# Model curves
+
+Each curve is the T2 that one mechanism alone would allow.
+
+```python
+grid = np.linspace(*window, 1000)
+if t1_fit is not None:
+    t1_line = zt1.t1_curves(params, t1_fit, grid, purcell=resonator)["t1_us"].to_numpy()
 else:
-    print("Jacobian rank =", correlation.rank)
-    print("Column-normalized condition number =", correlation.condition_number)
-    fig, _ = plot_fit_correlation(correlation)
-    figure_paths["correlation"] = zt2.save_t2_curve_figure(
-        fig, ctx, "T2_correlation.png", bbox_inches="tight"
-    )
-
-weak_parameters = find_weak_parameters(correlation)
-display(make_weak_parameter_table(weak_parameters))
-```
-
-# Channel Curves
-
-```python
-t_flux_count = 1000
-plot_flux_range = analysis_flux_range
-use_t1_curve_fit = True
-```
-
-```python
-channel_analysis = zt2.build_t2_channel_curves(
-    combined_fit,
-    t_flux_count=t_flux_count,
-    flux_range=plot_flux_range,
-    use_t1_curve_fit=use_t1_curve_fit,
-)
-```
-
-```python
-fig, ax = zt2.plot_t2_channel_analysis(channel_analysis)
-if device_axis_frame is not None:
-    add_device_axis(ax, device_axis_frame, device_name=device_axis_name)
-figure_paths["channel_overlay"] = zt2.save_t2_curve_figure(
-    fig, ctx, "T2e_flux_noise_fit.png", bbox_inches="tight"
-)
-```
-
-# Result Object
-
-```python
-analysis = zt2.collect_t2_curve_result(
-    context=ctx,
-    calibration=cal,
-    data=data,
-    flux_probe=flux_probe,
-    photon_probe=photon_probe,
-    combined_fit=combined_fit,
-    channel_analysis=channel_analysis,
-    figure_paths=figure_paths,
-)
-```
-
-```python
-analysis.figure_paths
+    measured = t2.sort_values("flux")
+    t1_line = np.interp(grid, measured["flux"], measured["t1_us"])
+curves = zt2.t2_curves(params, fit.values, grid, t1_line, resonator=resonator)
+fig, _ = zt2.plot_t2(t2, curves, text=zt1.parameter_text(fit.values))
+fig.savefig(image_dir / "T2e_flux_noise_fit.png", bbox_inches="tight")
 ```

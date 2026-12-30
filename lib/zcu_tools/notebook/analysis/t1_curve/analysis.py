@@ -15,7 +15,6 @@ from scipy.optimize import minimize
 
 from zcu_tools.notebook.analysis.fit_tools import (
     FitOptions,
-    FluxResidualWeighting,
     MeasurementErrorPolicy,
     NoiseFit,
     Resonator,
@@ -264,7 +263,6 @@ def fit_t1(
     *,
     purcell: Resonator | None = None,
     errors: MeasurementErrorPolicy | None = None,
-    weighting: FluxResidualWeighting | None = None,
     **options: Unpack[FitOptions],
 ) -> NoiseFit:
     """Fit the multilevel T1 model to every sample, in log T1.
@@ -272,10 +270,10 @@ def fit_t1(
     init gives Temp and a start value for each mechanism to include: Q_cap,
     x_qp, Q_ind. Temp may also be one known temperature per row; it is then held
     and left out of the result, and purcell needs its own Temp. errors decides how
-    missing t1_err_us are filled (its floors and fallback are in ns) and weighting
-    how crowded fluxes share weight. options are the FitOptions: bounds, fixed,
-    loss and max_nfev. The result table has t1_us and model in us. Unknown
-    mechanisms and rows without a flux or a positive t1_us raise ValueError.
+    missing t1_err_us are filled; its floors and fallback are in ns. options are
+    the FitOptions: bounds, fixed, loss, weighting and max_nfev. The result table
+    has t1_us and model in us. Unknown mechanisms and rows without a flux or a
+    positive t1_us raise ValueError.
     """
     fluxs, T1s, T1errs = t1_arrays(samples)
     noises = tuple(name for name in init if name != "Temp")
@@ -287,7 +285,7 @@ def fit_t1(
     per_sample = np.ndim(Temps) > 0
     if per_sample and np.shape(Temps) != fluxs.shape:
         raise ValueError("Temp needs one value per row, or a single value")
-    weights = build_flux_residual_weights(fluxs, weighting)
+    weights = build_flux_residual_weights(fluxs, options.get("weighting"))
     effective = resolve_measurement_errors(
         T1s, T1errs, policy=errors, flux_weights=weights, name="t1_err_us"
     ).effective_errors
@@ -304,10 +302,9 @@ def fit_t1(
 
     return fit_noise(
         model,
-        lambda t1_us: np.log(1e3 * t1_us / T1s) / sigma * weights.residual_weights,
+        lambda t1_us: np.log(1e3 * t1_us / T1s) / sigma,
         samples.loc[:, ["flux", "t1_us"]],
         {name: float(init[name]) for name in init if name != "Temp" or not per_sample},
-        observation_count=weights.effective_observation_count,
         **options,
     )
 

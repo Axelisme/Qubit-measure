@@ -16,7 +16,7 @@ status: accepted
 
 **依據。** 使用者 2026-10-14 要求以這份單位查核建立 ADR，並修正 helper。Scqubits [Coherence Times Guide](https://scqubits.readthedocs.io/en/latest/guide/noise/guide-noise.html)明示 `1/GHz = ns`；[v4.3.1 的 noise 實作](https://github.com/scqubits/scqubits/blob/v4.3.1/scqubits/core/noise.py)在 rate 計算已轉換角頻率，直接回 rate 倒數。API docstring 的 system units 措辭不夠明確，不能單憑它加外乘。驗收保留[獨立 SI／LC 絕對時間](../../tests/simulate/fluxonium/test_coherence_units.py)；fast 與 slow 相等，或用同一 helper 生成資料再擬合，都不能證明單位正確。保留舊 scale 雖能重現部分擬合，但同組物理參數會與 raw scqubits 算出不同時間，因此不留 legacy scale 開關。
 
-歷史 samples 和 fitted parameters 不自動遷移。舊 fit 需重擬或查來源；在固定溫度、單機制且 bounds 未約束解的情形，舊 `Q_cap`／`Q_ind` 可為物理值的 `1/(2π)`，舊 `x_qp` 可為 `2π` 倍。有固定參數、多機制或 bounds 約束解時，不能據此批次換算。[T1 fit 單位審核](../../lib/zcu_tools/notebook/analysis/t1_curve/README.md#既有-fit-的單位審核)說明有問題的 helper 特徵，不能僅靠已存數值辨認來源。實測 T1 不因理論 helper 修正而改變。[T2 擬合](../../lib/zcu_tools/notebook/analysis/t2_curve/README.md#fitpy--joint-pure-dephasing-fit)用實測 T1 從 T2 rate 扣除 relaxation rate，與[畫 model T1 的 ceiling](../../lib/zcu_tools/notebook/analysis/t2_curve/README.md#basepy--notebook-plotting--common-analysis-helpers)不同。
+歷史 samples 和 fitted parameters 不自動遷移。舊 fit 需重擬或查來源；在固定溫度、單機制且 bounds 未約束解的情形，舊 `Q_cap`／`Q_ind` 可為物理值的 `1/(2π)`，舊 `x_qp` 可為 `2π` 倍。有固定參數、多機制或 bounds 約束解時，不能據此批次換算。[T1 fit 單位審核](../../lib/zcu_tools/notebook/analysis/t1_curve/README.md#既有-fit-的單位審核)說明有問題的 helper 特徵，不能僅靠已存數值辨認來源。實測 T1 不因理論 helper 修正而改變。[T2 擬合](../../lib/zcu_tools/notebook/analysis/t2_curve/README.md#函式)用實測 T1 從 T2 rate 扣除 relaxation rate；圖上的 2·T1 線可以來自 T1 模型，不影響擬合。
 
 ## Pair lifetime 與 manifold model T1
 
