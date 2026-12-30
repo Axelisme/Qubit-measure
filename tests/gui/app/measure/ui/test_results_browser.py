@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -53,6 +53,7 @@ class BrowserHost:
         self.deliver: Callable[[ResultsScanState], None] = lambda state: None
         ctrl = MagicMock(spec=Controller)
         ctrl.get_project_root.return_value = str(root)
+        ctrl.query_results.side_effect = AssertionError("Opening must not scan")
         ctrl.watch_results_index.side_effect = self._watch
         ctrl.resolve_experiment.side_effect = self._resolve
         ctrl.tab_control.open_tab_from_file.side_effect = self._open
@@ -126,8 +127,9 @@ def browser(host: BrowserHost) -> BrowserHost:
         ("alpha", "p2", _SECOND, 22, {"plot-0.png": png("yellow")}),
         ("beta", "p1", _FIRST, 23, several),
     ):
-        # Half past midnight here, so a UTC date would differ east of Greenwich.
-        at = datetime(2026, 10, day, 0, 30).astimezone(UTC).isoformat()
+        # Just past midnight here, and the day before as the file records it.
+        west = timezone(timedelta(hours=-12))
+        at = datetime(2026, 10, day, 0, 30).astimezone(west).isoformat()
         save_run(host.root, entry, name, point=point, started_at=at, figures=saved)
     host.scan()
     return host
@@ -188,7 +190,6 @@ def test_both_groupings_keep_entries_apart(browser: BrowserHost) -> None:
         for entry, runs in (("alpha", 2), ("beta", 1)):
             browser.select(entry)
             assert browser.text("focus") == f"{entry} · {runs} runs"
-            browser.select(entry, middle[0])
             browser.select(entry, *middle)
             assert "1 runs" in browser.text("focus")
             browser.select(entry, *middle, "aaaaaa  ·  00:30:00")
@@ -209,6 +210,7 @@ def test_filters_narrow_the_tree_the_gallery_and_the_count(
     ui.select_combo("t1", object_name="results.experiment")
     assert browser.text("visible_count") == "1 / 5 runs"
     assert ("alpha", "p1", "t1") in navigation(ui) and ("beta",) not in navigation(ui)
+    assert max(map(len, navigation(ui))) == 3, "Run lists stay folded"
     ui.select_combo("mux/readout", object_name="results.experiment")
     assert len(figures(ui)) == 3
     ui.enter_text(value=" BBBBBB ", object_name="results.search")

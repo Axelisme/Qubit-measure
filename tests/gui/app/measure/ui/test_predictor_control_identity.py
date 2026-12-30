@@ -77,17 +77,16 @@ def test_remote_leaves_the_predictor_viewable_and_the_draft_intact(
 
     indicator()
     assert _enabled(predictor, *_EDITS, "Save as…", "Add") == {True}
-    predictor.enter_text(object_name=_EJ, value="5", commit=False)
+    predictor.enter_text(object_name=_EJ, value="5 GHz", commit=False)
     indicator()  # Unlock Local, so that the client may take control again.
     assert call(client, "control.acquire")["ok"]
     assert _enabled(predictor, *_EDITS, "Save as…") == {False}
     predictor.click("Close")
     predictor = _open(main)
-    draft = predictor.observe(object_name=_EJ)
-    assert (draft.text, draft.enabled) == ("5", False)
-    indicator()
-    predictor.enter_text(object_name=_EJ, value="6", commit=False)
-    assert predictor.observe(object_name=_EJ).text == "6"
+    for enabled in (False, True):
+        draft = predictor.observe(object_name=_EJ)
+        assert (draft.text, draft.enabled) == ("5 GHz", enabled)
+        indicator()
 
 
 def test_open_plot_editors_and_save_dialogs_refuse_remote(

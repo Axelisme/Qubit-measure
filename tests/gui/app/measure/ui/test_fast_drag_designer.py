@@ -92,15 +92,13 @@ def _edit_cell(ui: ComponentDriver, row: int, column: int, value: str) -> None:
 def test_edits_redraw_and_the_draft_survives_closing_and_restart(
     host: DesignerHost,
 ) -> None:
-    designer = host.start()
-    assert not designer.observe("設計").enabled
+    designer = host.start(carrier="4000", avoid=[AvoidLine(5100, 3, 1, 1)] * 2)
     blank, drawn = [0, 0, 0], [3, 2, 2]
-    for carrier, curves in (("5100", drawn), ("", blank), ("100001", blank)):
+    for carrier, curves in (("", blank), ("100001", blank), ("5100", drawn)):
         designer.enter_text("載頻 (MHz)", carrier)
         assert [axis.visible_curves for axis in designer.plots().axes] == curves
         for button in ("新增", "設計"):
             assert designer.observe(button).enabled is (curves == drawn), carrier
-    designer.enter_text("載頻 (MHz)", "5100")
 
     designer.enter_text("時長 (ns)", "95")
     assert designer.plots().axes[0].xlim == (0.0, 95.0)
@@ -112,17 +110,11 @@ def test_edits_redraw_and_the_draft_survives_closing_and_restart(
     designer.press_key(Qt.Key.Key_Up, object_name="fast_drag.harmonics")
     assert designer.observe(object_name="fast_drag.c4").visible
 
-    designer.click("新增")
-    designer.click("新增")
     _edit_cell(designer, 0, 3, "2")
-    assert _rows(designer) == [("5100", "3", "1", "2"), ("5100", "3", "1", "1")]
+    rows = [("5100", "3", "1", "2"), ("5100", "3", "1", "1")]
     assert [len(axis.annotations) for axis in designer.plots().axes[1:]] == [1, 1]
-    designer.click_table_cell(1, 0, object_name=_TABLE)
-    designer.click("刪除選取列")
-    assert [len(axis.annotations) for axis in designer.plots().axes[1:]] == [0, 1]
-
     draft = _draft(designer)
-    assert draft == ("95", "5100", "1", "0.25", "0", "0", "-7", _rows(designer)[0])
+    assert draft == ("95", "5100", "1", "0.25", "0", "0", "-7", *rows)
     designer.close_window()
     assert _draft(host.open()) == draft
     assert _draft(host.start()) == draft
@@ -152,8 +144,7 @@ def test_design_fills_the_shape_and_warns_at_the_beta_bound(host: DesignerHost) 
 
 
 def test_avoid_rows_keep_valid_values_and_scroll_past_eight(host: DesignerHost) -> None:
-    ui = host.start(carrier="5100")
-    ui.click("新增")
+    ui = host.start(carrier="5100", avoid=[AvoidLine(5100, 3, 1, 1)] * 8)
     for column, typed, kept in (
         (3, "7", "2"),
         (3, "-5", "1"),
@@ -166,17 +157,15 @@ def test_avoid_rows_keep_valid_values_and_scroll_past_eight(host: DesignerHost) 
         assert _rows(ui)[0][column] == kept, typed
 
     first, added = _rows(ui)[0], ("5100", "3", "1", "1")
-    for _ in range(8):
-        ui.click("新增")
+    ui.click("新增")
     assert _rows(ui) == [first, *[added] * 7]
+    assert len(ui.plots().axes[1].annotations) == 9
     ui.click_table_cell(7, 0, object_name=_TABLE)
     ui.press_key(Qt.Key.Key_Down, object_name=_TABLE)
     assert _rows(ui) == [added] * 8, "The ninth row scrolls the first one away"
     ui.click("刪除選取列")
     assert _rows(ui) == [first, *[added] * 7]
-    ui.click_table_cell(0, 0, object_name=_TABLE)
-    ui.click("刪除選取列")
-    assert _rows(ui) == [added] * 7
+    assert len(ui.plots().axes[1].annotations) == 8
 
 
 def test_a_field_that_is_not_a_number_is_named(host: DesignerHost) -> None:

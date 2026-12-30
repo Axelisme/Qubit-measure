@@ -213,8 +213,12 @@ def test_cancelling_the_root_stops_the_run_and_keeps_its_question(
     run = rpc.ask()
     run_id = run["run_id"]
     assert rpc.status(run_id)["status"]["live_paths"] == ["workflow:asking"]
-    mismatched = rpc.result("workflow.cancel", run_id=run_id, expected=1, **selector)
-    assert not mismatched["accepted"] and mismatched["reason"] == "sequence mismatch"
+    for other, reason in (
+        ({"expected": 1, **selector}, "sequence mismatch"),
+        ({"scope": "iteration"}, "scope not active"),
+    ):
+        refused = rpc.result("workflow.cancel", run_id=run_id, **other)
+        assert (refused["accepted"], refused["reason"]) == (False, reason)
     assert rpc.status(run_id)["status"]["lifecycle"] == "waiting"
     assert rpc.result("workflow.cancel", run_id=run_id, **selector)["accepted"] is True
     stopped = rpc.wait_idle(run_id)

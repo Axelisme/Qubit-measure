@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from typing import Annotated
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -232,7 +233,8 @@ def test_remote_commands_show_the_form_they_used_only_when_they_succeed(
     refused_start()
     busy.settle(OperationOutcome("finished"))
     with monkeypatch.context() as patch:
-        patch.delattr(MainWindow, "select_workflow_form")
+        no_page = Mock(side_effect=RuntimeError("no page"))
+        patch.setattr(MainWindow, "select_workflow_form", no_page)
         refused_start()
 
     run_id = rpc.result("workflow.start", tab_id=tab)["run_id"]
