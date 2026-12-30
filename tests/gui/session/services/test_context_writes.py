@@ -966,3 +966,19 @@ def test_saved_point_samples_persist_and_replace_latest_run_row(
         "at": second_row["at"],
         "source": second_id,
     }
+
+
+def test_renaming_an_unknown_library_key_publishes_nothing(session: _Session) -> None:
+    _select(session, "a")
+    capture = capture_focus(session.control)
+    version = session.state.version.get("context")
+
+    with pytest.raises(KeyError):
+        session.control.apply_library_change(
+            capture, LibraryChange("module", "rename", "Q1.missing", new_path="Q1.b")
+        )
+
+    assert capture_focus(session.control).library.document() == (
+        capture.library.document()
+    )
+    assert session.state.version.get("context") == version

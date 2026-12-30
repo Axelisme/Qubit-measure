@@ -12,6 +12,7 @@ from zcu_tools.cfg_model import (
     MuxReadoutSpec,
     PulseResetSpec,
     PulseSpec,
+    Slot,
     Template,
     TemplateDef,
 )
@@ -509,3 +510,33 @@ def test_new_mux_kind_requires_tones_and_saves_labels(session: LibrarySession) -
         (6020.0, "R upper"),
         (5980.0, ""),
     ]
+
+
+def test_render_names_each_missing_field_instead_of_using_the_spec_default(
+    session: LibrarySession,
+) -> None:
+    capture = _seed(session)
+    # trig_offset defaults to 0.0 in the spec; the template leaves it unset on purpose.
+    values = {"nqz": 1, "trig_offset": None}
+    catalog = {"mux": TemplateDef(MuxReadoutSpec, "Mux", values)}
+
+    entry = new_library_entry(capture, Template("mux"), catalog, arb_names=())
+    rendered = entry.render()
+
+    assert (rendered.content["type"], rendered.content["nqz"]) == ("readout/mux", 1)
+    missing = {str(path[0]) for path, _ in rendered.errors.items()}
+    assert {"tones", "length", "trig_offset"} <= missing
+    assert missing.isdisjoint(rendered.content)
+
+
+def test_render_keeps_a_slot_as_its_library_key(session: LibrarySession) -> None:
+    capture = _seed(session)
+    catalog = {
+        "reset": TemplateDef(PulseResetSpec, "Reset", {"pulse_cfg": Slot(PULSE)})
+    }
+
+    entry = new_library_entry(capture, Template("reset"), catalog, arb_names=())
+    rendered = entry.render()
+
+    assert rendered.content["pulse_cfg"] == PULSE
+    assert not rendered.errors

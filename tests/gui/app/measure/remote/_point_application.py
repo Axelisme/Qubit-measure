@@ -47,6 +47,14 @@ class PointApplication:
         assert isinstance(result, dict)
         return result
 
+    def refusal(self, method: str, params: Mapping[str, object]) -> dict[str, object]:
+        """Return the error of a call that must be refused."""
+        reply = self.rpc(method, params)
+        assert reply["ok"] is False, reply
+        error = reply["error"]
+        assert isinstance(error, dict)
+        return error
+
     def open_entry(self) -> EntryInfo:
         self.controller.entry_control.new_entry(EntryRequest("entry"))
         info = self.controller.context_control.get_entry_info()

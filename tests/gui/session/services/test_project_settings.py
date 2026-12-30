@@ -130,3 +130,24 @@ def test_connection_and_entry_preferences_default_without_opening(
 def test_connection_request_validates_port() -> None:
     with pytest.raises(ValueError, match="port"):
         ConnectionPreferences(ip="host", port=0)
+
+
+def test_entry_that_could_not_be_installed_is_kept_and_can_be_opened(
+    entry_services: tuple[ProjectSettingsService, ContextService, SessionState],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings, context, state = entry_services
+    first = settings.new_entry(EntryRequest("first"))
+
+    def fail(entry: ResultEntry) -> None:
+        raise OSError("installation unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(context, "install_entry", fail)
+        with pytest.raises(RuntimeError, match="Open"):
+            settings.new_entry(EntryRequest("retained"))
+    assert context.get_entry_info() == first
+    assert state.preferences.entry_name == "first"
+
+    retained = settings.open_entry(EntryRequest("retained"))
+    assert context.get_entry_info() == retained
