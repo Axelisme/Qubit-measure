@@ -83,12 +83,13 @@ def commit_run(
     pane fixes the result and acquisition evidence; None
     result clears Run. Unknown tabs raise KeyError; off-owner calls raise
     RuntimeError before mutation. A measured Run registers its data artifact; an
-    opened file's data is already on disk, so it registers none.
+    opened file's data is already on disk, so it registers none. Invalid run
+    metadata raises ValueError before publication.
     """
-    retired = state.set_run_pane(tab_id, pane)
     if pane.layout is not None and pane.source_path is None:
         data = _data_artifact(state.get_tab(tab_id).adapter, pane.layout, pane)
-        pane.saves.replace(("data",), (data,))
+        pane.saves.replace((), (data,))
+    retired = state.set_run_pane(tab_id, pane)
     state.version.bump(f"tab:{tab_id}:result")
     state.version.bump(f"tab:{tab_id}:analyze")
     state.version.bump(f"tab:{tab_id}:post_analyze")
@@ -172,9 +173,6 @@ def _register(
         return
     artifacts = _stage_artifacts(adapter, run.layout, stage, pane)
     names = tuple(artifact.name for artifact in artifacts)
-    if "data" in names:
-        # An opened file lists no data artifact, so the name would look free.
-        raise ValueError("Artifact name 'data' is reserved for the measurement")
     run.saves.replace(old, artifacts)
     pane.artifacts = names
 

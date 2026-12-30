@@ -3,6 +3,7 @@
 import os
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -139,7 +140,7 @@ def test_listing_needs_no_provenance_or_complete_snapshot(session, snapshot):
     assert row.run_id == session.metadata.run_id
     assert row.experiment == session.metadata.experiment
     assert row.point == ("p" if snapshot is not None else None)
-    assert row.started_at == session.metadata.started_at
+    assert row.started_at == datetime(2026, 10, 8, tzinfo=UTC)
 
 
 def test_query_uses_native_history_for_rows_despite_unrelated_ledger_events(
@@ -160,8 +161,11 @@ def test_query_uses_native_history_for_rows_despite_unrelated_ledger_events(
     ) == (
         "p",
         session.metadata.experiment,
-        session.metadata.started_at,
-        session.metadata.finished_at,
+        *(
+            datetime.fromisoformat(time)
+            for time in (session.metadata.started_at, session.metadata.finished_at)
+            if time is not None
+        ),
         "complete",
     )
     assert session.entry.ledger.events() == before

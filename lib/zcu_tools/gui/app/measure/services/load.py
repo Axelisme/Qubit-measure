@@ -7,7 +7,10 @@ from typing import TYPE_CHECKING
 
 from zcu_tools.datafile import load
 from zcu_tools.experiment.metadata import RunMetadataContent
-from zcu_tools.experiment.native_persistence import metadata_content_from_container
+from zcu_tools.experiment.native_persistence import (
+    comment_from_container,
+    metadata_content_from_container,
+)
 from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState
 from zcu_tools.gui.expected_error import FailedPreconditionError
@@ -99,6 +102,7 @@ class LoadService:
                     f"Expected experiment tag {tab.adapter.experiment_tag!r}, "
                     f"got {metadata.experiment!r}"
                 )
+            comment = comment_from_container(stored)
             restored = tab.adapter.restore(stored)
             metadata = restored.record.metadata
             if not metadata:
@@ -125,7 +129,6 @@ class LoadService:
                 reason_code="invalid_data_file",
             ) from exc
 
-        comment = str(stored.docs.get("comment", {}).get("text", ""))
         commit_run(
             self._state,
             tab_id,

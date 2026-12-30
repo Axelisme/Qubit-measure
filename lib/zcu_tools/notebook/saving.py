@@ -107,7 +107,7 @@ class SavedRun(Generic[CfgT, ResultT]):
         and acquisition is acquisition_for(source). cfg is the adapter's pre-Run
         configuration. spec is the core's declared persistence mapping. point
         supplies the destination's committed documents.
-        spec.save_stem receives SaveContext on every save; SaveLayout adds the run ID.
+        spec.save_stem receives SaveContext at the first save; SaveLayout adds the run ID.
         The default joins dotted spec.tag and resolved names (if any).
         Invalid stems raise ValueError; callback failures propagate.
         Capture committed parameters and library Specs. Apply aliases (alias to
@@ -162,8 +162,30 @@ class SavedRun(Generic[CfgT, ResultT]):
 
     @cached_property
     def _prepared(self) -> PreparedRunData:
-        """Hold the values of the first Save, so later edits do not reach a resave."""
+        """Fix cfg and which arrays to write; the arrays stay shared with the source."""
         return prepare_run_data(self._record, spec=self._spec, comment="")
+
+    @cached_property
+    def _layout(self) -> SaveLayout:
+        """Name the files at the first Save; a resave rewrites the same ones."""
+        stem = self._save_stem(
+            SaveContext(
+                name=self._metadata.experiment,
+                point=self._metadata.snapshot.point,
+                roles=self._metadata.snapshot.roles,
+                cfg=(
+                    None
+                    if self._record.cfg is None
+                    else self._record.cfg.model_dump(mode="json")
+                ),
+            )
+        )
+        return SaveLayout.for_run(
+            self._storage.database_path,
+            stem=stem,
+            run_id=self.run_id,
+            measured_at=self._measured_at,
+        )
 
     @property
     def _metadata(self) -> RunMetadata:
@@ -200,8 +222,8 @@ class SavedRun(Generic[CfgT, ResultT]):
 
         Named figures become PNGs in the run's figures/, and each analysis document
         becomes analysis/<pane>.json. A file that cannot be written does not affect
-        the others. The first save fixes the data; later edits of the source do not
-        reach the files.
+        the others. The first save fixes the names, the cfg and which arrays to write.
+        Do not edit those arrays in place between saves; they are not copied.
         None preserves retained content/comment;
         empty mapping/tuple clears that set. comment is raw user text.
         Every call rewrites the same paths; the Labber folder is the local date the
@@ -233,25 +255,7 @@ class SavedRun(Generic[CfgT, ResultT]):
                 )
             )
             self._acquired = True
-        stem = self._save_stem(
-            SaveContext(
-                name=self._metadata.experiment,
-                point=self._metadata.snapshot.point,
-                roles=self._metadata.snapshot.roles,
-                cfg=(
-                    None
-                    if self._record.cfg is None
-                    else self._record.cfg.model_dump(mode="json")
-                ),
-            )
-        )
-        layout = SaveLayout.for_run(
-            self._storage.database_path,
-            stem=stem,
-            run_id=self.run_id,
-            measured_at=self._measured_at,
-        )
-        outputs = save_artifacts(self._artifacts(layout))
+        outputs = save_artifacts(self._artifacts(self._layout))
         self._report = SaveReport(self.run_id, outputs)
         record_save(self._storage.ledger, self._metadata, outputs, origin="notebook")
         if any(item.status == "failed" for item in self._report.outputs):

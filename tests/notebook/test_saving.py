@@ -545,6 +545,25 @@ def test_resave_rewrites_the_same_files_with_the_new_comment(
         assert loads(str(file.attrs["comment"]))["comment"] == "updated comment"
 
 
+def test_resave_keeps_the_name_of_the_first_save(point: DocumentSet) -> None:
+    stems = iter(("first", "second"))
+
+    class RenamingCore(SavingCore):
+        RUN_SPEC = replace(SavingCore.RUN_SPEC, save_stem=lambda _: next(stems))
+
+    exp = NotebookAdapter(
+        soc=object(),
+        soccfg=object(),
+        device_manager=DeviceManager(),
+        host=NonPresentingHost(),
+    )(RenamingCore())
+    saved = exp.save_run(point, source=exp.run(SavingCfg()))
+    paths = saved.paths
+    assert {path.stem for path in paths} == {"data", f"first_{saved.run_id}"}
+    saved.save()
+    assert saved.paths == paths
+
+
 def test_partial_error_retains_handle_and_explicit_resave_reuses_directory(
     point: DocumentSet,
     tmp_path: Path,

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from zcu_tools.datafile import read_doc
 from zcu_tools.experiment.artifacts import SaveReport, record_save
@@ -32,8 +33,8 @@ class SavedRunInfo:
     """One existing native file in the opened entry, not proof it can be loaded.
 
     data_path is its exact path. run_id, point, experiment, started_at,
-    finished_at and completion come from RunMetadata/RunSnapshot. Times are
-    recorded strings, or None when unknown. completion is historical
+    finished_at and completion come from RunMetadata/RunSnapshot. Times are the
+    recorded instants, or None when unknown. completion is historical
     progress, including unknown, not a save status. metadata_error is None on a
     successful metadata read. Otherwise it contains the decoding/I/O diagnostic,
     run_id and experiment are empty, and unavailable point/times/completion are
@@ -44,9 +45,9 @@ class SavedRunInfo:
     run_id: str
     point: str | None
     experiment: str
-    started_at: str | None
+    started_at: datetime | None
     data_path: Path
-    finished_at: str | None = None
+    finished_at: datetime | None = None
     completion: Literal["complete", "partial", "stopped", "unknown"] | None = None
     metadata_error: str | None = None
 
@@ -91,14 +92,18 @@ class _ListingSnapshot(BaseModel):
     point: str | None = None
 
 
+# Metadata stores ISO text, which a strict model would refuse as a datetime.
+_RecordedTime = Annotated[AwareDatetime, Field(strict=False)]
+
+
 class _ListingMetadata(BaseModel):
     # Listing displays only these historical facts, not provenance or typed cfg.
     model_config = ConfigDict(strict=True)
     run_id: str = Field(min_length=1)
     experiment: str = Field(min_length=1)
     snapshot: _ListingSnapshot | None = None
-    started_at: str | None = None
-    finished_at: str | None = None
+    started_at: _RecordedTime | None = None
+    finished_at: _RecordedTime | None = None
     completion: Literal["complete", "partial", "stopped", "unknown"] | None = None
 
 
@@ -148,10 +153,14 @@ class SaveControlFacet:
     def set_comment(self, tab_id: str, comment: str) -> None:
         """Update an idle tab's annotation and mark saved Run evidence dirty.
 
-        Busy/unavailable tabs raise FailedPreconditionError without mutation;
-        unknown tabs propagate their lookup error.
+        Busy/unavailable tabs and opened files, whose comment is read-only, raise
+        FailedPreconditionError without mutation; unknown tabs propagate their
+        lookup error. An unchanged comment does nothing.
         """
         self._require_available(tab_id)
+        run = self._state.get_tab(tab_id).run
+        if comment != run.comment and run.source_path is not None:
+            raise FailedPreconditionError("An opened file's comment is read-only")
         self._state.update_tab_comment(tab_id, comment)
 
     def save_artifacts(
@@ -175,10 +184,8 @@ class SaveControlFacet:
         self._require_available(tab_id)
         names = run.saves.select(artifacts)  # refuse before the comment changes
         metadata = validate_run_metadata(run.result.metadata)
-        if comment is not None and comment != run.comment:
-            if run.source_path is not None:
-                raise FailedPreconditionError("An opened file's comment is read-only")
-            self._state.update_tab_comment(tab_id, comment)
+        if comment is not None:
+            self.set_comment(tab_id, comment)
         report = SaveReport(metadata.run_id, run.saves.save(names))
         if run.source_path is None and run.storage is not None:
             try:

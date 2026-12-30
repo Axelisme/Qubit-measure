@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from zcu_tools.gui.app.measure.artifacts import SaveStatus
+from zcu_tools.gui.app.measure.artifacts import has_unsaved_data
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 if TYPE_CHECKING:
@@ -27,22 +27,16 @@ def require_idle(adapter: RemoteControlAdapter, tab_id: str | None = None) -> No
 
 
 def require_saved(adapter: RemoteControlAdapter, tab_ids: list[str]) -> None:
-    unsaved = []
-    descriptions = []
-    for tab_id in tab_ids:
-        artifacts = [
-            item.name
-            for item in adapter.tab_control.get_tab_snapshot(tab_id).artifacts
-            if item.name == "data" and item.status is not SaveStatus.SAVED
-        ]
-        if artifacts:
-            unsaved.append({"tab": tab_id, "artifacts": artifacts})
-            descriptions.append(f"{tab_id}: {', '.join(artifacts)}")
+    unsaved = [
+        tab_id
+        for tab_id in tab_ids
+        if has_unsaved_data(adapter.tab_control.get_tab_snapshot(tab_id).artifacts)
+    ]
     if unsaved:
         raise RemoteError(
             ErrorCode.PRECONDITION_FAILED,
-            f"Unsaved artifacts ({'; '.join(descriptions)}). "
+            f"Unsaved artifacts ({'; '.join(f'{tab}: data' for tab in unsaved)}). "
             "Save them or explicitly set discard_unsaved=true.",
             reason="unsaved",
-            data={"unsaved": unsaved},
+            data={"unsaved": [{"tab": tab, "artifacts": ["data"]} for tab in unsaved]},
         )

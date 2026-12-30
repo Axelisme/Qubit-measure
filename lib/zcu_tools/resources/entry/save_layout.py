@@ -68,7 +68,7 @@ class SaveLayout:
 
     run_path holds data.h5, figures/ and analysis/. labber is the exported copy, or
     None for an opened file, whose data is never rewritten. Both are absolute.
-    Asking for a path does no I/O; a symlink inside the entry fails at Save.
+    Asking for a path creates nothing; a symlink inside the entry fails at Save.
     """
 
     run_path: Path
@@ -80,10 +80,12 @@ class SaveLayout:
     ) -> "SaveLayout":
         """Place a Run at <stem>_<run_id> under an entry's Database directory.
 
-        stem must be one nonempty path component. measured_at must be aware; its local
-        date selects the Labber folder. Invalid input raises ValueError.
+        stem and run_id must each be one nonempty path component. measured_at must be
+        aware; its local date selects the Labber folder. Invalid input raises
+        ValueError. Relative database_path resolves now; nothing is created.
         """
         validate_path_segment(stem, field="stem")
+        validate_path_segment(run_id, field="run_id")
         _aware_time(measured_at, field="measured_at")
         name = f"{stem}_{run_id}"
         day = measured_at.astimezone()

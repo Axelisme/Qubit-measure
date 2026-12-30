@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from qtpy.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -22,6 +24,11 @@ from zcu_tools.gui.app.measure.artifacts import SavedRunInfo
 from zcu_tools.gui.lifetime import LifetimeScope
 
 
+def _local_time(recorded: datetime | None) -> str:
+    """Show a recorded instant in local time, or "" when the run has none."""
+    return "" if recorded is None else f"{recorded.astimezone():%Y-%m-%d %H:%M:%S}"
+
+
 class RunLoadDialog(QDialog):
     """Choose a native file on the Qt owner thread, even if metadata is unreadable.
 
@@ -31,7 +38,8 @@ class RunLoadDialog(QDialog):
     empty/unknown. Experiment selection does not change the point default.
     start_directory is QFileDialog's initial folder, not a reserved destination.
     Accepted implies selected_path() is nonempty. Reject/cancel returns no path.
-    Point/experiment filters are exact; time filter matches started_at text.
+    Times are shown in local time. Point/experiment filters are exact; the time
+    filter matches the shown start time.
     Metadata errors remain visible in the native-data column and its tooltip.
     Every row is selectable regardless of metadata validity. Paths may have
     disappeared; the existing Load owner reports that failure after selection.
@@ -144,7 +152,7 @@ class RunLoadDialog(QDialog):
             self._experiment.setCurrentIndex(index)
         self._time = QLineEdit()
         self._time.setObjectName("load_started_at")
-        self._time.setPlaceholderText("Started at contains (UTC)")
+        self._time.setPlaceholderText("Started at contains")
         filters.addWidget(QLabel("Point"))
         filters.addWidget(self._point)
         filters.addWidget(QLabel("Experiment"))
@@ -173,7 +181,7 @@ class RunLoadDialog(QDialog):
             for run in self._runs
             if (point is None or run.point == point)
             and (experiment is None or run.experiment == experiment)
-            and started_at in (run.started_at or "")
+            and started_at in _local_time(run.started_at)
         )
         self._selected_path = None
         self._table.setRowCount(0)
@@ -183,8 +191,8 @@ class RunLoadDialog(QDialog):
                 run.run_id,
                 run.point if run.point is not None else "",
                 run.experiment,
-                run.started_at or "",
-                run.finished_at or "",
+                _local_time(run.started_at),
+                _local_time(run.finished_at),
                 run.completion or "",
                 f"Metadata error: {run.metadata_error}"
                 if run.metadata_error

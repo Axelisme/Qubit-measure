@@ -426,6 +426,19 @@ def metadata_content_from_container(
         raise ValueError(f"/docs/metadata: {error}") from error
 
 
+def comment_from_container(container: Container) -> str:
+    """Return the operator's comment saved with a run, or "" for files without one.
+
+    A comment document without text raises ValueError naming /docs/comment. No I/O.
+    """
+    if "comment" not in container.docs:
+        return ""
+    text = container.docs["comment"].get("text")
+    if not isinstance(text, str):
+        raise ValueError(f"/docs/comment: text must be a string, got {text!r}")
+    return text
+
+
 def metadata_from_container(container: Container) -> RunMetadata:
     """Validate and return typed historical evidence from container.docs/metadata.
 

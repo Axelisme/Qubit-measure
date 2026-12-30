@@ -229,6 +229,9 @@ def test_opened_copy_keeps_its_data_and_saves_analysis_beside_it(
     declare_panes(session, ("fit",))
     with pytest.raises(FailedPreconditionError, match="read-only"):
         session.control.save_artifacts("tab", comment="edited", origin=GUI_ORIGIN)
+    with pytest.raises(FailedPreconditionError, match="read-only"):
+        session.control.set_comment("tab", "edited")
+    assert session.state.get_tab("tab").run.comment == "cooldown 7"
     session.save_artifacts()
 
     assert {

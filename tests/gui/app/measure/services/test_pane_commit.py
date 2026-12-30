@@ -1,5 +1,6 @@
 """Pane publication owns retirement; use real State, drafts and plot producers."""
 
+from dataclasses import replace
 from unittest.mock import MagicMock
 
 import pytest
@@ -65,6 +66,21 @@ def test_run_commit_retires_dependents_and_lists_only_its_data(session):
     [data] = state.get_artifact_snapshots("tab")
     assert data.name == "data"
     assert [file.path for file in data.files] == [layout.data, layout.labber]
+
+
+def test_unsavable_run_is_refused_before_anything_changes(session):
+    state = session.state
+    held = state.get_tab("tab").run
+    version = state.version.get("tab:tab:result")
+    record = replace(held.result, metadata={"run_id": "incomplete"})
+
+    with pytest.raises(ValueError, match="/docs/metadata"):
+        pane_commit.commit_run(
+            state, "tab", RunPaneState(result=record, layout=held.layout)
+        )
+
+    assert state.get_tab("tab").run is held
+    assert state.version.get("tab:tab:result") == version
 
 
 def test_analysis_commit_retires_both_stages_and_clears_post_artifacts(session):

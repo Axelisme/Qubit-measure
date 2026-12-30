@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -40,6 +40,14 @@ class ArtifactSnapshot:
     name: str
     files: tuple[OutputSnapshot, ...]
     status: SaveStatus
+
+
+def has_unsaved_data(artifacts: Iterable[ArtifactSnapshot]) -> bool:
+    """Return whether closing the tab would lose measured data."""
+    return any(
+        item.name == "data" and item.status is not SaveStatus.SAVED
+        for item in artifacts
+    )
 
 
 class SaveManager:
@@ -84,11 +92,11 @@ class SaveManager:
         self._changed.add(name)
 
     def select(self, names: Sequence[str] | None) -> tuple[str, ...]:
-        """Return names, or the whole list for None, without saving.
+        """Return names once each, or the whole list for None, without saving.
 
         An unknown name or an empty selection raises FailedPreconditionError.
         """
-        names = tuple(self._artifacts) if names is None else tuple(names)
+        names = tuple(dict.fromkeys(self._artifacts if names is None else names))
         unknown = [name for name in names if name not in self._artifacts]
         if unknown:
             raise FailedPreconditionError(

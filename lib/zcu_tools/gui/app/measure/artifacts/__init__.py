@@ -9,7 +9,13 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 from .handover import ArtifactHandover
-from .manager import ArtifactSnapshot, OutputSnapshot, SaveManager, SaveStatus
+from .manager import (
+    ArtifactSnapshot,
+    OutputSnapshot,
+    SaveManager,
+    SaveStatus,
+    has_unsaved_data,
+)
 
 if TYPE_CHECKING:
     from .control import SaveControlFacet, SaveControlPort, SavedRunInfo
@@ -21,6 +27,7 @@ __all__ = [
     "OutputSnapshot",
     "SaveStatus",
     "SaveManager",
+    "has_unsaved_data",
     "SaveControlFacet",
     "SaveControlPort",
     "SavedRunInfo",

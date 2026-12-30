@@ -147,7 +147,7 @@ Global、point 與 template 另須使用 caller 提供的目前 `schema_version`
 
 ### SaveLayout
 
-[`SaveLayout`](save_layout.py) 列出一個 Run 的各檔路徑。`SaveLayout.for_run` 用 entry 的 Database 目錄、檔名前段、run ID 和帶時區的量測開始時間建立，一個 Run 只建一次。不讀磁碟、不建檔。前段或圖名不是單一合法路徑段時拋 `ValueError`。
+[`SaveLayout`](save_layout.py) 列出一個 Run 的各檔路徑。`SaveLayout.for_run` 用 entry 的 Database 目錄、檔名前段、run ID 和帶時區的量測開始時間建立，一個 Run 只建一次。不建檔，也不看目的地有沒有檔案。前段、run ID 或圖名不是單一合法路徑段時拋 `ValueError`。
 
 | 檔案 | 位置 |
 | --- | --- |

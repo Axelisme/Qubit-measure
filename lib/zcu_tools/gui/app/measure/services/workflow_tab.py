@@ -1,6 +1,7 @@
 """Headless form capture, native lowering and run resources for one workflow tab."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Literal, Protocol
 from uuid import uuid4
 
@@ -307,8 +308,9 @@ class WorkflowTab[C]:
         figures. The operation token is not native acceptance.
         """
         self._ensure_idle("start")
-        env = self._env
-        storage, snapshot = capture_run_source(self._start_source())
+        source = self._start_source()
+        storage, snapshot = capture_run_source(source)
+        env = replace(self._env, parameters=source)
         plan = self._lower("plan", plan_errors)
         knobs = self._lower("tunables", tunables_errors)
         if isinstance(plan, FormErrors):

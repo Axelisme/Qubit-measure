@@ -82,8 +82,11 @@ def make_control(
         await env.wait_until(env.started_at)
         env.commit(Native(value=tun.current.value))
 
-    def plan_to_cfg(form: Values, _env: FormEnv, snapshot: RunSnapshot) -> Native:
+    def plan_to_cfg(form: Values, env: FormEnv, snapshot: RunSnapshot) -> Native:
         if snapshots is not None:
+            # A plan that appends samples needs the point the run records.
+            assert env.parameters is not None
+            assert env.parameters.capture_storage().point == snapshot.point
             snapshots.append(snapshot)
         return Native(value=form.value)
 

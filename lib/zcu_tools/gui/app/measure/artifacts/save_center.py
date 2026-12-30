@@ -33,6 +33,7 @@ from zcu_tools.gui.app.measure.artifacts import (
     ArtifactSnapshot,
     OutputSnapshot,
     SaveStatus,
+    has_unsaved_data,
 )
 from zcu_tools.gui.widgets import (
     accent_colour,
@@ -406,9 +407,8 @@ class ArtifactSaveCenter(QWidget):
             self.load_button.clicked.connect(lambda _checked=False: handler())
 
     def has_unsaved_data(self) -> bool:
-        """Warn only for a declared run artifact that is not completely Saved."""
-        data = self._snapshots.get("data")
-        return data is not None and data.status is not SaveStatus.SAVED
+        """Return whether the displayed tab holds measured data not fully saved."""
+        return has_unsaved_data(self._snapshots.values())
 
     def update_from_snapshot(self, snapshot: TabSnapshot) -> None:
         """Project declared sections and every planned/attempted member output.

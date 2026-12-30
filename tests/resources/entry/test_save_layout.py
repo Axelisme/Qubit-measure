@@ -73,6 +73,8 @@ def test_unsafe_names_are_rejected(tmp_path: Path, value: str) -> None:
     saving = layout(tmp_path)
     with pytest.raises(ValueError, match="stem"):
         layout(tmp_path, stem=value)
+    with pytest.raises(ValueError, match="run_id"):
+        layout(tmp_path, run_id=value)
     with pytest.raises(ValueError, match="artifact"):
         saving.figure(value, "fit")
     with pytest.raises(ValueError, match="figure name"):

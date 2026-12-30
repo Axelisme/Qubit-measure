@@ -735,15 +735,19 @@ def test_load_into_an_unselected_entry_writes_nothing(
         } == before
 
 
-def test_native_experiment_mismatch_keeps_previous_result_and_history(
-    tmp_path: Path, qapp: QApplication
+@pytest.mark.parametrize(
+    ("doc", "field", "value"),
+    [("metadata", "experiment", "test/different"), ("comment", "text", 7)],
+)
+def test_file_of_another_kind_keeps_previous_result_and_history(
+    tmp_path: Path, qapp: QApplication, doc: str, field: str, value: str | int
 ) -> None:
     with native_save_session(tmp_path, qapp) as session:
         tab = session.state.get_tab("tab")
         session.save()
         path = session.native_data_path
         stored = datafile.load(path)
-        stored.docs["metadata"]["experiment"] = "test/different"
+        stored.docs[doc][field] = value
         datafile.save(path, stored, replace=True)
         old_run = tab.run
         service = LoadService(session.state)
@@ -752,7 +756,7 @@ def test_native_experiment_mismatch_keeps_previous_result_and_history(
             service.load_result("tab", str(path))
 
         assert error.value.reason_code == "invalid_data_file"
-        assert "test/different" in str(error.value)
+        assert str(value) in str(error.value)
         assert tab.run is old_run
 
 

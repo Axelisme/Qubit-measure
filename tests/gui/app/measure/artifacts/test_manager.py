@@ -28,7 +28,7 @@ def test_any_format_is_rewritten_in_place_at_each_save(tmp_path: Path) -> None:
 
     manager.save()
     rows[0] = "gamma,2"
-    manager.save(["rates"])
+    assert len(manager.save(["rates", "rates"])) == 1
 
     assert path.read_text() == "gamma,2"
     assert list(path.parent.iterdir()) == [path]

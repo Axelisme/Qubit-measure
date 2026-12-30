@@ -46,7 +46,7 @@ Engine 接受顯式 Stop 或未帶序號與 expected 的根取消時，先在 ow
 
 **規則。** Workflow 分頁的同名操作和實驗分頁有相同效果，被拒時也留下相同的狀態。要做得不同，須有 workflow 本身的理由，並在說明該操作的文件寫出來。說不出理由的差異要改成和 Run 一樣。
 
-Start 因此只執行目前草稿。求值、存檔位置與 provenance 都取自分頁已固定的來源；換工作點或改 alias 後，先做 Refresh 或 Defaults 才採用新來源。開啟時還沒有 entry 的分頁沒有來源，Start 和 Run 一樣取當下開著的 entry 和工作點。Start 不帶編輯，要改先編草稿。Refresh 與 Defaults 在 GUI 和 RPC 是同一個動作，更換來源的規則見 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)。
+Start 因此只執行目前草稿。求值、存檔位置與 provenance 都取自分頁已固定的來源；換工作點或改 alias 後，先做 Refresh 或 Defaults 才採用新來源。Start 不帶編輯，要改先編草稿。Refresh 與 Defaults 在 GUI 和 RPC 是同一個動作，更換來源的規則，以及分頁沒有來源時用什麼，見 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)。
 
 例外的寫法以執行中修改 Tunables 為例：Run 執行中不能改表單，workflow 可以，因為它跨多次取數，作者下次讀 `tun.current` 才採用新值，不影響已固定的 cfg。
 

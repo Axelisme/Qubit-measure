@@ -2,7 +2,7 @@
 
 # 單次 Run 重存時覆寫同一份檔
 
-GUI 和 Notebook 保存單次 Run、workflow 匯出 Labber 時，每個檔的位置只決定一次，重存覆寫原檔。Native 仍是 major 4，實驗 cfg 的版本不變。
+GUI 和 Notebook 保存單次 Run 時，每個檔的位置只決定一次，重存覆寫原檔。Workflow 匯出 Labber 用該次執行記下的開始時間和 run ID 算位置，重新匯出也覆寫原檔。Native 仍是 major 4，實驗 cfg 的版本不變。
 
 | 檔案 | 之前 | 現在 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@ GUI 和 Notebook 保存單次 Run、workflow 匯出 Labber 時，每個檔的位
 | 圖 | Run 目錄一份，工作點或 entry 的 `figures/` 再一份副本 | 只有 Run 目錄的 `figures/` |
 | Ledger 的 `saved` 事件 | 每個檔另記 `member`、`format`；事件可有 `labber_path`；`artifact` 是 `measurement_data`、`results` | 每個檔記 `artifact`、`path`、`status`、`error`；`artifact` 是 `data`、`analysis`、`post_analysis` |
 
-Run 目錄、圖和分析 JSON 的檔名不變。
+圖和分析 JSON 的檔名不變。用預設名稱的 Run 目錄也不變。自訂名稱以前由命名函式決定要不要放 run ID，現在一律由框架接在後面，例如 `onetone_R1_20261230T020000Z-a1b2c3`。
 
 ## 如何辨識
 
