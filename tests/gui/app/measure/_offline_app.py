@@ -15,15 +15,20 @@ from zcu_tools.gui.app.measure.adapter import (
     Guide,
     PostAnalysis,
 )
+from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
+from zcu_tools.gui.app.measure.state import State
+from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
     PointCreateRequest,
 )
+from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.simulators.environment import white_noise
 
+from tests.gui._progress_fakes import DirectProgressTransport
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._app_launch import LaunchedMeasureApp, launched_measure_app
@@ -62,6 +67,21 @@ def experiment(
         guide=guide,
         analysis=analysis,
         post_analysis=post_analysis,
+    )
+
+
+def offline_controller(root: Path, registry: Registry | None = None) -> Controller:
+    """Return a real controller over root with no board, view or open entry.
+
+    The caller closes it. Omitting registry gives an empty catalog.
+    """
+    return Controller(
+        State(SessionEnv(parameters=None, soc=None, soccfg=None)),
+        registry if registry is not None else Registry(),
+        None,
+        BaseEventBus(),
+        project_root=str(root),
+        progress_transport=DirectProgressTransport(),
     )
 
 

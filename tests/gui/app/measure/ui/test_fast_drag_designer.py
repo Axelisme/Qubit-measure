@@ -104,8 +104,8 @@ def _edit_avoid_table(designer: ComponentDriver) -> None:
     assert _rows(designer) == (("5080", "3", "1", "2"),)
 
 
-def test_avoid_table_stops_growing_at_eight_rows(browser_host: MainWindow) -> None:
-    designer = _open(ComponentDriver(browser_host))
+def test_avoid_table_stops_growing_at_eight_rows(bare_window: MainWindow) -> None:
+    designer = _open(ComponentDriver(bare_window))
     designer.enter_text("載頻 (MHz)", "5100")
     for _ in range(8):
         designer.click("新增")
@@ -263,8 +263,8 @@ def test_designer_operator_workflow(
     assert restarted.plots().axes[0].xlim == (0.0, 95.0)
 
 
-def test_a_field_that_is_not_a_number_is_named(browser_host: MainWindow) -> None:
-    designer = _open(ComponentDriver(browser_host))
+def test_a_field_that_is_not_a_number_is_named(bare_window: MainWindow) -> None:
+    designer = _open(ComponentDriver(bare_window))
     designer.enter_text("載頻 (MHz)", "5100")
     for caption, good in (("時長 (ns)", "80"), ("c₁", "1"), ("β (ns)", "0")):
         designer.enter_text(caption, "abc")

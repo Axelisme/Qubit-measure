@@ -67,7 +67,7 @@ class UnownedRow(QWidget):
     pass
 
 @pytest.mark.parametrize('window_type', [UnownedDialog, UnownedRow])
-def test_unowned_window(browser_host, window_type):
+def test_unowned_window(bare_window, window_type):
     window = window_type()
     window.setObjectName('guard.synthetic.unowned')
     windows.append(window)

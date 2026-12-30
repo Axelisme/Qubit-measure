@@ -25,11 +25,11 @@ class ImmediateScheduler:
 class FormRpc:
     """Record real dispatch replies without a socket or a rendered window."""
 
-    def __init__(self, remote: RemoteControlAdapter) -> None:
+    def __init__(self, remote: RemoteControlAdapter, *, mode: str = "owner") -> None:
         self.remote = remote
         self.link = ClientLink("form-test", token_required=False)
         remote.on_client_open(self.link)
-        self.call("control.connect", {})
+        self.call("control.connect", {"mode": mode})
 
     def call(self, method: str, params: dict[str, object]) -> dict[str, Any]:
         self.remote.route(self.link, Request("form-request", method, params))

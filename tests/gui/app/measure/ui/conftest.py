@@ -1,27 +1,19 @@
 """Shared real measure UI composition and teardown for public view contracts."""
 
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import replace
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from qtpy.QtCore import Qt
-from qtpy.QtGui import QImage
-from qtpy.QtWidgets import QApplication, QWidget
-from zcu_tools.datafile import Container, ContainerAttrs, JsonObject, save
-from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProvenance
+from qtpy.QtWidgets import QApplication
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.pane_commit import commit_run
-from zcu_tools.gui.app.measure.services.results_index import scan_results
-from zcu_tools.gui.app.measure.services.results_index_owner import ResultsScanState
 from zcu_tools.gui.app.measure.state import RunPaneState
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._progress_fakes import DirectProgressTransport
-from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._native_save_support import (
     AnalysisSavingAdapter,
     NativeSaveSession,
@@ -39,22 +31,11 @@ from tests.gui.app.measure.ui._main_window_fakes import (
 
 
 @pytest.fixture
-def browser_host(
-    qapp: QApplication,
-    tmp_path: Path,
-    main_window_control_factory: MainWindowControlFactory,
+def bare_window(
+    qapp: QApplication, main_window_control_factory: MainWindowControlFactory
 ) -> Iterator[MainWindow]:
+    """Show a main window over a recording controller, without a project."""
     ctrl = apply_window_defaults(mock_ctrl(main_window_control_factory))
-    ctrl.get_project_root.return_value = str(tmp_path)
-
-    def project_saved_rows(
-        listener: Callable[[ResultsScanState], None],
-    ) -> Callable[[], None]:
-        listener(ResultsScanState(scan_results(tmp_path), "ready"))
-        return lambda: None
-
-    ctrl.watch_results_index.side_effect = project_saved_rows
-    ctrl.resolve_experiment.side_effect = Registry().resolve_experiment
     window = MainWindow(
         ctrl, templates=lambda: {}, dialog_presenter=RecordingDialogPresenter()
     )
@@ -64,79 +45,6 @@ def browser_host(
     yield window
     window.dispose()
     qapp.processEvents()
-
-
-@pytest.fixture
-def saved_cfg() -> JsonObject:
-    return {
-        "values": {
-            "readout": {"frequency": 5100.0, "tone": "Q2"},
-            "deep": {"level": {"branch": {"leaf": "bounded"}}},
-            "long": "x" * 240,
-        },
-        "cfg_type": "synthetic.history.ReadoutCfg",
-        "schema_version": "7.3",
-    }
-
-
-@pytest.fixture
-def populated_browser(
-    browser_host: MainWindow, tmp_path: Path, saved_cfg: JsonObject
-) -> ComponentDriver:
-    for entry_name, point, run_id, experiment, day in (
-        ("alpha", "p1", "20261021T010000Z-aaaaaa", "mux/readout", 21),
-        ("alpha", "p2", "20261022T010000Z-bbbbbb", "mux/readout", 22),
-        ("beta", "p1", "20261021T010000Z-aaaaaa", "mux/readout", 23),
-    ):
-        # Half past midnight here, so a UTC date would differ east of Greenwich.
-        started = datetime(2026, 10, day, 0, 30).astimezone(UTC)
-        run = tmp_path / "Database" / entry_name / "runs" / run_id
-        (run / "figures").mkdir(parents=True)
-        metadata = RunMetadata(
-            run_id=run_id,
-            experiment=experiment,
-            started_at=started.isoformat(),
-            finished_at=None,
-            completion="unknown",
-            snapshot=RunSnapshot(
-                entry_name=entry_name, point=point, roles={"qubit": "Q1"}
-            ),
-            provenance=SoftwareProvenance(
-                software_versions={},
-                git_commit=None,
-                git_dirty=None,
-                qick_version=None,
-                soc_fingerprint=None,
-                hostname=None,
-            ),
-        )
-        save(
-            run / "data.h5",
-            Container(
-                vars={},
-                docs={
-                    "metadata": metadata.model_dump(mode="json"),
-                    "cfg": saved_cfg,
-                },
-                groups={},
-                attrs=ContainerAttrs("4.0", "synthetic-browser", None, {}),
-            ),
-        )
-        (run / "analysis").mkdir()
-        (run / "analysis" / "analysis.json").write_text(
-            '{"format":"zcu.analysis-result","format_version":"1.0",'
-            '"pane":"analysis","parameters":{"n_iter":12},'
-            '"summary":{"tones":[{"name":"Q2","freq":5100.0}]}}',
-            encoding="utf-8",
-        )
-        for i in range(8 if point == "p1" else 1):
-            image = QImage(400, 220, QImage.Format.Format_RGB32)
-            image.fill(Qt.GlobalColor.cyan if i % 2 else Qt.GlobalColor.yellow)
-            assert image.save(str(run / "figures" / f"plot-{i}.png"))
-    ui = ComponentDriver(browser_host)
-    ui.click("Results browser…")
-    window = browser_host.findChild(QWidget, "results.browser")
-    return ComponentDriver(window)
 
 
 @pytest.fixture
