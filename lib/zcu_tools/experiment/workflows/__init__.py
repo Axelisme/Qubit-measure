@@ -13,6 +13,7 @@ from .models import (
     Completed,
     EncodedRecord,
     Failed,
+    HostedLifecycle,
     InvalidRunState,
     Lifecycle,
     MissingCapability,

@@ -70,7 +70,9 @@ class NativeStatusReply(TypedDict):
     """JSON projection of RunStatus, with no inferred acceptance or completion.
 
     The enclosing tab names the run, workflow and pending question. lifecycle is running,
-    waiting, stopping, done, cancelled or failed. call_seq is the
+    waiting, stopping, finishing, done, cancelled or failed. finishing means the
+    script has ended but Start and close are still refused; the last three mean
+    both are allowed again. call_seq is the
     current commit scope or null; committed_seq counts successful commits.
     revision is the native numeric tunables version. reason is a native diagnostic
     or null. progress is the list of native display snapshots, not commit proof.

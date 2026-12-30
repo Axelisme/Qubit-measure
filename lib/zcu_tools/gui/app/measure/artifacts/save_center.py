@@ -477,7 +477,7 @@ class ArtifactSaveCenter(QWidget):
             raise RuntimeError("Save center needs a live tab snapshot")
         self.update_from_snapshot(snapshot)
         state = snapshot.interaction
-        idle = writable and not (state.is_running or state.is_analyzing)
+        idle = writable and not state.is_busy
         self._comment_edit.setEnabled(idle)
         self._comment_edit.setReadOnly(
             snapshot.run is not None and snapshot.run.source_path is not None

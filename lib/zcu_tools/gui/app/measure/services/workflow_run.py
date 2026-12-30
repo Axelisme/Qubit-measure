@@ -21,6 +21,7 @@ from zcu_tools.experiment.workflows import (
     Actor,
     Engine,
     EnginePorts,
+    HostedLifecycle,
     InvalidRunState,
     RunIdentity,
     RunMismatch,
@@ -99,13 +100,21 @@ class _Run[F: FormModel, C]:
     """Keep binding, producer ownership and cleanup together for one native run."""
 
     binding: TunablesHost[F, C]
-    phase: Literal["starting", "producing", "finishing", "terminal"] = "starting"
+    phase: Literal["starting", "producing", "settling", "terminal"] = "starting"
     stop: StopSignal = field(default_factory=StopSignal)
     token: int | None = None
     engine: Engine[C] | None = None
     settle: SettleFn | None = None
     native_error: Exception | None = None
     last_exchange: QuestionExchange | None = None
+
+
+def _hosted_lifecycle[F: FormModel, C](
+    run: _Run[F, C], lifecycle: HostedLifecycle
+) -> HostedLifecycle:
+    """Read an ended script as finishing until terminal delivery releases the run."""
+    ended = lifecycle in {"done", "cancelled", "failed"}
+    return "finishing" if ended and run.phase != "terminal" else lifecycle
 
 
 class WorkflowStartInputs[P: BaseModel, T: BaseModel, F: FormModel, C](TypedDict):
@@ -219,7 +228,7 @@ class WorkflowController[F: FormModel, C]:
         native tunables through its adapter and is responsible for their match;
         this generic Controller does not validate that conversion. Mismatched
         identity raises RunMismatch, accepted bindings raise RuntimeError.
-        Pending/active/finishing replacement raises InvalidRunState before
+        Pending/active/settling replacement raises InvalidRunState before
         mutation. An undeclared script raises ValueError synchronously. Engine
         validates native values on the worker. Admission, factory and submit
         errors propagate, restore the previous run and create no native files.
@@ -304,7 +313,7 @@ class WorkflowController[F: FormModel, C]:
             run.native_error = error
 
     def _finish(self, run: _Run[F, C], error: BackgroundError | None) -> None:
-        if run.phase in {"finishing", "terminal"}:
+        if run.phase in {"settling", "terminal"}:
             return
         status = None if run.engine is None else run.engine.status()
         if run.native_error is not None:
@@ -319,7 +328,7 @@ class WorkflowController[F: FormModel, C]:
             outcome = OperationOutcome("finished")
         if run.settle is None:
             raise RuntimeError("Terminal delivery requires Runner ownership")
-        run.phase = "finishing"
+        run.phase = "settling"
         run.settle(outcome)
         run.phase = "terminal"
         self._notify(status, error)
@@ -329,9 +338,19 @@ class WorkflowController[F: FormModel, C]:
         self._finish(run, bg.error)
 
     def status(self) -> RunStatus | None:
-        """Return current accepted native status; None means no acceptance."""
-        engine = self.engine
-        return None if engine is None else engine.status()
+        """Return the current run's status; None means no native acceptance.
+
+        lifecycle is finishing from the script's end until terminal delivery has
+        released the lease, so done, cancelled or failed also means Start and
+        close are allowed again.
+        """
+        run = self._run
+        if run is None or run.engine is None:
+            return None
+        status = run.engine.status()
+        if status is None:
+            return None
+        return replace(status, lifecycle=_hosted_lifecycle(run, status.lifecycle))
 
     def require_run_id(self, run_id: str) -> None:
         """Reject absent/stale target with RunMismatch before any side effect."""
@@ -423,7 +442,7 @@ class WorkflowController[F: FormModel, C]:
 
         run_id must identify the current run; a mismatch raises RunMismatch.
         Before native acceptance, record intent and return None. Otherwise return
-        the native RunStatus. A waiting Ask raises ScriptCancelled in the author
+        the same RunStatus as status(). A waiting Ask raises ScriptCancelled in the author
         on the existing worker; it does not receive an answer. The token, progress
         and exclusion lease stay owned until terminal delivery. Native control
         errors propagate without releasing those resources. No hardware rollback occurs.
@@ -440,11 +459,11 @@ class WorkflowController[F: FormModel, C]:
             if run.engine is None:
                 return None
             try:
-                stopped = run.engine.stop(run_id)
+                run.engine.stop(run_id)
             except Exception as error:
                 self._record_native_failure(run, error)
                 raise
-            return stopped
+            return self.status()
 
     def apply_tunables(
         self,
@@ -459,7 +478,8 @@ class WorkflowController[F: FormModel, C]:
         Target checks precede draft writes. None submits GUI input, with optional
         local_errors; a sequence applies logical ops then submits complete input.
         Pending acceptance raises RuntimeError without writes. FormErrors retains
-        invalid draft; native exceptions propagate unchanged. A native failure
+        invalid draft; native exceptions propagate unchanged, except that
+        InvalidRunState names the lifecycle status() reports. A native failure
         ends idle ownership immediately, or waits for active producer delivery.
         Success accepts expression input/base; no revision guard or retry.
         """
@@ -472,6 +492,12 @@ class WorkflowController[F: FormModel, C]:
                 if batch is None:
                     return run.binding.apply(actor=actor, local_errors=local_errors)
                 return run.binding.apply_external(batch, actor=actor)
+            except InvalidRunState as error:
+                self._record_native_failure(run, error)
+                # The Engine cannot tell an ended script from a released run.
+                raise InvalidRunState(
+                    error.action, _hosted_lifecycle(run, error.lifecycle)
+                ) from error
             except Exception as error:
                 self._record_native_failure(run, error)
                 raise

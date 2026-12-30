@@ -998,10 +998,9 @@ class ExpTabWidget(QWidget):
         self._analysis_source_notice.setVisible(issue is not None)
         state = snapshot.interaction
         writable = self._writable
-        local_busy = state.is_running or state.is_analyzing
         self._update_run_action_row(state, writable=writable)
 
-        idle = writable and not local_busy
+        idle = writable and not state.is_busy
         self._editing_enabled = idle
         if self._editor is not None:
             self._editor.set_editing_enabled(enabled=idle)

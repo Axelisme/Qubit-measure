@@ -62,7 +62,7 @@ from .exp_tab_widget import ExpTabWidget, TabActions
 from .main_dialog_registry import MainDialogRegistry
 from .main_window_activity import tab_header_presentation
 from .main_window_events import MainWindowEventCoordinator
-from .main_window_tab_list import configure_tab_bar
+from .main_window_tab_list import configure_tab_bar, tab_close_button
 from .main_window_toolbar import MainWindowToolbar
 from .results_browser import ResultsBrowserWindow
 from .run_load_dialog import RunLoadDialog
@@ -333,8 +333,10 @@ class MainWindow(QMainWindow):
         self._dialog_registry.set_writable(writable=writable)
         self._tabs.setTabsClosable(writable)
         self._tabs.setMovable(writable)
-        for tab in self._tab_widgets.values():
+        for tab_id, tab in self._tab_widgets.items():
             tab.set_writable(writable=writable)
+            # setTabsClosable(True) made new, enabled close buttons.
+            self.refresh_tab_interaction(tab_id)
 
     def _build_status_bar(self) -> QStatusBar:
         """Create the status bar and its selectable message label (``Ready``)."""
@@ -581,6 +583,13 @@ class MainWindow(QMainWindow):
             else:
                 QToolTip.hideText()
 
+    def _refresh_close_button(self, tab_w: ExpTabWidget, snapshot: TabSnapshot) -> None:
+        """Disable the tab's close button while its owner would refuse to close it."""
+        assert snapshot.interaction is not None  # render snapshot fills live fields
+        close = tab_close_button(self._tabs, self._tabs.indexOf(tab_w))
+        if close is not None:
+            close.setEnabled(not snapshot.interaction.is_busy)
+
     def refresh_run_lock(self, running_tab_id: str | None) -> None:
         logger.debug("refresh_run_lock: running_tab_id=%r", running_tab_id)
         workflow_busy = any(s.busy for s in self._ctrl.workflow_control().tabs())
@@ -594,6 +603,7 @@ class MainWindow(QMainWindow):
                 self._render_tab_header(
                     tab_w, active=tab_id == running_tab_id, run=snapshot.run
                 )
+                self._refresh_close_button(tab_w, snapshot)
                 tab_w.update_interaction_state(snapshot)
         # Progress no longer cleared here — ProgressService.discard_operation on
         # the run's terminal path drops the container and notifies the tab's
@@ -610,6 +620,7 @@ class MainWindow(QMainWindow):
         self._render_tab_header(
             tab_w, active=current.interaction.is_running, run=current.run
         )
+        self._refresh_close_button(tab_w, current)
         tab_w.update_interaction_state(current)
 
     def refresh_context_panel(self) -> None:

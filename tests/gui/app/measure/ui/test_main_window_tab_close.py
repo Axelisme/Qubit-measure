@@ -15,6 +15,7 @@ from zcu_tools.gui.app.measure.artifacts import (
 from zcu_tools.gui.widgets.dialog_presenter import DestructiveConfirmation
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure.ui._main_window_fakes import (
     add_tab,
     experiment_tabs,
@@ -33,6 +34,34 @@ def test_tab_close_without_result_closes_immediately(main_window_control_factory
 
     assert len(dialogs.calls) == 0
     ctrl.tab_control.close_tab.assert_called_once_with("tab-1")
+
+
+def test_analyzing_tab_stays_unclosable_when_local_control_returns(
+    main_window_control_factory, qapp
+):
+    window, ctrl = setup_window_with_tabs(main_window_control_factory)
+    add_tab(window, "tab-1", ctrl=ctrl)
+    window.show()
+    driver = ComponentDriver(window)
+
+    def closable() -> bool:
+        return next(
+            w.enabled for w in driver.visible().widgets if w.tooltip == "Close Tab"
+        )
+
+    assert closable()
+    ctrl.tab_control.get_tab_snapshot.return_value = make_tab_snapshot(
+        "tab-1", is_analyzing=True
+    )
+    window.refresh_tab_interaction("tab-1")
+    assert not closable()
+    # Qt rebuilds the close buttons when Remote control ends.
+    window.set_writable(writable=False)
+    window.set_writable(writable=True)
+    assert not closable()
+    ctrl.tab_control.get_tab_snapshot.return_value = make_tab_snapshot("tab-1")
+    window.refresh_tab_interaction("tab-1")
+    assert closable()
 
 
 def test_tab_close_with_saved_data_closes_immediately(

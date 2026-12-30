@@ -88,12 +88,16 @@ def test_run_stop_displays_returned_result_or_original_core_error(
     driver.select_menu("New Tab ▾", ("synthetic-stop",))
     driver.click("Run")
     qt_until(lambda: driver.observe("Stop").enabled, label="Run admitted")
+    driver.click_tooltip("Close Tab")
+    assert not driver.dialogs()
+    assert driver.observe("Stop").enabled, "A running tab must stay open"
     driver.click("Stop")
     qt_until(
         lambda: any(w.text == "Run" and w.enabled for w in driver.visible().widgets),
         label="core terminal delivery",
     )
     assert driver.observe("Run").enabled
+    assert next(w.enabled for w in driver.visible().widgets if w.tooltip == "Close Tab")
     driver.select_tab("Analysis")
     if fails:
         qt_until(lambda: bool(driver.dialogs()), label="core failure visible")
