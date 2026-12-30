@@ -7,7 +7,7 @@ import pytest
 from zcu_tools.cfg_model import TemplateDef
 from zcu_tools.gui.app.measure.adapter import SessionEnv
 from zcu_tools.gui.app.measure.controller import Controller
-from zcu_tools.gui.app.measure.registry import Registry
+from zcu_tools.gui.app.measure.registry import RegisteredAdapter, Registry
 from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapter
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.event_bus import BaseEventBus
@@ -45,11 +45,22 @@ def application_templates() -> dict[str, TemplateDef]:
 
 
 @pytest.fixture
+def application_adapters() -> dict[str, RegisteredAdapter]:
+    return {"pointed": PointAdapter}
+
+
+@pytest.fixture
 def application(
-    qapp, tmp_path: Path, point_models, point_registry_guard, application_templates
+    qapp,
+    tmp_path: Path,
+    point_models,
+    point_registry_guard,
+    application_templates,
+    application_adapters,
 ) -> Generator[PointApplication]:
     registry = Registry(templates=application_templates)
-    registry.register("pointed", PointAdapter)
+    for name, adapter in application_adapters.items():
+        registry.register(name, adapter)
     state = State(SessionEnv(parameters=None, soc=None, soccfg=None))
     controller = Controller(
         state, registry, None, BaseEventBus(), project_root=str(tmp_path)

@@ -47,6 +47,12 @@ class _InvalidCategoryExpectedError(ExpectedError):
     reason_code = ""
 
 
+class _InputErrorWithData(InvalidInputError):
+    """Carries data that only a caller inside the application may read."""
+
+    data = {"must_not": "reach the client"}
+
+
 class ErrorResponse(TypedDict):
     id: str
     ok: bool
@@ -157,6 +163,11 @@ def _dispatch(exc: BaseException, *, off_main_thread: bool = False) -> ErrorResp
             FailedPreconditionError("not ready", reason_code="no_context"),
             ErrorCode.PRECONDITION_FAILED,
             "no_context",
+        ),
+        (
+            _InputErrorWithData("bad input", reason_code="bad_field"),
+            ErrorCode.INVALID_PARAMS,
+            "bad_field",
         ),
     ],
 )
