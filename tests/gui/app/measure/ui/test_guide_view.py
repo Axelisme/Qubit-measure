@@ -1,427 +1,254 @@
-"""Guide subtab presentation of AdapterGuide Markdown in ExpTabWidget.
-
-The tab reads the guide through the public controller query and shows it in a
-read-only text browser; every observation goes through public Qt APIs.
-"""
+"""The Guide page: Markdown, formulas, images, and the schematic beside it."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from itertools import pairwise
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
-from qtpy.QtCore import QEvent, QPoint, QPointF, Qt, QUrl
+from qtpy.QtCore import QUrl
 from qtpy.QtGui import (
+    QColor,
     QDesktopServices,
     QImage,
-    QKeyEvent,
-    QMouseEvent,
     QTextDocument,
     QTextImageFormat,
 )
-from qtpy.QtWidgets import QApplication, QTabWidget, QTextBrowser
-from zcu_tools.gui.app.measure.adapter import (
-    AdapterCapabilities,
-    AdapterGuide,
-    Guide,
-)
-from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
-from zcu_tools.gui.control_identity import ControlIdentity
+from qtpy.QtWidgets import QApplication, QTextBrowser, QWidget
+from zcu_tools.gui.app.measure.adapter import AdapterGuide, Guide
+from zcu_tools.gui.app.measure.ui.guide_view import GuideView
+from zcu_tools.gui.app.measure.ui.schematic_view import SchematicView
 
-from tests.gui.app.measure._form_fakes import configure_form_lookup
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._offline_app import experiment, offline_app
 
-_IMAGE_RESOURCE = QTextDocument.ResourceType.ImageResource.value
+COLOUR = "#2a6fdb"
+SCHEMATIC = "guideSchematic"
 
 
 @pytest.fixture
-def open_guide(qapp: QApplication) -> Iterator[Callable[[AdapterGuide], QTextBrowser]]:
-    """Open one tab whose controller serves the given guide; return its browser."""
-    owned_tabs: list[ExpTabWidget] = []
-    owned_authorities: list[ControlIdentity] = []
+def show(qapp: QApplication) -> Iterator[Callable[[QWidget], ComponentDriver]]:
+    shown: list[QWidget] = []
 
-    def create(guide: AdapterGuide) -> QTextBrowser:
-        ctrl = MagicMock()
-        ctrl.control_identity = ControlIdentity()
-        owned_authorities.append(ctrl.control_identity)
-        configure_form_lookup(ctrl)
-        ctrl.get_left_panel_width.return_value = 300
-        ctrl.tab_control.get_tab_adapter_name.return_value = "fake"
-        ctrl.get_adapter_guide.return_value = guide
-        ctrl.progress_control.attach_progress.return_value = lambda: None
-        ctrl.progress_control.progress_bars.return_value = []
-        tab = ExpTabWidget("tab-1", ctrl, AdapterCapabilities())
-        owned_tabs.append(tab)
-        ctrl.get_adapter_guide.assert_called_once_with("fake")
-        left_tabs = next(
-            widget
-            for widget in tab.findChildren(QTabWidget)
-            if "Guide" in [widget.tabText(i) for i in range(widget.count())]
-        )
-        guide_index = [left_tabs.tabText(i) for i in range(left_tabs.count())].index(
-            "Guide"
-        )
-        left_tabs.setCurrentIndex(guide_index)
-        tab.resize(1000, 600)
-        tab.show()
+    def display(widget: QWidget) -> ComponentDriver:
+        shown.append(widget)
+        widget.resize(500, 400)
+        widget.show()
         qapp.processEvents()
-        page = left_tabs.widget(guide_index)
-        browser = page if isinstance(page, QTextBrowser) else None
-        if page is not None and browser is None:
-            browser = page.findChild(QTextBrowser)
-        assert isinstance(browser, QTextBrowser)
-        return browser
+        return ComponentDriver(widget)
 
-    try:
-        yield create
-    finally:
-        for tab in owned_tabs:
-            tab.hide()
-            tab.close()
-            tab.deleteLater()
-        qapp.processEvents()
-        owned_authorities.clear()
+    yield display
+    for widget in shown:
+        widget.close()
+        widget.deleteLater()
 
 
-def _image_formats(document: QTextDocument) -> list[QTextImageFormat]:
-    formats: list[QTextImageFormat] = []
-    block = document.begin()
-    while block.isValid():
-        it = block.begin()
-        while not it.atEnd():
-            char_format = it.fragment().charFormat()
-            if char_format.isImageFormat():
-                formats.append(char_format.toImageFormat())
-            it += 1
-        block = block.next()
-    return formats
+def _guide(markdown: str, directory: Path | None = None) -> GuideView:
+    return GuideView(AdapterGuide(markdown=markdown, resource_dir=directory))
 
 
-def _anchor_hrefs(document: QTextDocument) -> list[str]:
-    hrefs: list[str] = []
-    block = document.begin()
-    while block.isValid():
-        it = block.begin()
-        while not it.atEnd():
-            href = it.fragment().charFormat().anchorHref()
-            if href and href not in hrefs:
-                hrefs.append(href)
-            it += 1
-        block = block.next()
-    return hrefs
-
-
-def _document(browser: QTextBrowser) -> QTextDocument:
-    document = browser.document()
+def _document(view: GuideView) -> QTextDocument:
+    document = view.document()
     assert document is not None
     return document
 
 
-def _loaded_image(browser: QTextBrowser, name: str) -> QImage | None:
-    resource = _document(browser).resource(_IMAGE_RESOURCE, QUrl(name))
-    if isinstance(resource, QImage) and not resource.isNull():
-        return resource
-    return None
+def _images(view: GuideView) -> dict[str, tuple[QTextImageFormat, QImage | None]]:
+    """Map each image in the text to its placement and the loaded picture."""
+    images: dict[str, tuple[QTextImageFormat, QImage | None]] = {}
+    document = _document(view)
+    block = document.begin()
+    while block.isValid():
+        fragments = block.begin()
+        while not fragments.atEnd():
+            form = fragments.fragment().charFormat()
+            if form.isImageFormat():
+                name = form.toImageFormat().name()
+                kind = QTextDocument.ResourceType.ImageResource.value
+                loaded = document.resource(kind, QUrl(name))
+                picture = loaded if isinstance(loaded, QImage) else None
+                images[name] = (form.toImageFormat(), picture)
+            fragments += 1
+        block = block.next()
+    return images
 
 
-def _click(browser: QTextBrowser, point: QPoint) -> None:
-    viewport = browser.viewport()
-    assert viewport is not None
-    local = QPointF(point)
-    global_point = QPointF(viewport.mapToGlobal(point))
-    for event_type, buttons in (
-        (QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton),
-        (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton),
-    ):
-        event = QMouseEvent(
-            event_type,
-            local,
-            global_point,
-            Qt.MouseButton.LeftButton,
-            buttons,
-            Qt.KeyboardModifier.NoModifier,
-        )
-        QApplication.sendEvent(viewport, event)
-
-
-def _type_key(browser: QTextBrowser) -> None:
-    event = QKeyEvent(
-        QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.NoModifier, "a"
-    )
-    QApplication.sendEvent(browser, event)
-
-
-def _write_png(path: Path, width: int, height: int) -> None:
+def _png(path: Path, width: int, height: int) -> Path:
     image = QImage(width, height, QImage.Format.Format_RGB32)
-    image.fill(Qt.GlobalColor.darkCyan)
+    image.fill(QColor(COLOUR))
     assert image.save(str(path), "PNG")
+    return path
 
 
-def test_guide_shows_github_markdown_read_only_with_html_as_text(open_guide) -> None:
-    markdown = (
-        "# Overview\n\n"
-        "Some **bold** words and <b>raw tag</b>.\n\n"
-        "| knob | meaning |\n|---|---|\n| gain | readout amplitude |\n"
+def test_markdown_is_read_only_and_html_stays_text(show) -> None:
+    view = _guide(
+        "# Overview\n\n<b>raw tag</b>\n\n"
+        "| knob | meaning |\n|---|---|\n| gain | amplitude |\n"
     )
-    browser = open_guide(AdapterGuide(markdown=markdown, resource_dir=None))
-
-    text = browser.toPlainText()
-    assert "Overview" in text
-    assert "<b>raw tag</b>" in text
-    assert "gain" in text
-    assert "<table" in _document(browser).toHtml()
+    user = show(view)
+    text = view.toPlainText()
+    assert "Overview" in text and "<b>raw tag</b>" in text
     assert "|---|" not in text
-    assert browser.isReadOnly()
-    browser.setFocus()
-    _type_key(browser)
-    assert browser.toPlainText() == text
+    assert "<table" in _document(view).toHtml()
+    view.setFocus()
+    user.type_text("x")
+    assert view.toPlainText() == text
 
 
-def test_clicked_link_opens_in_system_browser_without_navigating(
-    open_guide, monkeypatch: pytest.MonkeyPatch
+def test_a_link_opens_in_the_system_browser_as_written(
+    show, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opened: list[str] = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url))
+    view = _guide("Read [the manual](https://example.org/$x$) first.")
+    user = show(view)
+    text = view.toPlainText()
+    cursor = view.textCursor()
+    cursor.setPosition(_document(view).find("manual").selectionStart() + 2)
+    viewport = view.viewport()
+    assert viewport is not None
+    spot = viewport.mapTo(view, view.cursorRect(cursor).center())
+    user.click_at(spot.x(), spot.y())
+    assert opened == [QUrl("https://example.org/$x$")]
+    assert view.toPlainText() == text
 
-    def record_open(url: QUrl) -> bool:
-        opened.append(url.toString())
-        return True
 
-    monkeypatch.setattr(QDesktopServices, "openUrl", staticmethod(record_open))
-    browser = open_guide(
-        AdapterGuide(
-            markdown="Read [the manual](https://example.org/manual) first.",
-            resource_dir=None,
-        )
+def test_formulas_become_pictures_with_room_around_the_ink(show) -> None:
+    formulas = (
+        r"Energy $E=\hbar\omega$ here.",
+        "Spaced $ x $ here.",
+        "Next to digits 1$y$2.",
+        "Inline $$z$$ here.",
+        r"$$\frac{x^2}{y_1}$$",
     )
-    text = browser.toPlainText()
-    found = _document(browser).find("manual")
-    cursor = browser.textCursor()
-    cursor.setPosition(found.selectionStart() + 2)
-    point: QPoint = browser.cursorRect(cursor).center()
-    assert browser.anchorAt(point) == "https://example.org/manual"
-
-    _click(browser, point)
-    QApplication.processEvents()
-
-    assert opened == ["https://example.org/manual"]
-    assert browser.toPlainText() == text
-
-
-def test_link_destinations_keep_dollars_as_written(open_guide) -> None:
-    markdown = "Read [manual](https://example.org/$x$) or <https://example.org/$y$>."
-    browser = open_guide(AdapterGuide(markdown=markdown, resource_dir=None))
-
-    assert _anchor_hrefs(_document(browser)) == [
-        "https://example.org/$x$",
-        "https://example.org/$y$",
-    ]
-    assert "Read manual or https://example.org/$y$." in browser.toPlainText()
-    assert _image_formats(_document(browser)) == []
-
-
-@pytest.mark.parametrize(
-    ("markdown", "code_line"),
-    [
-        (
-            "> Quoted:\n>\n> ```text\n> keep $x$ and $$y$$\n> ```\n",
-            "keep $x$ and $$y$$",
-        ),
-        ("Indented:\n\n    cost = $x$ + $$y$$\n", "cost = $x$ + $$y$$"),
-    ],
-    ids=["blockquote-fence", "indented-code"],
-)
-def test_code_blocks_keep_dollars_as_written(
-    open_guide, markdown: str, code_line: str
-) -> None:
-    browser = open_guide(AdapterGuide(markdown=markdown, resource_dir=None))
-
-    assert code_line in browser.toPlainText()
-    assert _image_formats(_document(browser)) == []
-
-
-def test_negative_spacing_keeps_both_separated_glyphs(open_guide) -> None:
-    browser = open_guide(
-        AdapterGuide(markdown=r"$R$ and $R\hspace{-4}X\hspace{4}$", resource_dir=None)
-    )
-    single, pair = _image_formats(_document(browser))
-    reference = _loaded_image(browser, single.name())
-    result = _loaded_image(browser, pair.name())
-    assert reference is not None and result is not None
-    # The X sits well to the left of the R, outside the net advance.
-    columns = [
-        x
-        for x in range(result.width())
-        if any(result.pixelColor(x, y).alpha() for y in range(result.height()))
-    ]
-    assert any(b - a > reference.width() for a, b in pairwise(columns))
-
-
-def test_formula_ink_has_transparent_clearance_on_every_side(open_guide) -> None:
-    guide = AdapterGuide(
-        markdown=r"Ratio $R = r/\lambda$." + "\n\n" + r"$$\frac{x^2}{y_1}$$",
-        resource_dir=None,
-    )
-    browser = open_guide(guide)
-    formats = _image_formats(_document(browser))
-    assert len(formats) == 2
-    for fmt in formats:
-        image = _loaded_image(browser, fmt.name())
-        assert image is not None
-        width, height = image.width(), image.height()
-        ink = [
-            (x, y)
-            for y in range(height)
-            for x in range(width)
-            if image.pixelColor(x, y).alpha()
-        ]
+    view = _guide("\n\n".join(formulas))
+    show(view)
+    text = view.toPlainText()
+    assert "$" not in text and "hbar" not in text and "frac" not in text
+    pictures = [picture for _, picture in _images(view).values()]
+    assert len(pictures) == len(formulas)
+    for picture in pictures:
+        assert picture is not None
+        ink = _ink(picture)
         assert ink
-        assert all(0 < x < width - 1 and 0 < y < height - 1 for x, y in ink)
+        right, bottom = picture.width() - 1, picture.height() - 1
+        assert all(0 < x < right and 0 < y < bottom for x, y in ink)
 
 
-def test_inline_and_display_math_render_as_images(open_guide) -> None:
-    markdown = "Energy $E=\\hbar\\omega$ per photon.\n\n$$\\frac{a}{b}$$\n\nAfter."
-    browser = open_guide(AdapterGuide(markdown=markdown, resource_dir=None))
-
-    text = browser.toPlainText()
-    assert "Energy" in text
-    assert "per photon." in text
-    assert "After." in text
-    assert "$" not in text
-    assert "hbar" not in text
-    assert "frac" not in text
-    formats = _image_formats(_document(browser))
-    assert len(formats) == 2
-    for image_format in formats:
-        image = _loaded_image(browser, image_format.name())
-        assert image is not None
-        assert image.width() > 0
+def _ink(picture: QImage) -> list[tuple[int, int]]:
+    return [
+        (x, y)
+        for x in range(picture.width())
+        for y in range(picture.height())
+        if picture.pixelColor(x, y).alpha()
+    ]
 
 
-@pytest.mark.parametrize(
-    "markdown",
-    [
-        "Before $ x$ after.",
-        "Before $x $ after.",
-        "1$x$",
-        "$x$2",
-        "Before $$y$$ after.",
-    ],
-    ids=[
-        "leading-space",
-        "trailing-space",
-        "preceding-digit",
-        "following-digit",
-        "inline-double",
-    ],
-)
-def test_dollar_math_renders_with_library_boundaries(open_guide, markdown: str) -> None:
-    browser = open_guide(AdapterGuide(markdown=markdown, resource_dir=None))
-
-    formats = _image_formats(_document(browser))
-    assert len(formats) == 1
-    image = _loaded_image(browser, formats[0].name())
-    assert image is not None
-    assert image.width() > 0
-    assert "$" not in browser.toPlainText()
+def test_a_glyph_moved_left_of_the_formula_is_still_drawn(show) -> None:
+    view = _guide(r"$R$ and $R\hspace{-4}X\hspace{4}$")
+    show(view)
+    single, pair = (picture for _, picture in _images(view).values())
+    assert single is not None and pair is not None
+    columns = sorted({x for x, _ in _ink(pair)})
+    assert any(b - a > single.width() for a, b in pairwise(columns))
 
 
-def test_unsupported_math_and_escaped_dollars_stay_literal(open_guide) -> None:
-    markdown = (
-        "Costs \\$5 or \\$10 per run.\n\n"
-        "Broken $\\notacommand{x}$ stays.\n\n"
-        "Code `$z$` stays."
+def test_dollars_outside_formulas_stay_as_written(show) -> None:
+    view = _guide(
+        "Costs \\$5 or \\$10.\n\nBroken $\\notacommand{x}$ stays.\n\nCode `$z$`.\n\n"
+        "> ```text\n> keep $x$ and $$y$$\n> ```\n\n    cost = $x$ + $$y$$\n"
     )
-    browser = open_guide(AdapterGuide(markdown=markdown, resource_dir=None))
+    show(view)
+    text = view.toPlainText()
+    for kept in (
+        "Costs $5 or $10.",
+        "Broken $\\notacommand{x}$ stays.",
+        "Code $z$.",
+        "keep $x$ and $$y$$",
+        "cost = $x$ + $$y$$",
+    ):
+        assert kept in text
+    assert _images(view) == {}
 
-    text = browser.toPlainText()
-    assert "Costs $5 or $10 per run." in text
-    assert "Broken $\\notacommand{x}$ stays." in text
-    assert "Code $z$ stays." in text
-    assert _image_formats(_document(browser)) == []
 
-
-def test_local_images_load_and_wide_images_fit_the_tab(
-    open_guide, tmp_path: Path
+def test_only_pictures_beside_the_guide_load_and_wide_ones_shrink(
+    show, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    guide_dir = tmp_path / "exp"
-    guide_dir.mkdir()
-    _write_png(guide_dir / "narrow.png", 40, 20)
-    _write_png(guide_dir / "wide.png", 3000, 300)
-    _write_png(tmp_path / "outside.png", 40, 20)
-    (guide_dir / "diagram.svg").write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
-        encoding="utf-8",
+    folder = tmp_path / "exp"
+    folder.mkdir()
+    _png(folder / "narrow.png", 40, 20)
+    _png(folder / "wide.png", 3000, 300)
+    _png(tmp_path / "outside.png", 40, 20)
+    (folder / "diagram.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>'
     )
-    markdown = (
-        "![narrow](narrow.png)\n\n"
-        "![wide](wide.png)\n\n"
-        "![missing](missing.png)\n\n"
-        "![outside](../outside.png)\n\n"
-        "![svg](diagram.svg)\n\n"
-        "![remote](https://example.org/pulse.png)\n\n"
-        "Text after images."
-    )
-    browser = open_guide(AdapterGuide(markdown=markdown, resource_dir=guide_dir))
-
-    assert "Text after images." in browser.toPlainText()
-    formats = {fmt.name(): fmt for fmt in _image_formats(_document(browser))}
-    narrow = _loaded_image(browser, "narrow.png")
-    wide = _loaded_image(browser, "wide.png")
-    assert narrow is not None
-    assert (narrow.width(), narrow.height()) == (40, 20)
-    assert wide is not None
-    assert formats["narrow.png"].width() == pytest.approx(40)
-    available = browser.viewport().width()
-    assert 0 < formats["wide.png"].width() <= available
-    assert formats["wide.png"].height() == pytest.approx(
-        formats["wide.png"].width() / 10, abs=1
-    )
-    for rejected in (
+    refused = {
         "missing.png",
         "../outside.png",
         "diagram.svg",
         "https://example.org/pulse.png",
-    ):
-        assert _loaded_image(browser, rejected) is None
+    }
+    names = ("narrow.png", "wide.png", *sorted(refused))
+    markdown = "\n\n".join(f"![]({name})" for name in names) + "\n\nThe end."
+    view = _guide(markdown, folder)
+    show(view)
+    images = _images(view)
+    assert {name for name, (_, picture) in images.items() if not picture} == refused
+    assert "The end." in view.toPlainText()
+    narrow, wide = images["narrow.png"][0], images["wide.png"][0]
+    assert (narrow.width(), narrow.height()) == (40, 20)
+    viewport = view.viewport()
+    assert viewport is not None
+    assert 300 < wide.width() <= viewport.width()
+    assert wide.height() == pytest.approx(wide.width() / 10, abs=1)
+
+    monkeypatch.chdir(folder)
+    unwritten = _guide("![](narrow.png)")
+    show(unwritten)
+    assert _images(unwritten)["narrow.png"][1] is None
 
 
-def test_local_image_with_empty_alt_loads(open_guide, tmp_path: Path) -> None:
-    _write_png(tmp_path / "pulse.png", 40, 20)
-    browser = open_guide(
-        AdapterGuide(markdown="![](pulse.png)\n\nAfter.", resource_dir=tmp_path)
-    )
+def test_a_schematic_shrinks_to_fit_and_is_never_enlarged(show, tmp_path: Path) -> None:
+    user = show(SchematicView(_png(tmp_path / "wide.png", 2400, 1200)))
+    for size in ((500, 400), (300, 100)):
+        user.resize_window(*size)
+        _, _, width, height = user.colour_bounds(COLOUR, object_name=SCHEMATIC)
+        assert width == pytest.approx(min(size[0], 2 * size[1]), abs=2)
+        assert height == pytest.approx(width / 2, abs=2)
+    small = show(SchematicView(_png(tmp_path / "small.png", 120, 60)))
+    assert small.colour_bounds(COLOUR, object_name=SCHEMATIC)[2:] == (120, 60)
 
-    assert [fmt.name() for fmt in _image_formats(_document(browser))] == ["pulse.png"]
-    assert _loaded_image(browser, "pulse.png") is not None
 
-
-def test_guide_without_resource_dir_does_not_resolve_images(
-    open_guide, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_schematic_that_cannot_be_shown_says_why(
+    qapp, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _write_png(tmp_path / "pulse.png", 40, 20)
-    monkeypatch.chdir(tmp_path)
-    browser = open_guide(
-        AdapterGuide(
-            markdown="(no guide written yet)\n\n![pulse](pulse.png)",
-            resource_dir=None,
-        )
-    )
+    assert SchematicView(None).text() == "(no schematic)"
+    missing = tmp_path / "missing.png"
+    assert SchematicView(missing).text() == f"Schematic not loaded:\n{missing}"
+    assert str(missing) in caplog.text
 
-    assert "(no guide written yet)" in browser.toPlainText()
-    assert _loaded_image(browser, "pulse.png") is None
+
+def test_the_schematic_sits_beside_the_guide_and_leaves_with_it(qapp, tmp_path) -> None:
+    source = tmp_path / "guide.md"
+    source.write_text("# How to use\n", encoding="utf-8")
+    guide = Guide(markdown=source, schematic=_png(tmp_path / "wide.png", 2400, 1200))
+    with offline_app(qapp, tmp_path, experiment(guide=guide)) as (app, flow, _):
+        flow.select_tab("Guide")
+        (page,) = app.window.findChildren(QTextBrowser)
+        assert page.toPlainText().strip() == "How to use"
+        assert flow.image_center_colour(object_name=SCHEMATIC) == COLOUR
+        assert flow.observe(object_name=SCHEMATIC).fully_visible
+        flow.select_tab("Run")
+        assert not flow.observe(object_name=SCHEMATIC).visible
 
 
 def test_an_unreadable_guide_still_opens_the_tab_and_names_the_file(
     qapp, tmp_path
 ) -> None:
     missing = tmp_path / "missing.md"
-    with offline_app(qapp, tmp_path, experiment(guide=Guide(markdown=missing))) as (
-        app,
-        flow,
-        _,
-    ):
+    adapter = experiment(guide=Guide(markdown=missing))
+    with offline_app(qapp, tmp_path, adapter) as (app, flow, _):
         flow.select_tab("Guide")
         (page,) = app.window.findChildren(QTextBrowser)
         assert str(missing) in page.toPlainText()

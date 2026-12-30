@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated
 
 import numpy as np
 from numpy.typing import NDArray
@@ -183,16 +183,6 @@ ArbProposalAdapter = Adapter(
     ),
     post_analysis=None,
 )
-
-
-@dataclass
-class ChoiceParams:
-    model_type: Annotated[Literal["hm", "t", "auto"], FieldMeta(label="Model")] = "hm"
-    fit_bg_amp_slope: bool = True
-    fit_bg_phase_curvature: bool = False
-    edelay_mode: Literal["auto", "manual"] = "auto"
-    manual_edelay: float | None = None
-    max_edelay_search_radius: float = 100.0
 
 
 @dataclass

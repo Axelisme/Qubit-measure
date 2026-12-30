@@ -17,6 +17,7 @@ from zcu_tools.gui.app.measure.adapter import (
     ContextReadiness,
     ParameterWriteback,
     PostAnalysis,
+    SessionEnv,
 )
 from zcu_tools.gui.app.measure.events.completion import AnalyzeFailedPayload
 from zcu_tools.gui.app.measure.events.tab import (
@@ -96,6 +97,7 @@ class _Bench:
     answer: object = field(default_factory=lambda: {"mean": 3.0})
     seen: list[tuple[object, ...]] = field(default_factory=list)
     drawn: list[Figure] = field(default_factory=list)
+    generated: list[Stage] = field(default_factory=list)
     worker: _Worker = field(default_factory=_Worker)
     handles: OperationHandles = field(default_factory=OperationHandles)
     host: _Host = field(default_factory=_Host)
@@ -122,15 +124,19 @@ class _Bench:
         return experiment(
             analysis=Analysis(
                 fn=analyze,
-                options=lambda source, env: _Options(_rate(env.parameters)),
+                options=lambda source, env: self._options("analysis", env),
                 writeback=propose,
             ),
             post_analysis=PostAnalysis(
                 fn=post,
-                options=lambda source, result, env: _Options(_rate(env.parameters)),
+                options=lambda source, result, env: self._options("post_analysis", env),
                 writeback=propose,
             ),
         )
+
+    def _options(self, stage: Stage, env: SessionEnv) -> _Options:
+        self.generated.append(stage)
+        return _Options(_rate(env.parameters))
 
     def _work(self, plots: Plots, params: object, parameters: Any, *more: Any) -> Any:
         figure, _ = plots.subplots(num="fit")
@@ -338,6 +344,19 @@ def test_an_analysis_uses_what_its_run_and_its_start_recorded(
         assert draft.parameters is (source if recorded else None)
         assert draft.run_id == bench.run_id
         assert [item.proposed_value for item in draft.items] == [rate]
+
+
+def test_options_are_generated_once_for_each_result(bench: _Bench) -> None:
+    options = make_tab_service(bench.state)
+    for runs in (1, 2):
+        bench.take_run(None)
+        options.prepare_result_analysis("tab")
+        bench.publish("analysis")
+        options.prepare_post_analysis("tab")
+        for stage in ("primary", "post") * 2:
+            [described] = options.analyze_param_definitions("tab", stage=stage)
+            assert described["name"] == "gain"
+        assert bench.generated == ["analysis", "post_analysis"] * runs
 
 
 def test_two_tabs_finish_their_own_analysis(bench: _Bench) -> None:

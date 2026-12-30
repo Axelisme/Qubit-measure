@@ -203,6 +203,21 @@ def test_another_tabs_run_does_not_block_analysis(launch, lab: _Lab) -> None:
         wait_enabled(flow, "Run")
 
 
+def test_an_agent_brings_the_window_to_the_page_it_works_on(launch) -> None:
+    with launch() as (app, flow, tab_id):
+        press(flow, "Run")
+        app.invoke("connect", {"port": app.remote.port, "mode": "owner"})
+        for method, page in (
+            ("tab.analyze", "Analysis"),
+            ("tab.post_analyze", "Post-Analysis"),
+        ):
+            flow.select_tab("Run")
+            app.invoke("rpc_call", {"method": method, "params": {"tab_id": tab_id}})
+            assert flow.observe(ACTIONS[page]).visible
+            # The buttons stay locked while an agent owns the window.
+            qt_until(lambda: app.controller.active_operation_count() == 0, label=page)
+
+
 def test_a_bad_option_blocks_only_the_button_of_its_own_stage(
     launch, lab: _Lab
 ) -> None:

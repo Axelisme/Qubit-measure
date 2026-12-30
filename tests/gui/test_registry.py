@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.registry import Registry
@@ -28,6 +30,16 @@ def test_register_duplicate_raises_value_error():
     reg.register("dummy", _DummyAdapter)
     with pytest.raises(ValueError, match="already registered"):
         reg.register("dummy", _DummyAdapter)
+
+
+@pytest.mark.parametrize("name", ["", " padded"])
+def test_register_refuses_unusable_names_and_other_objects(name: str):
+    reg = Registry()
+    with pytest.raises(ValueError, match="Invalid adapter name"):
+        reg.register(name, _DummyAdapter)
+    entry: Any = object()
+    with pytest.raises(TypeError, match="must be an Adapter value"):
+        reg.register("other", entry)
 
 
 def test_list_names():

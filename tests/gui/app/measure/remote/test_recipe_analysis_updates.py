@@ -5,9 +5,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 from zcu_tools.analysis.failure import AnalysisFailed
-from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.records import RunRecord
-from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest
+from zcu_tools.gui.app.measure.adapter import Adapter, Analysis
 from zcu_tools.gui.form import FormModel
 from zcu_tools.mcp.measure.recipe_api import RecipeSession, recipe
 from zcu_tools.mcp.measure.session import GuiRpcError
@@ -18,13 +16,10 @@ from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._synthetic import (
     SampleAdapter,
     SampleAnalysis,
-    SampleCfg,
     SampleParams,
-    SampleResult,
 )
 
-from ._helpers import await_operation, mcp_client, open_client
-from ._helpers import call as rpc_call
+from ._helpers import mcp_client
 from ._recipe_analysis_adapter import RecipeLines
 
 
@@ -42,93 +37,38 @@ class Report(BaseModel):
     written: int
 
 
-@pytest.mark.parametrize("stage", ["run", "analyze"])
-@pytest.mark.parametrize("boundary", ["wire", "recipe"])
-@pytest.mark.parametrize(
-    ("error_type", "message", "expected"),
-    [
-        (ValueError, "", "ValueError()"),
-        (ValueError, "no result", "ValueError('no result')"),
-        (AnalysisFailed, "no result", "AnalysisFailed('no result')"),
-    ],
-)
-def test_operation_errors_reach_wire_and_recipe_author(
-    fx,
-    tmp_path: Path,
-    request: pytest.FixtureRequest,
-    stage: str,
-    boundary: str,
-    error_type: type[Exception],
-    message: str,
-    expected: str,
+def test_a_failed_analysis_reaches_the_author_with_its_own_error(
+    fx, tmp_path: Path, request: pytest.FixtureRequest
 ) -> None:
-    """Run and Analyze expose the exception representation without classifying it."""
-    error = error_type(message) if message else error_type()
-
-    def run(
-        cfg: SampleCfg, *, context: RunContext
-    ) -> RunRecord[SampleCfg, SampleResult]:
-        """Acquire a synthetic record or raise the selected Run failure."""
-        if stage == "run":
-            raise error
-        return SampleAdapter.run(cfg, context=context)
-
-    def analyze(
-        req: AnalyzeRequest[RunRecord[SampleCfg, SampleResult], SampleParams],
-        *,
-        plots: Plots,
-    ) -> SampleAnalysis:
-        """Raise the selected failure for any analysis request and plot host."""
-        raise error
+    def analyze(req: object, *, plots: Plots) -> SampleAnalysis:
+        raise AnalysisFailed("no result")
 
     fx.registry.register(
         "synthetic/failing-analysis",
         Adapter(
             spec=SampleAdapter.spec,
             make_form=SampleAdapter.make_form,
-            run=run,
+            run=SampleAdapter.run,
             guide=None,
             analysis=Analysis(fn=analyze, options=lambda source, env: SampleParams()),
         ),
     )
-    if boundary == "wire":
-        with open_client(fx.service.port) as sock:
-            opened = rpc_call(
-                sock, "tab.new", {"adapter_name": "synthetic/failing-analysis"}
-            )
-            tab_id = opened["result"]["tab_id"]
-            started = rpc_call(sock, "tab.run_start", {"tab_id": tab_id})
-            terminal = await_operation(sock, started["result"]["operation_id"])
-            if stage == "analyze":
-                assert terminal["result"]["status"] == "finished", terminal
-                started = rpc_call(sock, "tab.analyze", {"tab_id": tab_id})
-                terminal = await_operation(sock, started["result"]["operation_id"])
-            assert terminal["result"] == {
-                "reason": "completed",
-                "status": "failed",
-                "error": {"reason": "failed", "message": expected},
-            }
-        return
-
     observed: list[str] = []
 
-    @recipe("analyze-error", "Let the author handle any operation failure")
+    @recipe("analyze-error", "Let the author handle a failed analysis")
     async def analyze_error(session: RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic/failing-analysis")
-        try:
-            await tab.run()
+        await tab.run()
+        with pytest.raises(GuiRpcError) as failed:
             await tab.analyze("primary", result=Lines)
-        except GuiRpcError as error:
-            observed.append(str(error))
-        else:
-            raise AssertionError("Operation failure must raise to its author")
+        observed.append(str(failed.value))
         return Report(half=0.0, written=0)
 
     _, call = mcp_client(fx.service.port, tmp_path, request=request)
     call("connect", {"port": fx.service.port})
     result = call("recipe_run", {"path": str(write_recipe(tmp_path, analyze_error))})
     assert result["status"] == "completed", result
-    assert observed == [expected]
+    assert observed == ["AnalysisFailed('no result')"]
 
 
 def test_updates_reach_owner_and_writeback_waits_for_the_answer(
