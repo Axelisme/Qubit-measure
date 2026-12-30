@@ -83,10 +83,6 @@ THREAD_VARIABLES = (
 )
 
 
-class EvolveTimeout(Exception):
-    """An evolve exceeded its wall-clock limit and its process was stopped."""
-
-
 class Side(Protocol):
     """One version being measured. VersionProcess is the real one; tests script it."""
 
@@ -94,11 +90,14 @@ class Side(Protocol):
     def version(self) -> Version: ...
 
     def open(self, scene: str, family: str) -> str:
-        """Start a fresh session and return the scene digest that it computed."""
+        """Start a fresh session and return the scene digest that it computed.
+
+        Raise TimeoutError if the version is not ready within PREPARE_TIMEOUT_S.
+        """
         ...
 
     def evolve(self, *, telemetry: bool) -> Evolved | Refused:
-        """Run one evolve in that session, or raise EvolveTimeout."""
+        """Run one evolve in that session, or raise TimeoutError above its limit."""
         ...
 
 
@@ -168,7 +167,9 @@ class VersionProcess:
         # Every request has exactly one reply line, so no reply waits in the buffer.
         if not select.select([process.stdout], [], [], timeout_s)[0]:
             self.close()
-            raise EvolveTimeout(f"no reply within {timeout_s:g} s")
+            raise TimeoutError(
+                f"{self.version.name} gave no reply within {timeout_s:g} s"
+            )
         reply = process.stdout.readline()
         if not reply:
             raise RuntimeError(
@@ -199,9 +200,11 @@ def measure_family(
     them in order and again in reverse, which cancels linear drift. If a first
     evolve took longer than SLOW_EVOLVE_S, it is not repeated, there are no
     warmups and there is one round.
-    A refusal or a timeout drops only that version. identity is the expected
-    scene digest; a version that reads another scene raises ValueError before
-    any evolve. A refusal after the first evolve raises RuntimeError.
+    A refusal or an evolve above the limit drops only that version. A session
+    that does not open in time says nothing about the algorithm, so its
+    TimeoutError propagates. identity is the expected scene digest; a version
+    that reads another scene raises ValueError before any evolve. A refusal
+    after the first evolve raises RuntimeError.
     """
     for side in sides:
         found = side.open(scene, family)
@@ -229,12 +232,8 @@ def measure_family(
                 scene=scene,
                 version=side.version.name,
                 family=family,
-                wall_s=first.wall_s,
-                cpu_s=first.cpu_s,
-                error=first.error,
-                work=first.work,
-                guard_failed=first.guard_failed,
                 difference=difference,
+                **first.model_dump(exclude={"density"}),
             )
         )
         slow |= first.wall_s > SLOW_EVOLVE_S
@@ -288,7 +287,7 @@ def _evolve(
     """Run one evolve. On a timeout or first refusal, record it and return None."""
     try:
         reply = side.evolve(telemetry=first)
-    except EvolveTimeout as late:
+    except TimeoutError as late:
         status, reason = "timeout", str(late)
     else:
         if isinstance(reply, Evolved):

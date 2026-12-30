@@ -8,9 +8,9 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
-| 2026-12-30 | `eee5d096d` | [凍結場景的 metadata 只留兩個欄位](2026-12-30-scene-metadata.md) | 場景檔 metadata 只有 `category`、`default`；舊檔另有 `reason`、`manifest`、`expected_families`、`companions` 等 | 入庫的 30 個場景已重發，物理與參考解識別碼不變。舊檔不轉換，用發布命令重建；已刪的場景和 v3 檔用 `6374a1368` 查。 |
+| 2026-12-30 | `eee5d096d` | [凍結場景的 metadata 只留兩個欄位](2026-12-30-scene-metadata.md) | 場景檔 metadata 只有 `category`、`default`；舊檔另有 `reason`、`manifest`、`expected_families`、`companions` 等 | 入庫的 30 個場景已重發，物理與參考解識別碼不變。舊檔不轉換，用發布命令重建。已刪的場景不能再量。 |
 | 2026-12-30 | `7a5ffe2cc` | [完整 Run 計時的批次改為第 5 版](2026-12-30-wall-time-batch.md) | `batch.json` 的 `format_version` 由 4 改 5，多 `workers`、`row_timeout_s`；`report.json` 不再有 `extrapolated_*`、`reused` | 第 4 版以前的批次不轉換，用批次裡記的 commit 執行 `--report-only`。已產生的報表照讀。 |
-| 2026-12-30 | `6bd0dad8a` | [模擬器比較改存逐筆紀錄](2026-12-30-compare-algorithms.md) | `.jsonl` 每行有 `event`，首行 `start`；舊檔為 Family Pareto 矩陣 `schema_version: 2`、摘要 `schema_version: 1`、成對報表 `protocol_version: 3` | 舊矩陣和報表不轉換，用 `6374a1368` 讀。 |
+| 2026-12-30 | `ebeb70e85`（`6bd0dad8a`） | [模擬器比較改存逐筆紀錄](2026-12-30-compare-algorithms.md) | `.jsonl` 每行有 `event`，首行 `start`；舊檔為 Family Pareto 矩陣 `schema_version: 2`、摘要 `schema_version: 1`、成對報表 `protocol_version: 3` | 舊矩陣和報表不轉換，用 `6374a1368` 讀。 |
 | 2026-12-30 | `8c965cb3e` | [單次 Run 重存時覆寫同一份檔](2026-12-30-single-run-save.md) | `data.h5` 的 `docs/comment`；Labber 檔名結尾的 `_1`；`points/<point>/figures/`；ledger `saved` 事件的 `member`、`format`、`labber_path` | 舊檔與舊 ledger 照讀，不轉換。舊檔的註解只在 Labber comment 裡。 |
 | 2026-12-30 | `f80cd65a2` | [GUI 記住 workflow 分頁的草稿](2026-12-30-workflow-drafts.md) | GUI 記住的 `measure-session.json`；多一個 `workflows` 陣列，每筆有 `name`、`plan`、`tunables`；`version` 仍是 1 | 舊檔照讀，不轉換。舊版程式讀不了新檔，會略過整份還原。 |
 | 2026-12-30 | `e8139e684` | [歷史匯入工具退役與 Run 檔名](2026-12-30-migration-baseline.md) | `data.h5`、`legacy.h5`、`general.entry_id` | 封存檔保留原始內容。舊轉換指令查 `c8cde6520`，只對副本操作。 |

@@ -443,7 +443,7 @@ def _measure_run(
     owner: _RunOwner,
     record_attempt: _RecordAttempt,
 ) -> None:
-    # ADR-0078: this tool measures the original Open/Run path, not a simulator test.
+    # ADR-0096: this tool measures the original Open/Run path, not a simulator test.
     from zcu_tools.gui.app.measure.events.run import RunFinishedPayload
 
     def enable_telemetry(settings: FTFSettings) -> FTFSettings:
@@ -835,7 +835,7 @@ def _main(
     except ValueError as exc:
         parser.error(str(exc))
     commit = owner.commit = read_commit()
-    plan = BatchPlan(
+    current = BatchPlan(
         format_version=5,
         commit=commit,
         inputs=sources.hashes(manifest_bytes=manifest_bytes),
@@ -846,14 +846,15 @@ def _main(
     )
     if args.resume is None:
         timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
-        output = args.output or (_OUTPUT_ROOT / f"{commit}-{timestamp}")
+        output, plan = args.output or (_OUTPUT_ROOT / f"{commit}-{timestamp}"), current
     else:
-        output, current, plan = args.resume, plan, read_plan(args.resume)
+        output, plan = args.resume, read_plan(args.resume)
         if changes := batch_changes(plan, current):
             parser.error(
                 f"cannot resume, changed since the batch: {'; '.join(changes)}"
             )
     owner.workers = plan["workers"]
+    # Load the lab before creating the directory: a failure must not leave an empty batch.
     if flame is not None and py_spy is not None:
         # The profiled child loads the lab, so this process does not.
         run = partial(_record_flame, py_spy, flame, output, plan, stop)

@@ -9,7 +9,7 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 
 from pydantic import Field, StrictFloat, StringConstraints, TypeAdapter
 
-# ADR-0078: simulator speed targets in seconds per Run or per point.
+# ADR-0096: simulator speed targets in seconds per Run or per point.
 _SHOTS_TARGET_S = 180.0
 _POINT_TARGET_S = 0.1
 
@@ -226,7 +226,7 @@ def _report_row(row: Row, metric_kind: MetricKind) -> ReportRow:
     points = row["point_count"]
     average = core / points if core is not None and points else None
 
-    # ADR-0078: a shots Run is judged as a whole, a scan per grid point.
+    # ADR-0096: a shots Run is judged as a whole, a scan per grid point.
     if metric_kind == "shots":
         measured, measured_bound, target = core, bound, _SHOTS_TARGET_S
     else:

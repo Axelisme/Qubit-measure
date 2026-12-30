@@ -30,9 +30,9 @@ def test_preflight_reports_every_missing_reference_at_once(tmp_path: Path) -> No
         )
 
     inputs = [
-        Input("hit", lambda: build(0)),
-        Input("missing-second", lambda: build(1)),
-        Input("missing-third", lambda: build(2)),
+        Input("hit", lambda: build(0), "synthetic"),
+        Input("missing-second", lambda: build(1), "synthetic"),
+        Input("missing-third", lambda: build(2), "synthetic"),
     ]
     write_static_reference(inputs[0], tmp_path)
     with pytest.raises(FileNotFoundError, match="reference cache miss") as failure:
@@ -89,8 +89,8 @@ def test_scenes_that_differ_only_in_model_identity_share_one_reference(
         return replace(scene, source=source)
 
     inputs = [
-        Input("linear", lambda: make_scene("linear_shaped")),
-        Input("alternate", alternate_scene),
+        Input("linear", lambda: make_scene("linear_shaped"), "synthetic"),
+        Input("alternate", alternate_scene, "synthetic"),
     ]
     write_static_reference(inputs[0], tmp_path)
     first, second = load_references(inputs, tmp_path)

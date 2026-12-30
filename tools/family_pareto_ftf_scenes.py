@@ -27,15 +27,20 @@ from zcu_tools.simulators.ftf.environment.numeric import (
 )
 from zcu_tools.simulators.ftf.physics import JointModel, model_source
 
-from tools.family_pareto_features import FeaturePulse, Shot, fixed_scene
+from tools.family_pareto_features import (
+    CONSTANT,
+    PHASE_STEP_RAD,
+    FeaturePulse,
+    Shot,
+    fixed_scene,
+    gaussian,
+)
 from tools.family_pareto_inputs import SceneDeclaration, published_scene
 from tools.family_pareto_settings import FTF_MODEL
 
 _DC: FluxLevel = (0, 0, 0)
 _F1 = "f1_charge"
 _F2 = "f2_charge"
-_CONSTANT = EnvelopeSpec("constant")
-_PHASE_STEP_RAD = 2.39996322
 
 
 @dataclass(frozen=True)
@@ -81,12 +86,6 @@ _NOMINAL = _FixedFTF((0.48, 0.20, 0.49), 32)
 _WITNESS = _FixedFTF((0.499998008, 0.20047976, 0.49999864), 24, (4, 6))
 
 
-def _gaussian(shot_ns: float, sigma_ns: float, knots: int) -> EnvelopeSpec:
-    times = np.linspace(0.0, shot_ns, knots)
-    values = np.exp(-0.5 * ((times - shot_ns / 2) / sigma_ns) ** 2)
-    return EnvelopeSpec("sampled", values.astype(complex), times)
-
-
 @published_scene(
     "feature_ftf_mixed_shaped",
     default=True,
@@ -94,7 +93,7 @@ def _gaussian(shot_ns: float, sigma_ns: float, knots: int) -> EnvelopeSpec:
 def ftf_mixed_shaped() -> SceneDeclaration:
     """Purcell-on FTF aligned Gaussian pair."""
     shot_ns = 100.0
-    envelope = _gaussian(shot_ns, 25.0, 33)
+    envelope = gaussian(shot_ns, 25.0, 33)
     shot = (
         FeaturePulse(_F1, (0, 2), 0.0025, 0.0, 0.0, 0.0, shot_ns, envelope),
         FeaturePulse(_F2, (0, 1), 0.0025, 0.0, 0.0, 0.0, shot_ns, envelope),
@@ -121,7 +120,7 @@ def b2_ftf_q2_constant() -> SceneDeclaration:
         0.0,
         0.0,
         _B2_SHOT_NS,
-        _CONSTANT,
+        CONSTANT,
     )
     return fixed_scene(_WITNESS, ((pulse,),), _B2_SHOT_NS)
 
@@ -163,8 +162,8 @@ def multitone_rwa_ftf_gaussian_scan() -> SceneDeclaration:
     """
     shot_ns, sigma_ns, knots, point_count = 100.0, 25.0, 33, 24
     coupling_range_ghz = (0.00015, 0.0000375)
-    tones = ((_F1, (0, 2), _PHASE_STEP_RAD), (_F2, (0, 1), _PHASE_STEP_RAD + 1.113))
-    envelope = _gaussian(shot_ns, sigma_ns, knots)
+    tones = ((_F1, (0, 2), PHASE_STEP_RAD), (_F2, (0, 1), PHASE_STEP_RAD + 1.113))
+    envelope = gaussian(shot_ns, sigma_ns, knots)
     points = tuple(
         tuple(
             FeaturePulse(
@@ -193,7 +192,7 @@ def _f1_plateaus(
     coordinates gives each shot's coupling (GHz), detuning (GHz) and phase (rad).
     """
     points = tuple(
-        (FeaturePulse(_F1, (0, 2), coupling, detuning, phase, 0.0, shot_ns, _CONSTANT),)
+        (FeaturePulse(_F1, (0, 2), coupling, detuning, phase, 0.0, shot_ns, CONSTANT),)
         for coupling, detuning, phase in coordinates
     )
     return fixed_scene(_NOMINAL, points, shot_ns)
@@ -210,7 +209,7 @@ def dyson_ftf_phase_sweep() -> SceneDeclaration:
     return _f1_plateaus(
         8.0,
         [
-            (coupling_ghz, 0.0, (point * _PHASE_STEP_RAD) % tau)
+            (coupling_ghz, 0.0, (point * PHASE_STEP_RAD) % tau)
             for point in range(point_count)
         ],
     )
@@ -273,7 +272,7 @@ def _coupler_ramp(shot_ns: float, shot: Shot) -> SceneDeclaration:
     default=True,
 )
 def b3_ftf_flux_ramp() -> SceneDeclaration:
-    """Continuous coupler flux with common-bath coherence transfer."""
+    """Continuous coupler flux without a drive, so only the bath moves coherence."""
     return _coupler_ramp(256.0, ())
 
 
@@ -282,10 +281,10 @@ def b3_ftf_flux_ramp() -> SceneDeclaration:
     default=True,
 )
 def b3_ftf_driven_flux() -> SceneDeclaration:
-    """Continuous coupler flux with common-bath coherence transfer."""
+    """The coupler ramp under a detuned F2 tone, for drive and moving flux together."""
     shot_ns, coupling_ghz, detuning_ghz = 192.0, 0.0006, -0.005
     tone = FeaturePulse(
-        _F2, (0, 1), coupling_ghz, detuning_ghz, 0.0, 0.0, shot_ns, _CONSTANT
+        _F2, (0, 1), coupling_ghz, detuning_ghz, 0.0, 0.0, shot_ns, CONSTANT
     )
     return _coupler_ramp(
         shot_ns,
@@ -343,7 +342,7 @@ def b5_ftf_gaussian_train() -> SceneDeclaration:
 def b5_ftf_short_gaussians() -> SceneDeclaration:
     """Single-segment F2 shaping with common-bath coherence transfer for period_table."""
     coupling_ghz, center_ns, sigmas_ns = 0.000075, _F2_SHOT_NS / 2, (4.0, 5.0, 6.0)
-    phases_rad = tuple(index * _PHASE_STEP_RAD for index in range(len(sigmas_ns)))
+    phases_rad = tuple(index * PHASE_STEP_RAD for index in range(len(sigmas_ns)))
     offsets_ns = np.arange(-24.0, 25.0)
     # Taper the Gaussian tails without constant spans that split the shot.
     times_ns = np.concatenate(([0.0], center_ns + offsets_ns, [_F2_SHOT_NS]))
@@ -372,7 +371,7 @@ def b5_ftf_short_gaussians() -> SceneDeclaration:
 def b4_ftf_long_gaussian() -> SceneDeclaration:
     """Single-segment F2 common-bath coherence transfer for single_tone_gate."""
     sigma_ns, knots, coupling_ghz, phase_rad = 128.0, 33, 0.00005, 0.7
-    envelope = _gaussian(_F2_SHOT_NS, sigma_ns, knots)
+    envelope = gaussian(_F2_SHOT_NS, sigma_ns, knots)
     return _f2_segment(
         [[(coupling_ghz, 0.0, phase_rad, envelope)]],
     )
@@ -387,7 +386,7 @@ def b4_ftf_same_port_tones() -> SceneDeclaration:
     couplings_ghz, detunings_ghz = (0.00005, 0.000005), (0.0, 0.05)
     phases_rad = (0.7, 1.2)
     tones = [
-        (coupling, detuning, phase, _CONSTANT)
+        (coupling, detuning, phase, CONSTANT)
         for coupling, detuning, phase in zip(
             couplings_ghz, detunings_ghz, phases_rad, strict=True
         )

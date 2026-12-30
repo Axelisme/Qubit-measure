@@ -5,6 +5,7 @@ comes from that file alone, so an interrupted run can still be shown.
 """
 
 from collections.abc import Mapping, Sequence
+from enum import StrEnum
 from pathlib import Path
 from statistics import median
 from typing import Annotated, Literal
@@ -16,6 +17,8 @@ ACCURACY_LIMIT = 2e-3
 
 CLOSE_RATIO = 0.1
 """Relative time difference that repeated runs of one version can also produce."""
+
+Backend = Literal["auto", "cpu", "opencl"]
 
 RefusalStatus = Literal["not_candidate", "guard_or_precondition"]
 """not_candidate: no segment suits the algorithm. guard_or_precondition: it was
@@ -30,7 +33,7 @@ class Version(BaseModel):
     commit: str
     dirty: bool
     """Whether git status listed uncommitted changes."""
-    backend: Literal["auto", "cpu", "opencl"] = "auto"
+    backend: Backend = "auto"
 
 
 class RunStarted(BaseModel):
@@ -70,20 +73,27 @@ class Work(BaseModel):
     apply_cpu_s: float
 
 
-class FirstEvolve(BaseModel):
+class EvolveResult(BaseModel):
+    """Time, accuracy and route facts of one finished evolve."""
+
+    wall_s: float
+    cpu_s: float
+    """CPU seconds of the whole process, all threads included."""
+    error: float
+    """Largest absolute density difference from the reference."""
+    work: dict[str, Work]
+    """By algorithm; empty without telemetry."""
+    guard_failed: dict[str, int]
+    """Segments that ran despite a failed accuracy guard; only for family default."""
+
+
+class FirstEvolve(EvolveResult):
     """The first evolve of a session: route facts and accuracy, never a timing sample."""
 
     event: Literal["first"] = "first"
     scene: str
     version: str
     family: str
-    wall_s: float
-    cpu_s: float
-    error: float
-    """Largest absolute density difference from the reference."""
-    work: dict[str, Work]
-    guard_failed: dict[str, int]
-    """Segments that ran despite a failed accuracy guard; only for family default."""
     difference: float | None
     """Largest absolute density difference from the first version. None for the
     first version itself, or when that version has no result."""
@@ -126,10 +136,22 @@ Record = Annotated[
 ]
 _RECORD: TypeAdapter[Record] = TypeAdapter(Record)
 
-_STOPPED_TEXT = {
-    "not_candidate": "不適用",
-    "guard_or_precondition": "精度檢查或前提不符",
-    "timeout": "逾時",
+
+class _Verdict(StrEnum):
+    """Result of one cell, with the text that the tables show."""
+
+    QUALIFIED = "合格"
+    OVER_LIMIT = "超過上限"
+    NOT_CANDIDATE = "不適用"
+    REFUSED = "精度檢查或前提不符"
+    TIMEOUT = "逾時"
+    UNMEASURED = "未量"
+
+
+_STOPPED = {
+    "not_candidate": _Verdict.NOT_CANDIDATE,
+    "guard_or_precondition": _Verdict.REFUSED,
+    "timeout": _Verdict.TIMEOUT,
 }
 
 
@@ -164,12 +186,14 @@ class _Cell:
         return median(s.wall_s for s in self.samples) if self.samples else None
 
     @property
-    def status(self) -> str:
+    def verdict(self) -> _Verdict:
         if self.stopped is not None:
-            return _STOPPED_TEXT[self.stopped.status]
+            return _STOPPED[self.stopped.status]
         if self.error is None or not self.samples:
-            return "未量"
-        return "合格" if self.error <= ACCURACY_LIMIT else "超過上限"
+            return _Verdict.UNMEASURED
+        if self.error > ACCURACY_LIMIT:
+            return _Verdict.OVER_LIMIT
+        return _Verdict.QUALIFIED
 
     def ratio(self, baseline: "_Cell") -> float | None:
         """Return the median over rounds of this time divided by the baseline's.
@@ -255,7 +279,7 @@ def _fastest(cells: _Cells, scene: str, version: str) -> dict[str, float]:
         family: cell.wall_s
         for (a_scene, a_version, family), cell in cells.items()
         if (a_scene, a_version) == (scene, version)
-        and cell.status == "合格"
+        and cell.verdict is _Verdict.QUALIFIED
         and cell.wall_s is not None
     }
     return dict(sorted(times.items(), key=lambda item: item[1]))
@@ -266,7 +290,10 @@ def _scene_table(start: RunStarted, scene: str, cells: _Cells) -> list[str]:
     inapplicable = [
         family
         for family in start.families
-        if all(cells[scene, name, family].status == "不適用" for name in names)
+        if all(
+            cells[scene, name, family].verdict is _Verdict.NOT_CANDIDATE
+            for name in names
+        )
     ]
     headings = ["版本", "算法", "判定", "誤差", "暖跑 ms", "CPU ms", "比最快合格者慢"]
     if len(names) > 1:
@@ -280,7 +307,7 @@ def _scene_table(start: RunStarted, scene: str, cells: _Cells) -> list[str]:
         for name in names:
             cell = cells[scene, name, family]
             qualified = _fastest(cells, scene, name)
-            row = [name, family, cell.status, _error(cell.error)]
+            row = [name, family, cell.verdict, _error(cell.error)]
             row.append(_ms(cell.wall_s))
             row.append(
                 _ms(median(s.cpu_s for s in cell.samples) if cell.samples else None)
@@ -303,7 +330,7 @@ def _scene_table(start: RunStarted, scene: str, cells: _Cells) -> list[str]:
             rows.append(row)
             if cell.stopped is not None:
                 reason = cell.stopped.reason.partition("\n")[0]
-                notes.append(f"- {name} `{family}` {cell.status}：{reason}")
+                notes.append(f"- {name} `{family}` {cell.verdict}：{reason}")
             elif cell.first is not None and cell.first.guard_failed:
                 failed = "、".join(
                     f"{k} {n} 段" for k, n in cell.first.guard_failed.items()
@@ -319,7 +346,7 @@ def _scene_table(start: RunStarted, scene: str, cells: _Cells) -> list[str]:
     if close:
         lines += [
             "",
-            "有版本的差別在 10% 以內。先把同一版給兩次，看這台機器本身的波動多大。",
+            f"有版本的差別在 {CLOSE_RATIO:.0%} 以內。先把同一版給兩次，看這台機器本身的波動多大。",
         ]
     return lines
 
@@ -342,7 +369,7 @@ def _scenes_table(start: RunStarted, scenes: list[str], cells: _Cells) -> list[s
             over = [
                 family
                 for family in start.families
-                if cells[scene, name, family].status == "超過上限"
+                if cells[scene, name, family].verdict is _Verdict.OVER_LIMIT
             ]
             rows.append(
                 [
@@ -388,7 +415,7 @@ def _families_table(start: RunStarted, scenes: list[str], cells: _Cells) -> list
                     f"{_times(others[-1][0])} {others[-1][1]}" if others else "無",
                 ]
             )
-    headings = ["算法", "版本", "合格場景數", "最快或差 10% 以內"]
+    headings = ["算法", "版本", "合格場景數", f"最快或差 {CLOSE_RATIO:.0%} 以內"]
     return _table([*headings, "其餘最接近", "其餘最慢"], rows, text_columns=2)
 
 

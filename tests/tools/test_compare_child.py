@@ -37,7 +37,7 @@ def _job(tmp_path: Path) -> ChildJob:
 
 
 def _publish(tmp_path: Path, scene: str) -> ChildJob:
-    items = [Input(scene, lambda: make_scene(scene))]
+    items = [Input(scene, lambda: make_scene(scene), "synthetic")]
     write_test_index(items, tmp_path / "index.json")
     write_test_cache(items, tmp_path / "references")
     return _job(tmp_path)

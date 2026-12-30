@@ -69,7 +69,7 @@ class Input:
 
     name: str
     build: Callable[[], SceneDeclaration]
-    category: SceneCategory = "synthetic"
+    category: SceneCategory
     default: bool = False
     location: SceneLocation | None = None
 

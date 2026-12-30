@@ -29,7 +29,9 @@ from tools.family_pareto_storage import indexed_scenes
 def _records(*names: str, default: bool = False) -> list[FrozenRecord]:
     return [
         freeze_record(
-            Input(name, lambda: make_scene("idle_coherence"), default=default)
+            Input(
+                name, lambda: make_scene("idle_coherence"), "synthetic", default=default
+            )
         )
         for name in names
     ]
@@ -111,8 +113,14 @@ def test_freezing_a_scene_closes_its_model_source(
 ) -> None:
     scene = make_scene("idle_coherence")
     closed: list[bool] = []
-    monkeypatch.setattr(scene.source, "close", lambda: closed.append(True))
-    freeze_record(Input("one", lambda: scene))
+    close = scene.source.close
+
+    def observed_close() -> None:
+        closed.append(True)
+        close()
+
+    monkeypatch.setattr(scene.source, "close", observed_close)
+    freeze_record(Input("one", lambda: scene, "synthetic"))
     assert closed == [True]
 
 

@@ -20,6 +20,18 @@ from zcu_tools.simulate.evolution import (
 
 from tools.family_pareto_inputs import SceneDeclaration
 
+CONSTANT = EnvelopeSpec("constant")
+
+PHASE_STEP_RAD = 2.39996322
+"""Phase step between scan points that repeats no phase a cache could reuse."""
+
+
+def gaussian(duration_ns: float, sigma_ns: float, knots: int) -> EnvelopeSpec:
+    """Return a centered unit Gaussian sampled at knots even times."""
+    times = np.linspace(0.0, duration_ns, knots)
+    values = np.exp(-0.5 * ((times - duration_ns / 2) / sigma_ns) ** 2)
+    return EnvelopeSpec("sampled", values.astype(complex), times)
+
 
 @dataclass(frozen=True)
 class FeaturePulse:

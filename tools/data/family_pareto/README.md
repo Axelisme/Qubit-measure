@@ -59,11 +59,11 @@ B2 的共同跳躍 4→1 和 6→3 可將 4–6 相干轉到 1–3。B3 用 smoo
 | `b2-ftf-q2-constant` | `floquet_period` 4.7e-08，0.132；`t6` 0.00014，0.838 | — | `dyson`、`single_tone_rwa` |
 | `b2-ftf-overlap-sampled` | `dop853` 6.2e-05，1.02；`multitone_gate` 2.9e-05，121† | — | `common_frame`、`multitone_rwa` |
 
-`floquet` 在 `feature_integer_constant_pair` 的單次上限是 300 秒。不同場景的秒數不能直接相比。2026-12-12 的共用庫基線（`9265320aa`）存在 `6374a1368` 的 `tools/data/family_pareto/summaries/`。當時 `slow_envelope`、B2c 的 `floquet_period` 和 `b2-ftf-overlap-sampled` 的 `multitone_gate` 也超過上限，後來的修正讓三者合格。
+`floquet` 在 `feature_integer_constant_pair` 的單次上限是 300 秒。不同場景的秒數不能直接相比。2026-12-12 的共用庫基線（`9265320aa`）已刪除，Git 歷史還在時可從 `6374a1368` 的 `tools/data/family_pareto/summaries/` 取回。當時 `slow_envelope`、B2c 的 `floquet_period` 和 `b2-ftf-overlap-sampled` 的 `multitone_gate` 也超過上限，後來的修正讓三者合格。
 
 ## Family 優勢場景
 
-下表每列對比同一場景下最快的合格對手，CPU／wall 分開。除非另註，數字是整列首次演化的中位耗時之比；每筆用新 Engine 與空 history，不是現行工具的暖跑。2026-12-12 的共用庫基線裡，首次與暖跑可比的 98 對有 96 對相差在 10% 內，所以這些數字仍可用。補量的 A/A 是同版、同 VM 各五次的最大配對差，不串接不同 VM 的秒數。表中的 A/A 不是用中位秒數算出。下表記錄量測支持哪些優勢，不是逐族的裁定收據；去留按 [ADR-0096](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時) 的規則。末態差指完整 density 對獨立參考解的最大元素差。B4 的無群組 Integer 比價不是 B4 的 FTF 同浴驗證。
+下表每列對比同一場景下最快的合格對手，CPU／wall 分開。除非另註，數字是整列首次演化的中位耗時之比；每筆用新 Engine 與空 history，不是現行工具的暖跑。已刪除的 26 份舊摘要（共用庫基線 11 份，更早的 15 份）裡，首次與保留 history 的暖跑可比的牆鐘有 98 對，其中 96 對相差在 10% 內，所以這些數字仍可用。補量的 A/A 是同版、同 VM 各五次的最大配對差，不串接不同 VM 的秒數。表中的 A/A 不是用中位秒數算出。下表記錄量測支持哪些優勢，不是逐族的裁定收據；去留按 [ADR-0096](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時) 的規則。末態差指完整 density 對獨立參考解的最大元素差。B4 的無群組 Integer 比價不是 B4 的 FTF 同浴驗證。
 
 | Family | 預設場景與量測版本 | 最快合格對手；快幾倍 CPU／wall | 末態差；A/A CPU／wall |
 | --- | --- | --- | --- |
@@ -142,7 +142,7 @@ B6 最終比較是在同一 Colab CPU High-RAM VM 重播 FTF `twotone/freq` 301 
 
 沒有同浴群組的 `feature_single_plateau_long` 幾乎不變，首次演化 wall 為 `floquet_period` 0.0495 → 0.0510 s、`single_tone_rwa` 0.0844 → 0.0895 s、`t6` 2.761 → 2.743 s。另外 21 個場景只查預設選路，前後走的算法和末態差都相同。
 
-B6 兩份原始紀錄的逐筆取樣、輸入 hash 和 Colab run ID 存在 `6374a1368` 的 `tools/data/family_pareto/b6-floquet-period-evidence.json` 和 `b6-floquet-verification.json`。
+B6 兩份原始紀錄已刪除，內容有逐筆取樣、輸入 hash 和 Colab run ID。Git 歷史還在時，可從 `6374a1368` 的 `tools/data/family_pareto/b6-floquet-period-evidence.json` 和 `b6-floquet-verification.json` 取回。
 
 ### 雙音完整 Run 覆蓋
 

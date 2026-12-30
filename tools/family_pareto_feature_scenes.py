@@ -28,7 +28,14 @@ from zcu_tools.simulate.fluxonium import (
     SingleFluxoniumModel,
 )
 
-from tools.family_pareto_features import FeaturePulse, Shot, fixed_scene
+from tools.family_pareto_features import (
+    CONSTANT,
+    PHASE_STEP_RAD,
+    FeaturePulse,
+    Shot,
+    fixed_scene,
+    gaussian,
+)
 from tools.family_pareto_inputs import SceneDeclaration, published_scene
 
 
@@ -86,19 +93,11 @@ _INTEGER = _FixedFluxonium(
     1.0,
 )
 _TWO_PORTS = ("charge", "charge_2")
-_CONSTANT = EnvelopeSpec("constant")
 # Fixed quarter-turn phases without a repeating pattern that a cache could reuse.
 _PHASE_ORDER = tuple(
     int(quarter) * pi / 2
     for quarter in "0211322103200130123312030103132213023110232010112032"
 )
-_PHASE_STEP_RAD = 2.39996322
-
-
-def _gaussian(duration_ns: float, sigma_ns: float, knots: int) -> EnvelopeSpec:
-    times = np.linspace(0.0, duration_ns, knots)
-    values = np.exp(-0.5 * ((times - duration_ns / 2) / sigma_ns) ** 2)
-    return EnvelopeSpec("sampled", values.astype(complex), times)
 
 
 @published_scene(
@@ -145,7 +144,7 @@ def single_shaped_long() -> SceneDeclaration:
     gate_count, duration_ns, sigma_ns, knots = 52, 100.0, 20.0, 17
     coupling_ghz, detuning_ghz = 0.0025, 0.0
     phase_cycle = (0.0, pi / 2, pi, 3 * pi / 2)
-    envelope = _gaussian(duration_ns, sigma_ns, knots)
+    envelope = gaussian(duration_ns, sigma_ns, knots)
     shot = tuple(
         FeaturePulse(
             "charge",
@@ -171,7 +170,7 @@ def single_plateau_long() -> SceneDeclaration:
     gate_ns = 20.0
     shot = tuple(
         FeaturePulse(
-            "charge", (0, 1), 0.0025, 0.0, phase, slot * gate_ns, gate_ns, _CONSTANT
+            "charge", (0, 1), 0.0025, 0.0, phase, slot * gate_ns, gate_ns, CONSTANT
         )
         for slot, phase in enumerate(_PHASE_ORDER)
     )
@@ -188,7 +187,7 @@ def single_plateau_biased() -> SceneDeclaration:
     points = tuple(
         tuple(
             FeaturePulse(
-                "charge", (0, 1), 0.0025, detuning, phase, start, gate_ns, _CONSTANT
+                "charge", (0, 1), 0.0025, detuning, phase, start, gate_ns, CONSTANT
             )
             for start, phase in ((0.0, 0.0), (gate_ns, pi / 2))
         )
@@ -204,7 +203,7 @@ def single_plateau_biased() -> SceneDeclaration:
 def single_shaped_phase_order() -> SceneDeclaration:
     """44 nonperiodic Gaussian gates at 0.3 and 1.5 MHz to probe shaped guards."""
     gate_ns, phases = 100.0, _PHASE_ORDER[:44]
-    envelope = _gaussian(gate_ns, 20.0, 17)
+    envelope = gaussian(gate_ns, 20.0, 17)
     points = tuple(
         tuple(
             FeaturePulse(
@@ -237,7 +236,7 @@ def single_slow_constant() -> SceneDeclaration:
         return (
             tuple(
                 FeaturePulse(
-                    "charge", (0, 1), 0.0025, detuning, phase, start, gate_ns, _CONSTANT
+                    "charge", (0, 1), 0.0025, detuning, phase, start, gate_ns, CONSTANT
                 )
                 for start, phase in ((0.0, 0.0), (gate_ns, pi / 2))
             ),
@@ -255,7 +254,7 @@ def integer_constant_pair() -> SceneDeclaration:
     pair_ns = 128.0
     shot = tuple(
         FeaturePulse(
-            "charge", (0, 1), coupling, detuning, phase, start, pair_ns, _CONSTANT
+            "charge", (0, 1), coupling, detuning, phase, start, pair_ns, CONSTANT
         )
         for start, phases in ((0.0, (0.0, 0.0)), (pair_ns, (pi / 2, pi)))
         for (coupling, detuning), phase in zip(
@@ -274,7 +273,7 @@ def integer_shaped_overlap() -> SceneDeclaration:
     # Keep only the overlap of a Stokes-first pair of 300 ns Gaussians: the
     # falling half of the Stokes tone against the rising half of the pump.
     overlap_ns = 150.0
-    whole = _gaussian(2 * overlap_ns, 50.0, 25)
+    whole = gaussian(2 * overlap_ns, 50.0, 25)
     middle = len(whole.sample_ns) // 2
     stokes = EnvelopeSpec(
         "sampled", whole.samples[middle:], whole.sample_ns[middle:] - overlap_ns
@@ -301,7 +300,7 @@ def period_table_band_reuse() -> SceneDeclaration:
     shot_ns, point_count, knots, transition = 16.0, 96, 33, (0, 3)
     coupling_sweep_ghz = (0.00050, 0.00043)
     sigmas_ns = tuple(shot_ns / (4 + 0.23 * step) for step in range(8))
-    envelopes = tuple(_gaussian(shot_ns, sigma, knots) for sigma in sigmas_ns)
+    envelopes = tuple(gaussian(shot_ns, sigma, knots) for sigma in sigmas_ns)
     points = tuple(
         (
             FeaturePulse(
@@ -309,7 +308,7 @@ def period_table_band_reuse() -> SceneDeclaration:
                 transition,
                 float(coupling),
                 0.0,
-                (index * _PHASE_STEP_RAD) % tau,
+                (index * PHASE_STEP_RAD) % tau,
                 0.0,
                 shot_ns,
                 envelopes[index % len(envelopes)],
@@ -328,7 +327,7 @@ def _aligned_plateaus(
 ) -> Shot:
     """Play one constant 0→1 tone per entry over the whole shot, at zero phase."""
     return tuple(
-        FeaturePulse(port, (0, 1), coupling, detuning, 0.0, 0.0, shot_ns, _CONSTANT)
+        FeaturePulse(port, (0, 1), coupling, detuning, 0.0, 0.0, shot_ns, CONSTANT)
         for port, coupling, detuning in zip(
             ports, couplings_ghz, detunings_ghz, strict=True
         )
@@ -360,8 +359,8 @@ def multitone_gate_phase_reuse() -> SceneDeclaration:
     """
     shot_ns, sigma_ns, knots, point_count = 24.0, 6.0, 33, 192
     transition, coupling_ghz, detunings_ghz = (0, 1), 0.0025, (0.0, 0.05)
-    phase_steps_rad = (_PHASE_STEP_RAD, 3.51296322)
-    envelope = _gaussian(shot_ns, sigma_ns, knots)
+    phase_steps_rad = (PHASE_STEP_RAD, 3.51296322)
+    envelope = gaussian(shot_ns, sigma_ns, knots)
     points = tuple(
         tuple(
             FeaturePulse(
@@ -393,7 +392,7 @@ def single_tone_gate_long_reuse() -> SceneDeclaration:
     """
     shot_ns, sigma_ns, knots, point_count = 384.0, 96.0, 33, 96
     transition, coupling_ghz = (0, 1), 0.0005
-    envelope = _gaussian(shot_ns, sigma_ns, knots)
+    envelope = gaussian(shot_ns, sigma_ns, knots)
     points = tuple(
         (
             FeaturePulse(
@@ -401,7 +400,7 @@ def single_tone_gate_long_reuse() -> SceneDeclaration:
                 transition,
                 coupling_ghz,
                 0.0,
-                (index * _PHASE_STEP_RAD) % tau,
+                (index * PHASE_STEP_RAD) % tau,
                 0.0,
                 shot_ns,
                 envelope,
@@ -429,10 +428,10 @@ def dyson_detuning_sweep() -> SceneDeclaration:
                 transition,
                 coupling_ghz,
                 float(detuning),
-                (index * _PHASE_STEP_RAD) % tau,
+                (index * PHASE_STEP_RAD) % tau,
                 0.0,
                 shot_ns,
-                _CONSTANT,
+                CONSTANT,
             ),
         )
         for index, detuning in enumerate(np.linspace(*detuning_range_ghz, point_count))
@@ -471,13 +470,13 @@ def _integer_stark_sweep(
     give the probe carrier from the bare 0→3 line, one shot each.
     """
     stokes = FeaturePulse(
-        "charge", (2, 3), stokes_ghz, -0.100, 0.0, 0.0, shot_ns, _CONSTANT
+        "charge", (2, 3), stokes_ghz, -0.100, 0.0, 0.0, shot_ns, CONSTANT
     )
     points: Sequence[Shot] = tuple(
         (
             stokes,
             FeaturePulse(
-                "charge", (0, 3), probe_ghz, offset, 0.0, 0.0, shot_ns, _CONSTANT
+                "charge", (0, 3), probe_ghz, offset, 0.0, 0.0, shot_ns, CONSTANT
             ),
         )
         for offset in probe_offsets_ghz

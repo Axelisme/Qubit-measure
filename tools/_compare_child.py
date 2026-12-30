@@ -14,7 +14,7 @@ import signal
 import sys
 from pathlib import Path
 from time import perf_counter, process_time
-from typing import Literal, Self, TextIO
+from typing import TextIO
 
 import numpy as np
 import zcu_tools
@@ -23,7 +23,13 @@ from pydantic import BaseModel, TypeAdapter
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, EvolutionResult, NoValidKernel
 
-from tools._compare_report import ACCURACY_LIMIT, RefusalStatus, Work
+from tools._compare_report import (
+    ACCURACY_LIMIT,
+    Backend,
+    EvolveResult,
+    RefusalStatus,
+    Work,
+)
 from tools.family_pareto_inputs import select_inputs
 from tools.family_pareto_reference import load_references
 
@@ -34,7 +40,7 @@ class ChildJob(BaseModel):
     index: Path | None
     scenes: Path | None
     references: Path
-    backend: Literal["auto", "cpu", "opencl"]
+    backend: Backend
     workers: int
     budget: float
 
@@ -76,46 +82,24 @@ class Refused(BaseModel):
     reason: str
 
 
-class Evolved(BaseModel):
+class Evolved(EvolveResult):
     """One finished evolve. Only the evolve itself is timed."""
 
-    wall_s: float
-    cpu_s: float
-    error: float
-    """Largest absolute density difference from the reference."""
-    work: dict[str, Work]
-    guard_failed: dict[str, int]
     density: str | None = None
-    """Base64 npy bytes, when telemetry was requested; use decoded_density."""
-
-    @classmethod
-    def with_density(
-        cls,
-        density: NDArray[np.complex128],
-        *,
-        wall_s: float,
-        cpu_s: float,
-        error: float,
-        work: dict[str, Work],
-        guard_failed: dict[str, int],
-    ) -> Self:
-        """Build a reply that carries the complete density."""
-        buffer = io.BytesIO()
-        np.save(buffer, density, allow_pickle=False)
-        return cls(
-            wall_s=wall_s,
-            cpu_s=cpu_s,
-            error=error,
-            work=work,
-            guard_failed=guard_failed,
-            density=base64.b64encode(buffer.getvalue()).decode(),
-        )
+    """Output of encode_density, when telemetry was requested."""
 
     def decoded_density(self) -> NDArray[np.complex128]:
         """Return the (points, M, M) density. Raise ValueError if none was sent."""
         if self.density is None:
             raise ValueError("this evolve did not return its density")
         return np.load(io.BytesIO(base64.b64decode(self.density)), allow_pickle=False)
+
+
+def encode_density(density: NDArray[np.complex128]) -> str:
+    """Return the density as base64 npy text, to put into Evolved."""
+    buffer = io.BytesIO()
+    np.save(buffer, density, allow_pickle=False)
+    return base64.b64encode(buffer.getvalue()).decode()
 
 
 _REQUEST: TypeAdapter[Open | Evolve] = TypeAdapter(Open | Evolve)
@@ -207,17 +191,13 @@ class _Session:
             )
         check_moved(result.densities, self._reference, source.initial_density)
         error = density_error(result.densities, self._reference)
-        if not telemetry:
-            return Evolved(
-                wall_s=wall_s, cpu_s=cpu_s, error=error, work={}, guard_failed={}
-            )
-        return Evolved.with_density(
-            result.densities,
+        return Evolved(
             wall_s=wall_s,
             cpu_s=cpu_s,
             error=error,
-            work=_work(result),
+            work=_work(result) if telemetry else {},
             guard_failed=guard_failed,
+            density=encode_density(result.densities) if telemetry else None,
         )
 
 

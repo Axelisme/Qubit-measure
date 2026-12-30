@@ -16,7 +16,7 @@ from tests.tools.family_pareto_support import (
     write_test_cache,
     write_test_index,
 )
-from tools._compare_child import Evolved, Refused
+from tools._compare_child import Evolved, Refused, encode_density
 from tools._compare_report import (
     FirstEvolve,
     ProcessStarted,
@@ -27,7 +27,7 @@ from tools._compare_report import (
     Version,
     read_run,
 )
-from tools.compare_algorithms import EvolveTimeout, main, measure_family
+from tools.compare_algorithms import main, measure_family
 from tools.family_pareto_inputs import Input
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,8 +60,8 @@ class _Side:
 
 
 def _evolved(wall_s: float = 1.0, density: complex = 1.0) -> Evolved:
-    return Evolved.with_density(
-        np.full((1, 1, 1), density, dtype=np.complex128),
+    return Evolved(
+        density=encode_density(np.full((1, 1, 1), density, dtype=np.complex128)),
         wall_s=wall_s,
         cpu_s=wall_s,
         error=1e-6,
@@ -145,7 +145,7 @@ def test_a_refused_version_is_not_timed_and_the_other_continues() -> None:
 def test_a_timeout_drops_only_that_version(late_evolve: int) -> None:
     def reply(number: int) -> Evolved:
         if number == late_evolve:
-            raise EvolveTimeout("over 1 s")
+            raise TimeoutError("over 1 s")
         return _evolved()
 
     calls: list[tuple[str, bool]] = []
@@ -156,6 +156,23 @@ def test_a_timeout_drops_only_that_version(late_evolve: int) -> None:
     assert (stopped.version, stopped.status) == ("a", "timeout")
     assert [name for name, _ in calls].count("a") == late_evolve
     assert [name for name, _ in calls].count("b") == 2 + 2 + 4
+
+
+def test_a_session_that_does_not_open_is_no_verdict_on_the_algorithm() -> None:
+    class Unready(_Side):
+        def open(self, scene: str, family: str) -> str:
+            raise TimeoutError("b gave no reply within 600 s")
+
+    records: list[Record] = []
+    sides = [
+        _Side("a", [], lambda n: _evolved()),
+        Unready("b", [], lambda n: _evolved()),
+    ]
+    with pytest.raises(TimeoutError, match="b gave no reply"):
+        measure_family(
+            sides, "scene", "t6", identity="same", rounds=1, record=records.append
+        )
+    assert records == []
 
 
 def test_a_refusal_after_admission_is_an_error() -> None:
@@ -176,7 +193,7 @@ def test_versions_must_read_the_same_scene() -> None:
 @pytest.fixture
 def library(tmp_path: Path) -> list[str]:
     """Publish one tiny scene with its reference; return the options that select it."""
-    items = [Input("tiny", lambda: make_scene("idle_coherence"))]
+    items = [Input("tiny", lambda: make_scene("idle_coherence"), "synthetic")]
     index, references = tmp_path / "index.json", tmp_path / "references"
     write_test_index(items, index)
     write_test_cache(items, references)
