@@ -4,12 +4,12 @@
 
 ## Owner 與用途
 
-[`frozen-synthetic.index.json`](frozen-synthetic.index.json) 與 [`frozen-real.index.json`](frozen-real.index.json) 是已發布 v4 場景的有序索引。兩份索引都會讀取，但無參數時只載入 [`PARETO_DEFAULT_NAMES`](../../family_pareto.py) 的 payload 與參考解；留在 index 不等於加入預設。用 [`--scenario NAME`](../../simulation-benchmark.md#single-scenario-remeasurement) 可選一列非預設的 v4 場景。[量測入口](../../simulation-benchmark.md#engine-family-pareto-table)只讀凍結物理，計 Engine 演化，不重建 lab 裝置或前端。DOP853 profile 不作 family 去留證據。
+[`frozen-synthetic.index.json`](frozen-synthetic.index.json) 與 [`frozen-real.index.json`](frozen-real.index.json) 是已發布 v4 場景的有序索引。兩份索引都會讀取，但不指定場景時只載入 [`DEFAULT_SCENES`](../../family_pareto_inputs.py) 的 payload 與參考解；留在 index 不等於加入預設。給 `compare_algorithms` 場景名，可選非預設的 v4 場景。[量測入口](../../simulation-benchmark.md#比較算法和版本)只讀凍結物理，計 Engine 演化，不重建 lab 裝置或前端。DOP853 profile 不作 family 去留證據。
 
 | 要核對什麼 | 入口 |
 | --- | --- |
 | 已發布的輸入 | 依[場景範圍](#場景範圍)選物理座標，從上方兩份索引查完整 pin。核對方法和重建限制見[數值與容器契約](#數值與容器契約)。 |
-| 重新量一列 | 見[單一場景重測](../../simulation-benchmark.md#single-scenario-remeasurement)。若需重建輸入或補解，先看[凍結流程](../../simulation-benchmark.md#freeze-numeric-scenes)。 |
+| 重新量一列 | 見[比較算法和版本](../../simulation-benchmark.md#比較算法和版本)。若需重建輸入或補解，先看[凍結流程](../../simulation-benchmark.md#freeze-numeric-scenes)。 |
 | family 去留 | 在[優勢場景](#family-優勢場景)和[未入選的候選](#未入選的候選)核對合格對手、時計與 A/A。 |
 | 同浴改動的覆蓋 | 分開查[固定場景的數值證據](#同浴相干轉移的數值證據)和[完整 Run 成本與覆蓋](#完整-run-成本與覆蓋)。 |
 | 舊版比較 | [歷史場景](#歷史場景)列出舊表與適用範圍。 |
@@ -44,7 +44,7 @@ B2 的共同跳躍 4→1 和 6→3 可將 4–6 相干轉到 1–3。B3 用 smoo
 
 ## Family 優勢場景
 
-下表每列對比同一場景下最快的合格對手，CPU／wall 分開。除非另註，數字是整列 [`first_evolve`](../../simulation-benchmark.md#engine-family-pareto-table) 的中位耗時之比；每筆用新 Engine 與空 history。補量的 A/A 是同版、同 VM 各五次的最大配對差，不串接不同 VM 的秒數。表中的 A/A 不是用中位秒數算出。下表記錄量測支持哪些優勢，不是逐族的裁定收據；去留按 [ADR-0096](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時) 的規則。末態差指完整 density 對獨立參考解的最大元素差。B4 的無群組 Integer 比價不是 B4 的 FTF 同浴驗證。
+下表每列對比同一場景下最快的合格對手，CPU／wall 分開。除非另註，數字是整列首次演化的中位耗時之比；每筆用新 Engine 與空 history，不是現行工具的暖跑。入庫的 CPU 摘要裡，首次與暖跑可比的 98 對有 96 對相差在 10% 內，所以這些數字仍可用。補量的 A/A 是同版、同 VM 各五次的最大配對差，不串接不同 VM 的秒數。表中的 A/A 不是用中位秒數算出。下表記錄量測支持哪些優勢，不是逐族的裁定收據；去留按 [ADR-0096](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時) 的規則。末態差指完整 density 對獨立參考解的最大元素差。B4 的無群組 Integer 比價不是 B4 的 FTF 同浴驗證。
 
 | Family | 預設場景與量測版本 | 最快合格對手；快幾倍 CPU／wall | 末態差；A/A CPU／wall |
 | --- | --- | --- | --- |

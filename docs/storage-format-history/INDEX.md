@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-30 | `6bd0dad8a` | [模擬器比較改存逐筆紀錄](2026-12-30-compare-algorithms.md) | `.jsonl` 每行有 `event`，首行 `start`；舊檔為 Family Pareto 矩陣 `schema_version: 2`、摘要 `schema_version: 1`、成對報表 `protocol_version: 3` | 舊矩陣和報表不轉換，用 `6374a1368` 讀。 |
 | 2026-12-30 | `8c965cb3e` | [單次 Run 重存時覆寫同一份檔](2026-12-30-single-run-save.md) | `data.h5` 的 `docs/comment`；Labber 檔名結尾的 `_1`；`points/<point>/figures/`；ledger `saved` 事件的 `member`、`format`、`labber_path` | 舊檔與舊 ledger 照讀，不轉換。舊檔的註解只在 Labber comment 裡。 |
 | 2026-12-30 | `f80cd65a2` | [GUI 記住 workflow 分頁的草稿](2026-12-30-workflow-drafts.md) | GUI 記住的 `measure-session.json`；多一個 `workflows` 陣列，每筆有 `name`、`plan`、`tunables`；`version` 仍是 1 | 舊檔照讀，不轉換。舊版程式讀不了新檔，會略過整份還原。 |
 | 2026-12-30 | `e8139e684` | [歷史匯入工具退役與 Run 檔名](2026-12-30-migration-baseline.md) | `data.h5`、`legacy.h5`、`general.entry_id` | 封存檔保留原始內容。舊轉換指令查 `c8cde6520`，只對副本操作。 |

@@ -31,7 +31,7 @@
 
 在特徵場景上對獨立參考解比誤差，成對比耗時。測試與比較只依賴模擬器，分層進行。
 
-見 [ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../../../docs/adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)、[〈歷史控制與精度驗收〉](../../../docs/adr/0096-simulation-validation.md#歷史控制與精度驗收)與[〈Family 去留：合格只比耗時〉](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)、[Evolution 精度矩陣](../../../tests/simulation.md#evolution-精度矩陣)、[Paired Engine benchmark](../../../tools/simulation-benchmark.md#paired-engine-benchmark)。
+見 [ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../../../docs/adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)、[〈歷史控制與精度驗收〉](../../../docs/adr/0096-simulation-validation.md#歷史控制與精度驗收)與[〈Family 去留：合格只比耗時〉](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)、[Evolution 精度矩陣](../../../tests/simulation.md#evolution-精度矩陣)、[比較算法和版本](../../../tools/simulation-benchmark.md#比較算法和版本)。
 
 ## 5. 確認
 
