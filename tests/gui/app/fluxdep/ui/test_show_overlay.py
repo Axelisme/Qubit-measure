@@ -100,7 +100,7 @@ def _set_upper_frequency(driver: ComponentDriver) -> None:
     )
 
 
-def test_unapplied_show_settings_follow_search_only_after_its_inputs_change(
+def test_show_edits_survive_and_transitions_reset_only_after_changed_search_inputs(
     fit_window: FitWindow,
 ) -> None:
     host = fit_window

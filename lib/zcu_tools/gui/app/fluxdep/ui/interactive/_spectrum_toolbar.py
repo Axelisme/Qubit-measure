@@ -175,6 +175,8 @@ class SpectrumToolbar(QtWidgets.QToolBar):
     def set_page_active(self, *, active: bool) -> None:
         """Hide a floating toolbar with its editor's page; restore it on return.
 
+        The editor's window, not the returning toolbar, takes the keyboard.
+
         Call on each page change. A docked toolbar already follows its page, and
         one the user hid stays hidden.
         """
@@ -182,6 +184,9 @@ class SpectrumToolbar(QtWidgets.QToolBar):
             if self._hidden_with_page:
                 self._hidden_with_page = False
                 self.show()
+                # Showing a floating toolbar activates it and silences shortcuts.
+                if (host := self.parentWidget()) and (window := host.window()):
+                    window.activateWindow()
         elif self.isFloating() and not self.isHidden():
             self._hidden_with_page = True
             self.hide()

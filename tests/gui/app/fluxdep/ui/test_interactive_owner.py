@@ -284,11 +284,25 @@ def test_floating_sample_toolbar_shows_only_on_sample(qapp, two_spectra: Control
     with picker_window(two_spectra) as ui:
         ui.click(object_name=SAMPLE)
         _wait_picker(ui)
+        before = ui.observe(object_name=STATUS).text.splitlines()[0]
         float_toolbar(ui)
+        ui.click("Erase all")
+        _wait_picker(ui)
+        assert ui.observe(object_name=STATUS).text.startswith("Points: 0")
         ui.click(object_name=ALIGN)
         assert ui.observe(object_name=ALIGN).checked
         assert not toolbar_on_screen(ui)
         ui.click(object_name=SAMPLE)
         assert ui.observe(object_name=TOOLBAR).top_level
-        ui.click("Erase all")
-        assert ui.observe(object_name=STATUS).text.startswith("Points: 0")
+        # Shortcuts need the main window active, not the returning toolbar.
+        ui.click_at(
+            *ui.plot_point(0, 4.8, object_name=SPECTRUM),
+            button=Qt.MouseButton.RightButton,
+        )
+        ui.press_key(
+            Qt.Key.Key_Z,
+            object_name=SPECTRUM,
+            modifiers=Qt.KeyboardModifier.ControlModifier,
+        )
+        _wait_picker(ui)
+        assert ui.observe(object_name=STATUS).text.splitlines()[0] == before

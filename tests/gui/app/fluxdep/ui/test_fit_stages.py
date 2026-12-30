@@ -7,6 +7,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.collections import PathCollection
 from matplotlib.patches import Rectangle
 from qtpy.QtCore import Qt
+from qtpy.QtWidgets import QToolBar
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -173,24 +174,52 @@ def test_floating_filter_toolbar_shows_only_on_filter_and_closes_with_the_window
     with picker_window(cross_controller) as ui:
         _fit(ui)
         float_toolbar(ui)
+        ui.click("Select (S)")
+        assert ui.observe("Select (S)").checked
+        ui.click("Erase all")
+        _status(ui, "0/4")
         ui.click(object_name=SEARCH_STAGE)
         assert ui.observe(object_name=SEARCH_STAGE).checked
         assert not toolbar_on_screen(ui)
         ui.click(object_name=FILTER)
         assert ui.observe(object_name=TOOLBAR).top_level
+        # Shortcuts need the main window active, not the returning toolbar.
+        ui.click_at(*_point(ui, 0.4, 4.3), button=Qt.MouseButton.RightButton)
+        ui.press_key(
+            Qt.Key.Key_Z,
+            object_name=SPECTRUM,
+            modifiers=Qt.KeyboardModifier.ControlModifier,
+        )
+        _status(ui, "4/4")
         _spectra(ui)
         assert not toolbar_on_screen(ui)
         _fit(ui)
         assert ui.observe(object_name=TOOLBAR).top_level
-        ui.click("Select (S)")
-        assert ui.observe("Select (S)").checked
-        ui.click("Erase all")
-        _status(ui, "0/4")
         ui.close_window()
         ui.dialog("Unsaved changes").click("Don't save")
         qt_until(
             lambda: not ui.visible().widgets, label="Filter and its toolbar closed"
         )
+
+
+def test_floating_toolbar_hidden_by_the_user_stays_hidden_on_return(
+    qapp, cross_controller: Controller
+):
+    with analysis_window(cross_controller) as window:
+        ui = ComponentDriver(window)
+        _fit(ui)
+        float_toolbar(ui)
+        # The driver cannot join Qt's own dock-area menu; this is its Tools entry.
+        tools_entry = picker_control(window, "tools", QToolBar).toggleViewAction()
+        assert tools_entry is not None
+        tools_entry.trigger()
+        assert not toolbar_on_screen(ui)
+        ui.click(object_name=SEARCH_STAGE)
+        ui.click(object_name=FILTER)
+        assert ui.observe(object_name=FILTER).checked
+        assert not toolbar_on_screen(ui)
+        tools_entry.trigger()
+        assert ui.observe(object_name=TOOLBAR).top_level
 
 
 def _change_and_revisit_gray_ranges(ui: ComponentDriver) -> None:

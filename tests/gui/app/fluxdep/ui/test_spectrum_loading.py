@@ -112,8 +112,9 @@ def test_bad_file_shows_reason_and_replacement_restores_preview(
     error = dialog.observe(object_name=_ERROR)
     assert error.visible and "file signature" in error.text
     assert not dialog.observe("OK").enabled
-    assert not dialog.observe(object_name="native_variable").enabled
-    assert not dialog.observe(object_name="native_device_axis").enabled
+    for name in ("native_variable", "native_device_axis"):
+        control = dialog.observe(object_name=name)
+        assert (control.enabled, control.text) == (False, "")
     assert not dialog.observe(object_name=_DEVICE).enabled
 
     _file(dialog, Path("readable.h5"))
@@ -208,6 +209,10 @@ def test_choose_native_variable_and_axis_before_loading(
     assert dialog.observe(object_name="native_variable").text == "signal"
     assert dialog.observe(object_name="native_device_axis").text == "bias"
     assert dialog.observe("OK").enabled
+    # Taking the frequency axis as the device leaves bias, in A, as the frequency.
+    dialog.choose_option(object_name="native_device_axis", value="frequency")
+    assert "Invalid frequency unit 'A'" in dialog.observe(object_name=_ERROR).text
+    assert not dialog.observe("OK").enabled
 
     _file(dialog, Path("ambiguous.h5"))
     assert dialog.observe(object_name="native_variable").text == "(choose variable)"
@@ -260,6 +265,11 @@ def test_folder_skip_and_type_defaults_survive_reopening(
     dialog.click("▶")
     assert dialog.observe(object_name="load.position").text == "3 / 3"
     assert dialog.observe(object_name=_TYPE).text == "TwoTone"
+    assert "· point — ·" in dialog.observe(object_name="load.info").text
+    dialog.click("◀")
+    assert dialog.observe(object_name="load.position").text == "1 / 3"
+    dialog.click("▶")
+    assert dialog.observe(object_name="load.position").text == "3 / 3"
     dialog.click("▶")
     assert "No more matching files" in dialog.observe(object_name="load.hint").text
     assert dialog.observe(object_name="load.position").text == "3 / 3"
