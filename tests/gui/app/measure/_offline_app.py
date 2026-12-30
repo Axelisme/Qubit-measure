@@ -44,7 +44,7 @@ def draw(plots: Plots, *names: str) -> None:
 
 def experiment(
     *,
-    run_figures: Callable[[Plots], None] = lambda plots: None,
+    run_figures: Callable[[Plots], object] = lambda plots: None,
     analysis: Analysis[Any, Any, Any, Any] | None = None,
     post_analysis: PostAnalysis[Any, Any, Any, Any, Any] | None = None,
     guide: Guide | None = None,
@@ -82,6 +82,8 @@ def offline_app(
         app.window.resize(1280, 800)
         flow = ComponentDriver(app.window)
         flow.click("Close")
+        # Offscreen Qt has no window manager to do this, and shortcuts need it.
+        app.window.activateWindow()
         yield app, flow, tab_id
         board.devices.close_all_devices()
 

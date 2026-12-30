@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated
 
@@ -199,6 +199,45 @@ def test_exp_tab_keeps_analyze_enabled_while_other_tab_running(
     assert tab.run_btn.isEnabled() is False
     assert tab.analyze_btn.isEnabled() is True
     assert save_all_button(tab).isEnabled()
+
+
+@pytest.mark.parametrize(
+    ("changes", "denial", "shown"),
+    [
+        ({}, None, ("Run", True, "")),
+        ({"is_running": True}, "Busy", ("Stop", True, "Running")),
+        (
+            {"is_analyzing": True, "global_run_active": True},
+            "Tab is busy",
+            ("Run", False, "Tab is busy"),
+        ),
+        ({"global_run_active": True}, None, ("Run", False, "Another tab is running")),
+    ],
+    ids=["idle", "running", "denial-first", "other-tab"],
+)
+def test_run_button_shows_stop_or_the_first_reason_it_is_blocked(
+    main_window_control_factory,
+    changes: dict[str, bool],
+    denial: str | None,
+    shown: tuple[str, bool, str],
+) -> None:
+    ctrl = mock_ctrl(main_window_control_factory)
+    tab = main_window_control_factory.create_tab(
+        "tab-1",
+        ctrl,
+        AdapterCapabilities(
+            analysis=AnalysisMode.FIT, post_analysis=False, load_data=True
+        ),
+    )
+    ctrl.admit.return_value = AdmissionDecision(denial is None, denial, denial or "")
+    snapshot = make_tab_snapshot("tab-1")
+    assert snapshot.interaction is not None
+    tab.update_interaction_state(
+        replace(snapshot, interaction=replace(snapshot.interaction, **changes))
+    )
+    button = tab.run_btn
+    assert (button.text(), button.isEnabled(), button.toolTip()) == shown
+    assert tab.reset_btn.isHidden() is (shown[0] == "Stop")
 
 
 def test_exp_tab_run_tooltip_shows_no_soc_reason(main_window_control_factory, qapp):
