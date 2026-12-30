@@ -167,54 +167,6 @@ def select_table_row(
     QApplication.processEvents()
 
 
-def drag_column(table: QTableWidget | QTreeWidget, column: int, delta: int) -> None:
-    """Drag a table/tree header boundary by delta logical pixels.
-
-    Out-of-range column raises IndexError. Unusable or clipped handles are no-ops."""
-    if not 0 <= column < table.columnCount():
-        raise IndexError(column)
-    header = (
-        table.header() if isinstance(table, QTreeWidget) else table.horizontalHeader()
-    )
-    if header is None:
-        raise RuntimeError("Table has no header")
-    viewport = header.viewport()
-    assert viewport is not None
-    start = QPoint(
-        header.sectionViewportPosition(column) + header.sectionSize(column) - 1,
-        viewport.height() // 2,
-    )
-    end = start + QPoint(delta, 0)
-    if not can_interact(viewport) or not all(
-        viewport.visibleRegion().contains(point) for point in (start, end)
-    ):
-        return
-    left = Qt.MouseButton.LeftButton
-    for kind, point, button, buttons in (
-        (
-            QEvent.Type.MouseMove,
-            start,
-            Qt.MouseButton.NoButton,
-            Qt.MouseButton.NoButton,
-        ),
-        (QEvent.Type.MouseButtonPress, start, left, left),
-        (QEvent.Type.MouseMove, end, Qt.MouseButton.NoButton, left),
-        (QEvent.Type.MouseButtonRelease, end, left, Qt.MouseButton.NoButton),
-    ):
-        QApplication.sendEvent(
-            viewport,
-            QMouseEvent(
-                kind,
-                QPointF(point),
-                QPointF(viewport.mapToGlobal(point)),
-                button,
-                buttons,
-                Qt.KeyboardModifier.NoModifier,
-            ),
-        )
-    QApplication.processEvents()
-
-
 def expand_tree(tree: QTreeWidget, path: tuple[str, ...]) -> None:
     """Expand an exact visible caption path in an already-usable tree.
 

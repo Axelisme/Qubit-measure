@@ -20,7 +20,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QSplitter,
     QStyle,
     QStyleOptionButton,
     QTableView,
@@ -307,18 +306,6 @@ class ComponentDriver:
             return
         collections.select_table_row(table, text, double_click=double_click)
 
-    def drag_column(self, column: int, delta: int, *, object_name: str) -> None:
-        """Drag a visible table/tree header's right boundary by delta pixels.
-
-        column is a zero-based logical column. Hidden, disabled or clipped
-        boundaries are not driven. A non-table selector raises TypeError;
-        out-of-range columns raise IndexError. Resize mode is left unchanged.
-        """
-        table = self._find(None, object_name)
-        if not isinstance(table, (QTableWidget, QTreeWidget)):
-            raise TypeError(f"{object_name!r} is not a table or tree")
-        collections.drag_column(table, column, delta)
-
     def edit_table_value(
         self, current: str, value: str, *, object_name: str, column: str
     ) -> None:
@@ -457,17 +444,6 @@ class ComponentDriver:
                 mouse_double_click(widget, point)
             else:
                 mouse_click(widget, point)
-
-    def drag_splitter(self, delta: int, *, object_name: str) -> None:
-        """Drag the first visible splitter handle by delta pixels along its axis.
-
-        The splitter must have two or more children. Hidden/disabled handles and
-        clipped drag endpoints are not driven. Non-splitters raise TypeError.
-        """
-        splitter = self._find(None, object_name)
-        if not isinstance(splitter, QSplitter):
-            raise TypeError(f"{object_name!r} is not a splitter")
-        input.drag_splitter(splitter, delta)
 
     def expand_section(self, object_name: str) -> None:
         """Click a visible folded section title; leave an expanded title open.
