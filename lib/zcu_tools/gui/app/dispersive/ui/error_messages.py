@@ -3,9 +3,8 @@
 Pure functions (no Qt), shared by the panels that surface errors. Each maps a
 common dispersive-pipeline failure to a clear "what went wrong + how to fix it"
 message, keeping the raw error on a ``Details:`` line (the full traceback is in the
-debug log). The message *skeleton* (rule ladder + ``Details:`` tail + the fit→IO
-redirect) is the shared ``gui.error_messages`` framework; the dispersive-specific
-domain rules live here.
+debug log). The message *skeleton* (rule ladder + ``Details:`` tail) is the shared
+``gui.error_messages`` framework; the dispersive-specific domain rules live here.
 """
 
 from __future__ import annotations
@@ -15,7 +14,6 @@ import os
 from zcu_tools.gui.error_messages import (
     FriendlyRule,
     details_tail,
-    fit_io_redirect,
     friendly_from_rules,
     normalize_raw,
 )
@@ -73,13 +71,9 @@ def friendly_fit_message(action: str, exc: BackgroundError | str) -> str:
     """Message for a preprocess / auto-fit / export failure.
 
     ``action`` is "Preprocess" / "Auto-fit" / "Export". ``exc`` may be the exception
-    (caught locally) or its message string (crossing a worker signal). A file
-    write failure is delegated to ``friendly_io_message``; otherwise the domain rules
-    above match.
+    (caught locally) or its message string (crossing a worker signal). The first
+    matching domain rule above supplies the head; the raw error is always shown.
     """
     raw = normalize_raw(exc)
-    redirect = fit_io_redirect(exc, raw, friendly_io_message)
-    if redirect is not None:
-        return redirect
     fallback = type(exc).__name__ if isinstance(exc, Exception) else "error"
     return friendly_from_rules(action, raw, _FIT_RULES, fallback)

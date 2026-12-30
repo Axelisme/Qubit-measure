@@ -435,8 +435,7 @@ Row-frame 使用 offset 與各儀器 signed periods。Offset 是 null 的列還�
 Dotted 的 device value／period NaN cell 視為缺席，inf／bool 仍拒絕。
 攤平無法區分缺 key 與明寫 NaN，只有 nested 保證拒絕明寫 NaN。
 只有歷史 flat frame 且沒有 explicit flux 的列，作者須確認歷史校準與單位後以新 `FluxFrame` 明傳 fallback。
-需要單線座標時，`project_device_coordinates` 投影成 `dev_value/dev_unit`，不代表合成了多線 flux。
-兩個工具都不改 JSONL。
+換算不改 JSONL。
 
 使用者 2026-10-25：「2mux版的比較複雜，有兩個flux儀器都可能貢獻，我的想法是，兩個儀器都紀錄，其餘都同意」。
 其後裁定：「我認為框架應該對SampleWriteback保持中立無知，可能可以叫RecordWriteback也說不定，行為就是append一個格式不拘的json到紀錄的jsonl中，格式由adapter間的隱式policy決定，資訊也尤其組裝，當然文檔與註解要寫這個policy好讓人維護」。

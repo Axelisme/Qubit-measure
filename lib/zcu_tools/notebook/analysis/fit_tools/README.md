@@ -10,7 +10,6 @@
 | --- | --- |
 | Raw flux 與量得的 f01 | [`correct_flux_from_f01`](flux.py) 接受 normalized flux、GHz 的 f01 與模型參數。預測 helper `predict_f01_mhz` 則回傳 MHz，`predict_domega_dflux` 回傳 rad/µs/Φ0。 |
 | 要比較同一 flux 週期的資料 | [`align_flux_to_window`](flux.py) 只加整數週期，挑離 window midpoint 最近的表示；window 須有限、遞增且寬不超過 1。 |
-| 多個 JSONL record 來源 | [`merge_sample_sources`、`write_merged_samples`](sample_merge.py) 按來源串接攤平欄名的資料，可另存 CSV，不覆寫來源 JSONL。 |
 | 已有 normalized-flux 圖，要附裝置單位 | [`add_device_axis`](flux_presentation.py) 加上方原生單位軸，明選 `FluxFrame`、`device_name` 和固定的其他儀器值。不自動轉 milli 單位，支持帶負號的 period。 |
 | 缺測誤差或 flux 分布不均 | [`resolve_measurement_errors`、`build_flux_residual_weights`](weights.py) 決定有效誤差及逐樣本 residual multiplier。選項見[缺測誤差與 flux 權重](#缺測誤差與-flux-權重)。 |
 | 正值模型參數的最小平方 | [`fit_noise`](noise_fit.py) 在 log 參數空間擬合，回傳 `NoiseFit`：參數值、標準誤、貼邊界的參數、殘差表與相關係數。`fit_t1` 和 `fit_t2` 把 `FitOptions` 的選項原樣轉給它。 |
@@ -22,7 +21,7 @@ f01 校正選離 raw flux 最近的 periodic／mirror branch。超過最大位�
 
 兩種曲線都讀樣本表的 `flux` 欄，單位 Φ0。先做[紀錄的 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)，再選是否用上面的 f01 校正。分析函式不代做換算或校正，也不推定前處理歷史。
 
-樣本併表不算 flux、不補 legacy aliases。輸出 CSV 是分析輸入，不取代原始 Run 或快照。Record 規則見 [RecordTable 的作者 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)，CSV 組合見 [Sample merge Notebook](../../../../../notebook_md/analysis/Sample_merge.md)。副軸的座標與缺裝置值規則用 [analysis〈多 device flux 座標〉](../../../analysis/README.md#多-device-flux-座標)，不重做投影。
+多個來源的樣本先各自換算 flux，再用 `pd.concat` 併成一張表。副軸的座標與缺裝置值規則用 [analysis〈多 device flux 座標〉](../../../analysis/README.md#多-device-flux-座標)，不重做投影。
 
 ### 缺測誤差與 flux 權重
 

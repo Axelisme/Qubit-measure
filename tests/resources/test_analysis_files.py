@@ -20,11 +20,7 @@ def document() -> dict[str, object]:
     return {
         "format": "zcu.dispersive",
         "version": 1,
-        "params": {
-            "g": None,
-            "bare_rf": 5.1,
-            "plot_transitions": {"r_f": None, "0.1": [1, 2], "future": {"x": True}},
-        },
+        "params": {"g": None, "bare_rf": 5.1},
         "source": {"run_id": None, "created_at": None},
     }
 
@@ -48,7 +44,11 @@ def test_reader_ignores_unused_content_and_reports_unknown_source(tmp_path, sour
 
 def test_reader_ignores_extra_parameter_fields(tmp_path):
     raw = document()
-    raw["params"] = {"bare_rf": 5.1, "future": {"unrelated": []}}
+    raw["params"] = {
+        "bare_rf": 5.1,
+        "future": {"unrelated": []},
+        "plot_transitions": {"r_f": 5.2, "custom": [1, None]},  # written until 2026-12
+    }
     path = tmp_path / "extra.json"
     path.write_text(json.dumps(raw), encoding="utf-8")
     assert load(path).params.bare_rf == 5.1
@@ -82,11 +82,6 @@ def test_owner_roundtrip_retains_unknowns_without_creating_provenance(
     assert loaded.source.run_id is None
     assert loaded.source.created_at is None
     assert loaded.params.g is None
-    assert loaded.params.plot_transitions.r_f is None
-    assert loaded.params.plot_transitions.model_extra == {
-        "0.1": [1, 2],
-        "future": {"x": True},
-    }
 
 
 @pytest.mark.parametrize(
@@ -129,7 +124,7 @@ def test_owner_validates_header_and_projects_optional_source(
     "params",
     [
         {"bare_rf": "5.0"},
-        {"plot_transitions": {"r_f": float("inf")}},
+        {"bare_rf": float("inf")},
     ],
 )
 def test_owner_rejects_bad_content(tmp_path: Path, params: dict[str, object]) -> None:

@@ -15,42 +15,22 @@ jupyter:
 **Readers:** lab-author. Inspect fluxonium-resonator eigenstates and search for transition collisions using saved fit parameters.
 
 ```python
+import json
 from pathlib import Path
 
 from scqubits.core.fluxonium import Fluxonium
 from scqubits.core.oscillator import Oscillator
 from scqubits.core.hilbert_space import HilbertSpace
-from zcu_tools.resources.qubit_params import QubitParams
-from zcu_tools.resources.predictor_file import load_predictor_file
 
-qub_name = "Si001"
+entry = Path("../../../result/Si001")
+qubit = "Q1"
 
-loadpath = f"../../../result/{qub_name}/params.json"
-params_file = QubitParams(loadpath, readonly=True)
-fit = params_file.require_fluxdep_fit()
-dispersive = params_file.get_dispersive_fit()
-
-predictor_file = load_predictor_file(
-    Path(f"../../../result/{qub_name}/predictors/default.json")
-)
-if predictor_file.model != "fluxonium":
-    raise ValueError("This notebook requires a fluxonium predictor file")
-predictor = predictor_file.params.build_predictor()
-params = predictor.params
-flx_half = predictor.flux_half
-period = predictor.flux_period
-allows = fit.plot_transitions
-
+fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+dispersive = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())["params"]
+params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
+r_f = dispersive["bare_rf"]  # GHz
 print(f"EJ: {params[0]:.3f} GHz, EC: {params[1]:.3f} GHz, EL: {params[2]:.3f} GHz")
-
-if dispersive is not None:
-    g = dispersive.g
-    r_f = dispersive.bare_rf
-    print(f"g: {g} GHz, r_f: {r_f} GHz")
-elif "r_f" in allows:
-    r_f = allows["r_f"]
-    print(f"r_f: {r_f} GHz")
-
+print(f"r_f: {r_f} GHz")
 ```
 
 ```python
@@ -69,7 +49,7 @@ fluxonium = Fluxonium(
     cutoff=40,
     truncated_dim=20,
 )
-evals, evecs = fluxonium.eigensys(evals_count=50)
+evals, evecs = fluxonium.eigensys(evals_count=20)
 ```
 
 # Collision Find

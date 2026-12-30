@@ -2,6 +2,8 @@
 
 ```python
 %load_ext autoreload
+import json
+
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -11,43 +13,28 @@ from typing import List, cast
 %autoreload 2
 import zcu_lab.v2 as ze
 from zcu_tools.notebook import NotebookAdapter
-from zcu_tools.simulate import value2flux, flux2value
-from zcu_tools.resources.qubit_params import QubitParams
 from zcu_tools.notebook.analysis.mist.branch.overlay import calc_overlay, plot_overlay
 
 nb_adapter = NotebookAdapter()
 ```
 
 ```python
-qub_name = "Q12_2D[5]/Q1"
-
-result_dir = Path(f"../../../result/{qub_name}")
-result_dir.mkdir(parents=True, exist_ok=True)
-result_dir.joinpath("data").mkdir(exist_ok=True)
-result_dir.joinpath("image").mkdir(exist_ok=True)
-result_dir.joinpath("web").mkdir(exist_ok=True)
+entry = Path("../../../result/Q12_2D5")
+qubit = "Q1"
+device = "bias_device"  # The instrument swept in the MIST runs.
+output_dir = entry / "image" / "mist" / qubit
+output_dir.mkdir(parents=True, exist_ok=True)
 ```
 
 ```python
-params_file = QubitParams(result_dir / "params.json", readonly=True)
-fit = params_file.require_fluxdep_fit()
-dispersive = params_file.get_dispersive_fit()
-
-params = fit.params
-mA_c = fit.flux_half
-period = fit.flux_period
-allows = fit.plot_transitions
-
-if dispersive is not None:
-    g: float = dispersive.g
-    r_f: float = dispersive.bare_rf
-    print(f"g: {g}, r_f: {r_f}")
-elif "r_f" in allows:
-    r_f = allows["r_f"]
-    print(f"r_f: {r_f}")
-
-if "sample_f" in allows:
-    sample_f = allows["sample_f"]
+fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+dispersive = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())["params"]
+params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
+flux_offset = fluxdep["flux"]["offset"]
+flux_period = fluxdep["flux"]["period"][device]
+r_f = dispersive["bare_rf"]  # GHz
+g = dispersive["g"]  # GHz
+print(f"g: {g}, r_f: {r_f}")
 
 # r_f = 7.520
 rf_w = 11.2e-3
@@ -56,13 +43,9 @@ rf_w = 11.2e-3
 sim_flxs = np.linspace(-0.05, 0.55, 200)
 ```
 
-```python
-1e3 * mA_c, 1e3 * (mA_c - 0.5 * period)
-```
-
 # Process data
 
-Choose the Native 4 `data.h5` from a One-tone flux sweep. The [notebook loader](../../../lib/zcu_tools/notebook/README.md#共用實驗入口) does not read older Native files or Labber logs.
+Run the next two cells only to replace the saved flux calibration with one picked from a map. Choose the Native 4 `data.h5` from a One-tone flux sweep. The [notebook loader](../../../lib/zcu_tools/notebook/README.md#共用實驗入口) does not read older Native files or Labber logs.
 
 ```python
 %matplotlib widget
@@ -86,9 +69,9 @@ actline = flux_analyzer.start(
 selection = flux_analyzer.analysis
 if selection is None:
     raise RuntimeError("Select the two flux lines and click Done first")
-mA_c, mA_e = selection.result.flux_half, selection.result.flux_int
-period = selection.result.flux_period
-1e3 * mA_c, 1e3 * mA_e
+flux_period = selection.result.flux_period
+flux_offset = 0.5 - selection.result.flux_half / flux_period
+flux_offset, flux_period
 ```
 
 Choose the Native 4 `data.h5` for each Dispersive and AC Stark run.
@@ -131,7 +114,7 @@ fig = go.Figure()
 
 for filepath in filepaths:
     mist = mist_exp.load(filepath).result
-    flxs = value2flux(mist.values, mA_c, period)
+    flxs = flux_offset + mist.values / flux_period
     photons = ac_coeff * mist.gains**2
     real_signals = mist_signal2real(mist.signals)
 
@@ -172,7 +155,7 @@ overlay_over_flx = np.array(overlay_over_flx)  # shape: (flxs, photons, ge)
 
 ```python
 np.savez(
-    result_dir.joinpath("data", "overlay_over_flx.npz"),
+    output_dir / "overlay_over_flx.npz",
     flxs=sim_flxs,
     photons=sim_photons,
     overlay_over_flx=overlay_over_flx,
@@ -180,12 +163,10 @@ np.savez(
 ```
 
 ```python
-data = np.load(result_dir.joinpath("data", "overlay_over_flx.npz"))
+data = np.load(output_dir / "overlay_over_flx.npz")
 sim_flxs = data["flxs"]
 sim_photons = data["photons"]
 overlay_over_flx = data["overlay_over_flx"]
-
-sim_As = flux2value(sim_flxs, mA_c, period)
 ```
 
 ```python
@@ -198,7 +179,7 @@ fig.update_layout(height=600, margin=dict(t=10, b=20, l=20))
 
 for filepath in filepaths:
     mist = mist_exp.load(filepath).result
-    flxs = value2flux(mist.values, mA_c, period)
+    flxs = flux_offset + mist.values / flux_period
     photons = ac_coeff * mist.gains**2
     real_signals = mist_signal2real(mist.signals)
     fig.add_trace(
@@ -234,8 +215,8 @@ plot_overlay(
 )
 
 
-fig.write_image(result_dir.joinpath("image", "mist_over_flux.png"))
-fig.write_html(result_dir.joinpath("web", "mist_over_flux.html"))
+fig.write_image(output_dir / "mist_over_flux.png")
+fig.write_html(output_dir / "mist_over_flux.html")
 
 
 fig.show()

@@ -1,11 +1,10 @@
-"""Entry-bound record history, latest-per-run reads and explicit CSV exports."""
+"""Entry-bound record history and latest-per-run reads."""
 
 import json
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pandas as pd
 import pytest
 from pydantic import JsonValue
 from zcu_tools.resources.entry import ResultEntry
@@ -170,51 +169,6 @@ def test_records_reject_empty_run_id_without_writing(entry: ResultEntry) -> None
     with pytest.raises(ValueError, match="run_id"):
         records.append(run_id="", dev_value=1.0, dev_unit="A")
     assert records.read().empty
-
-
-def test_records_export_csv_requires_explicit_overwrite(
-    entry: ResultEntry, tmp_path: Path
-) -> None:
-    records = entry.records("Q1")
-    records.append(
-        run_id="run-a", dev_value=1.0, dev_unit="V", point="bias", t1_us=15.0
-    )
-    records.append(
-        run_id="run-a", dev_value=2.0, dev_unit="V", point="bias", t1_us=25.0
-    )
-    destination = tmp_path / "export.csv"
-    destination.write_text("keep me\n", encoding="utf-8")
-    with pytest.raises(FileExistsError, match="export.csv"):
-        records.export_csv(destination)
-    assert destination.read_text(encoding="utf-8") == "keep me\n"
-    records.export_csv(destination, overwrite=True)
-    exported = pd.read_csv(destination)
-    pd.testing.assert_frame_equal(exported, records.read())
-    new_destination = tmp_path / "fresh.csv"
-    records.export_csv(new_destination)
-    pd.testing.assert_frame_equal(pd.read_csv(new_destination), records.read())
-
-
-@pytest.mark.parametrize("kind", ["canonical", "symlink", "hardlink"])
-@pytest.mark.parametrize("overwrite", [False, True])
-def test_records_export_rejects_own_history_without_changing_bytes(
-    entry: ResultEntry, tmp_path: Path, kind: str, overwrite: bool
-) -> None:
-    records = entry.records("Q1")
-    records.append(run_id="run-a", dev_value=1.0, dev_unit="A", t1_us=15.0)
-    source = entry.result_path / "records" / "components" / "Q1.jsonl"
-    original = source.read_bytes()
-    destination = source
-    if kind == "symlink":
-        destination = tmp_path / "record-link.csv"
-        symlink_or_skip(destination, source)
-    elif kind == "hardlink":
-        destination = tmp_path / "record-hardlink.csv"
-        destination.hardlink_to(source)
-    with pytest.raises(ValueError, match="record history"):
-        records.export_csv(destination, overwrite=overwrite)
-    assert source.read_bytes() == original
-    assert records.read().iloc[0]["t1_us"] == 15.0
 
 
 @pytest.mark.parametrize("component", ["", "..", "../Q1", "Q1/Q2", "Q1\\Q2", "C:\\Q1"])

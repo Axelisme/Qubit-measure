@@ -28,12 +28,13 @@ jupyter:
 
 ```python
 %load_ext autoreload
+import json
+from pathlib import Path
+
 import numpy as np
 import plotly.graph_objects as go
 
 %autoreload 2
-from zcu_tools.resources.qubit_params import QubitParams
-from zcu_tools.simulate import value2flux
 from zcu_tools.simulate.fluxonium import (
     calculate_system_n_oper_vs_flux,
     calculate_n_oper_vs_flux,
@@ -41,26 +42,24 @@ from zcu_tools.simulate.fluxonium import (
 )
 ```
 
-```python
-qub_name = "Q12_2D[6]/Q1"
-```
+# Load the fits
 
-# Load data
-
-## Parameters
+The Fluxdep and Dispersive GUIs export these two files. `device` is the instrument on the horizontal axis. Other instruments count as zero.
 
 ```python
-loadpath = f"../../result/{qub_name}/params.json"
-params_file = QubitParams(loadpath, readonly=True)
-fit = params_file.require_fluxdep_fit()
-dispersive = params_file.get_dispersive_fit()
-assert dispersive is not None, "dispersive fit not found in params.json"
+entry = Path("../../result/Q12_2D6")
+qubit = "Q1"
+device = "bias_device"
+image_dir = entry / "image" / "reset" / qubit
+image_dir.mkdir(parents=True, exist_ok=True)
 
-params = fit.params
-A_c = fit.flux_half
-period = fit.flux_period
-r_f = dispersive.bare_rf
-g = dispersive.g
+fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+dispersive = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())["params"]
+params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
+flux_offset = fluxdep["flux"]["offset"]
+flux_period = fluxdep["flux"]["period"][device]
+r_f = dispersive["bare_rf"]  # GHz
+g = dispersive["g"]  # GHz
 ```
 
 # Matrix elements
@@ -71,7 +70,7 @@ spectrum_data = None
 
 return_dim = 7
 mAs = np.linspace(-1.0, 3.0, 200, dtype=np.float64)
-flxs = value2flux(1e-3 * mAs, A_c, period)
+flxs = flux_offset + 1e-3 * mAs / flux_period
 ```
 
 ```python
@@ -122,11 +121,8 @@ fig.show()
 ```
 
 ```python
-prefix = f"../../result/{qub_name}"
-fig.write_html(f"{prefix}/web/reset_element.html", include_plotlyjs="cdn")
-fig.write_image(
-    f"{prefix}/image/reset_element.png", format="png", width=800, height=400
-)
+fig.write_html(image_dir / "reset_element.html", include_plotlyjs="cdn")
+fig.write_image(image_dir / "reset_element.png", format="png", width=800, height=400)
 ```
 
 ```python
@@ -168,8 +164,7 @@ fig.show()
 ```
 
 ```python
-prefix = f"../../result/{qub_name}"
-fig.write_html(f"{prefix}/web/reset_energy.html", include_plotlyjs="cdn")
+fig.write_html(image_dir / "reset_energy.html", include_plotlyjs="cdn")
 ```
 
 ```python

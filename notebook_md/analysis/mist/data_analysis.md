@@ -28,6 +28,7 @@ jupyter:
 
 ```python
 %load_ext autoreload
+import json
 from pathlib import Path
 
 import numpy as np
@@ -38,37 +39,22 @@ import plotly.graph_objects as go
 import zcu_lab.v2 as ze
 from zcu_tools.notebook import NotebookAdapter
 from zcu_lab.v2.mist.flux_dep.core import mist_signal2real
-from zcu_tools.resources.qubit_params import QubitParams
-from zcu_tools.simulate import flux2value, value2flux
 
 nb_adapter = NotebookAdapter()
 ```
 
 ```python
-qub_name = "Q12_2D[6]/Q1"
-
-result_dir = Path(f"../../../result/{qub_name}")
-image_dir = result_dir / "image" / "mist_data_analysis" / "-4.000mA"
+entry = Path("../../../result/Q12_2D6")
+qubit = "Q1"
+device = "bias_device"  # The instrument swept in the MIST runs.
+image_dir = entry / "image" / "mist_data_analysis" / qubit / "-4.000mA"
 image_dir.mkdir(parents=True, exist_ok=True)
 ```
 
 ```python
-params_file = QubitParams(result_dir / "params.json", readonly=True)
-fit = params_file.require_fluxdep_fit()
-
-params = fit.params
-mA_c = fit.flux_half
-period = fit.flux_period
-allows = fit.plot_transitions
-EJ, EC, EL = params
-
-print(allows)
-
-if "r_f" in allows:
-    r_f = allows["r_f"]
-
-if "sample_f" in allows:
-    sample_f = allows["sample_f"]
+fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+flux_offset = fluxdep["flux"]["offset"]
+flux_period = fluxdep["flux"]["period"][device]
 ```
 
 # Dispersive shift
@@ -138,9 +124,7 @@ fig.savefig(image_dir / (filepath.split("/")[-1].split("@")[0] + ".png"))
 # Power dep over flux
 
 ```python
-sim_filepath = f"{result_dir}/data/branch_floquet/populations_over_flx.npz"
-# sim_filepath = r"../../result/Q12_2D[3]/Q4/branch_populations.npz"
-
+sim_filepath = Path("path/to/populations_over_flx.npz")
 
 with np.load(sim_filepath) as data:
     sim_flxs = data["flxs"]
@@ -171,7 +155,7 @@ for row, paths in enumerate((filepaths, e_filepaths), start=1):
         mist = mist_exp.load(filepath).result
         fig.add_trace(
             go.Heatmap(
-                x=value2flux(mist.values, mA_c, period),
+                x=flux_offset + mist.values / flux_period,
                 y=ac_coeff * mist.gains**2,
                 z=mist_signal2real(mist.signals).T,
                 colorscale="Greys",
@@ -203,12 +187,12 @@ if e_filepaths:
         col=1,
     )
 
-add_secondary_xaxis(fig, map_flxs, flux2value(map_flxs, mA_c, period), row=2, col=1)
+add_secondary_xaxis(
+    fig, map_flxs, (map_flxs - flux_offset) * flux_period, row=2, col=1
+)
 
 fig.update_layout(height=800)
-fig.write_image(
-    result_dir / "image" / "branch_floquet" / "mist_over_flux_with_simulation.png"
-)
+fig.write_image(image_dir / "mist_over_flux_with_simulation.png")
 fig.show()
 ```
 

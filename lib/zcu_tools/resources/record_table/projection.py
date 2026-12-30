@@ -1,4 +1,4 @@
-"""Opt-in projection of named device facts into analysis coordinates."""
+"""Flux of recorded rows, from their own calibration or a caller's."""
 
 from math import isfinite
 
@@ -11,61 +11,6 @@ from zcu_tools.analysis.flux import (
     FluxFrame,
     flux_from_device_values,
 )
-from zcu_tools.cfg_model import validate_device_name
-
-
-def project_device_coordinates(
-    records: pd.DataFrame, *, device_name: str
-) -> pd.DataFrame:
-    """Project devices[device_name] into isolated dev_value/dev_unit columns.
-
-    device_name must be nonblank without ASCII dots; valid names are unchanged.
-    Invalid names raise ValueError. Rows without explicit finite flux require a
-    finite numeric device value; failures name devices[device_name].value and
-    the row index. Explicit flux rows may omit device facts, yielding NaN for
-    their source dev_value. Units are copied when strings, otherwise None;
-    resolve_record_flux checks a unit only when using a fallback frame.
-    Other fields, row order and index are preserved, and the input is unchanged.
-    Dotted columns devices.<device_name>.value/value_unit are accepted for rows
-    without a nested devices object (as in a flattened record CSV).
-    No other device or legacy flat coordinate is used as fallback.
-    """
-    validate_device_name(device_name)
-    values: list[float] = []
-    units: list[str | None] = []
-    for index, row in records.iterrows():
-        devices: object = row.get("devices")
-        device: object = devices.get(device_name) if isinstance(devices, dict) else None
-        value: object = device.get("value") if isinstance(device, dict) else None
-        unit: object = device.get("value_unit") if isinstance(device, dict) else None
-        if not isinstance(devices, dict):
-            value = row.get(f"devices.{device_name}.value")
-            unit = row.get(f"devices.{device_name}.value_unit")
-        usable_value = (
-            isinstance(value, (int, float, np.integer, np.floating))
-            and not isinstance(value, bool)
-            and isfinite(value)
-        )
-        flux: object = row.get("flux")
-        explicit_flux = (
-            isinstance(flux, (int, float, np.integer, np.floating))
-            and not isinstance(flux, bool)
-            and isfinite(flux)
-        )
-        if not usable_value and not explicit_flux:
-            raise ValueError(
-                f"Missing or unusable devices[{device_name!r}].value at row {index!r}"
-            )
-        values.append(
-            float(value)
-            if isinstance(value, (int, float, np.integer, np.floating)) and usable_value
-            else float("nan")
-        )
-        units.append(unit if isinstance(unit, str) else None)
-    projected = records.copy()
-    projected["dev_value"] = values
-    projected["dev_unit"] = units
-    return projected
 
 
 def flux_from_frame(

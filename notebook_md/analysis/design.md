@@ -28,7 +28,9 @@ jupyter:
 
 ```python
 %load_ext autoreload
+import json
 import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -37,7 +39,7 @@ import pandas as pd
 import zcu_tools.notebook.analysis.design as zd
 import zcu_tools.notebook.analysis.plot as zp
 import zcu_tools.simulate.equation as zeq
-from zcu_tools.resources.qubit_params import FluxDepFit, ParamsProject, QubitParams
+from zcu_tools.resources.record_table import flux_from_frame
 from zcu_tools.notebook.analysis.mist.branch import plot_chi_and_snr_over_photon
 ```
 
@@ -115,12 +117,19 @@ fig.update_layout(
 )
 
 best_params = zd.annotate_best_point(fig, result_table)
-from zcu_tools.resources.record_table import JsonlRecordTable
+
+# Overlay a measured qubit from its entry: the Fluxdep and Dispersive fits and the samples.
+entry, qubit = Path("../../result/Q12_2D2"), "Q4"
+fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+dispersive = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())["params"]
+params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
+resonator = {"bare_rf": dispersive["bare_rf"], "g": dispersive["g"], "kappa": 7e-3}  # GHz
+samples = pd.read_json(entry / "records/components" / f"{qubit}.jsonl", lines=True)
+samples = samples.drop_duplicates("run_id", keep="last")
+samples["flux"] = flux_from_frame(samples)
 
 zd.add_real_sample(
-    fig, "Q12_2D[2]/Q4", noise_channels=noise_channels, Temp=Temp, flux=flx,
-    samples=JsonlRecordTable("../../result/Q12_2D[2]/Q4/records/components/Q4.jsonl"),
-    device_name="bias_device",  # Select a captured Run device.
+    fig, samples, params, resonator, name=qubit, noise_channels=noise_channels, Temp=Temp, flux=flx
 )
 
 fig.show()
@@ -132,21 +141,9 @@ fig.write_html(
     f"../../result/{qub_name}/web/design/{save_name}.html", include_plotlyjs="cdn"
 )
 fig.write_image(f"../../result/{qub_name}/image/design/{save_name}.png", format="png")
-
-params_file = QubitParams(f"../../result/{qub_name}/params.json")
-params_file.ensure_project(ParamsProject(qub_name, qub_name))
-params_file.set_fluxdep_fit(
-    FluxDepFit(
-        EJ=best_params[0],
-        EC=best_params[1],
-        EL=best_params[2],
-        flux_half=0.5,
-        flux_int=0.0,
-        flux_period=1.0,
-        plot_transitions={},
-    )
-)
 ```
+
+The chosen point is not saved separately. Rerun the selection cell on `design_table.parquet` to get it back.
 
 ```python
 # best_params = 6.1, 1.3, 1.15
@@ -194,7 +191,7 @@ fig.write_image(f"../../result/{qub_name}/image/design/{save_name}.png", format=
 ```
 
 ```python
-fig = zp.plot_dispersive_shift(best_params, flxs, r_f=r_f, g=g, upto=5)
+fig = zp.plot_dispersive_shift(best_params, flxs, bare_rf=r_f, g=g, upto=5)
 fig.show()
 ```
 

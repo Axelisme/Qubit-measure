@@ -7,9 +7,8 @@ the debug log) — while the domain rules (which substring maps to which head) d
 per app and stay there.
 
 Each app's ``friendly_fit_message`` is a substring-rule ladder: it normalises the
-error to ``raw`` (an exception or a worker-marshalled string), routes a params.json
-write failure to ``friendly_io_message`` via ``fit_io_redirect``, then matches its
-own ordered rules with ``friendly_from_rules``. ``friendly_io_message`` keeps its
+error to ``raw`` (an exception or a worker-marshalled string), then matches its own
+ordered rules with ``friendly_from_rules``. ``friendly_io_message`` keeps its
 per-app branch ladder (the conditions there depend on ``isinstance`` / file
 existence, not just substrings) but shares the ``details_tail`` formatting.
 """
@@ -53,22 +52,3 @@ def friendly_from_rules(
             head = candidate
             break
     return head + details_tail(raw, fallback)
-
-
-def fit_io_redirect(
-    exc: BackgroundError | str,
-    raw: str,
-    io_message: Callable[[str, str, Exception], str],
-) -> str | None:
-    """Redirect a params.json *write* failure to the app's ``friendly_io_message``.
-
-    A fit/export action that fails to open the params.json is really a file-IO
-    problem, so detect that ("unable to open file") and delegate, wrapping a
-    marshalled string back into an ``OSError`` for the IO formatter. Returns None
-    when it is not an IO failure (the caller then runs its domain rules).
-    """
-    low = raw.lower()
-    if "unable to open file" in low or ("unable to" in low and "file" in low):
-        wrapped = exc if isinstance(exc, Exception) else OSError(raw)
-        return io_message("Export", "params.json", wrapped)
-    return None

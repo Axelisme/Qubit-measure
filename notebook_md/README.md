@@ -14,7 +14,6 @@
 | 設計、檢查及保存 FAST-DRAG 波形 | [FAST-DRAG design](analysis/fast_drag_design.md) | 畫設計圖，寫公式資產和可重開的設計檔。 |
 | 從光譜擬合 Fluxonium 或 dispersive shift | [Fluxdep fit](analysis/fluxdep_fit.md)／[Dispersive](analysis/dispersive.md) | 兩本都在開頭填讀寫路徑。要另外更新 global，再一起指定 `entry_path` 和 `component`。Python 介面見 [Fluxdep 分析工具](../lib/zcu_tools/notebook/analysis/fluxdep/README.md)。 |
 | 從量測結果估計溫度 | [有效溫度](analysis/effect_temp.md) | 可保存分析圖；其他主題見 [analysis 目錄](analysis/)。 |
-| 合併多個來源的樣本 | [Sample merge](analysis/Sample_merge.md) | 產生 `samples.csv`，會取代同一路徑的檔案。 |
 | 擬合弛豫或 echo 資料 | [T1](analysis/T1_curve.md)／[T2](analysis/T2_curve.md) | 可保存分析圖。查[各曲線的輸入與擬合](../lib/zcu_tools/notebook/analysis/README.md)或[共用誤差與權重](../lib/zcu_tools/notebook/analysis/fit_tools/README.md#缺測誤差與-flux-權重)。 |
 | 設計電路或匯出 GDS | [平面電路](circuit_design/R59_C1,1_3Q.md)／[其他電路工具](circuit_design/) | 先選 [Python 3.12 的設計環境](../README.md#其他執行環境)；可呼叫的介面見 [電路設計支援程式](../lib/zcu_tools/notebook/circuit_design/README.md)。 |
 

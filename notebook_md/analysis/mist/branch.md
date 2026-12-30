@@ -1,14 +1,15 @@
 # Branch populations from a result entry
 
-**Readers:** operator, lab-author. Calculate and export branch populations from an existing result entry and typed fits.
+**Readers:** operator, lab-author. Calculate and export branch populations from an existing result entry and its saved fits.
 
-This is an offline analysis example. It reads an existing new-format entry, typed `params.json` fits, and one point. It does not connect to instruments or accept values into the point. Run it only on a caller-selected analysis copy of the data.
+This is an offline analysis example. It reads an existing entry, the fits exported by the Fluxdep and Dispersive GUIs, and one point. It does not connect to instruments or accept values into the point. Run it only on a caller-selected analysis copy of the data.
 
 ## Definitions and entry
 
 Register component definitions once per kernel. Restart the kernel before repeating registration. Opening requires an entry with global parameters, points, records, and its Database directory; it does not migrate old metadata files.
 
 ```python
+import json
 from pathlib import Path
 
 import numpy as np
@@ -16,8 +17,6 @@ import numpy as np
 from zcu_lab.components import register_all
 from zcu_tools.notebook.analysis.mist.branch import plot_populations_over_photon
 from zcu_tools.resources.entry import ResultEntry, component_registry
-from zcu_tools.resources.qubit_params import QubitParams
-from zcu_tools.simulate import value2flux
 from zcu_tools.simulate.fluxonium.branch.full_quantum import (
     calc_branch_population,
     make_hilbertspace,
@@ -31,28 +30,22 @@ entry = ResultEntry.open(
 )
 ```
 
-## Typed fits and point values
+## Saved fits and point values
 
-The dispersive fit is required for this example. No guessed coupling or resonator frequency replaces a missing fit. Energies, resonator frequency, and coupling from params.json are GHz.
+Both fits are required. No guessed coupling or resonator frequency replaces a missing file. Energies, resonator frequency, and coupling are GHz.
 
 ```python
-params_file = QubitParams(entry.result_path / "params.json", readonly=True)
-fit = params_file.require_fluxdep_fit()
-dispersive = params_file.get_dispersive_fit()
-if dispersive is None:
-    raise ValueError("This branch analysis requires a dispersive fit")
+fluxdep = json.loads((entry.result_path / "predictors/Q1.json").read_text())
+dispersive = json.loads((entry.result_path / "dispersive/Q1.json").read_text())
+params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))
 
 point_label = "1.800mA"
 point = entry.parameters(point=point_label)
 qubit = point.Q1
-flux = value2flux(
-    point.general.ext.flux_value,
-    qubit.flux_half,
-    qubit.flux_period,
-)
+flux = qubit.flux.offset + point.general.ext.flux_value / qubit.flux.period[qubit.flux_dev]
 ```
 
-The three flux inputs must use the same explicit `general.ext.flux_unit`. Point reads use a cached snapshot, and the container does not convert current or voltage. The label is only a directory name; it is not parsed as a current.
+The point must hold a calibrated flux offset, a flux device and its period. `general.ext.flux_value` is a value you stored in the point yourself, in the unit of that period; other instruments count as zero. Point reads use a cached snapshot, and nothing converts current or voltage. The label is only a directory name; it is not parsed as a current.
 
 ## Calculate and export one branch plot
 
@@ -64,9 +57,9 @@ n_photons = 40
 photons = np.arange(n_photons, dtype=np.float64)
 
 hilbertspace = make_hilbertspace(
-    params=fit.params,
-    r_f=dispersive.bare_rf,
-    g=dispersive.g,
+    params=params,
+    r_f=dispersive["params"]["bare_rf"],
+    g=dispersive["params"]["g"],
     qub_dim=8,
     qub_cutoff=40,
     res_dim=50,
@@ -88,4 +81,4 @@ np.savez_compressed(
 )
 ```
 
-These are explicit analysis exports, not a saved acquisition or accepted calibration. No acquired, saved, or accepted event is manufactured for this calculation. The former flux sweeps and Floquet/TLS exploration cells are retired; this notebook keeps one typed-input analysis route.
+These are explicit analysis exports, not a saved acquisition or accepted calibration. No acquired, saved, or accepted event is manufactured for this calculation. The former flux sweeps and Floquet/TLS exploration cells are retired; this notebook keeps one analysis route.
