@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 from zcu_tools.experiment.workflows import Live, WorkflowEnv, workflow
-from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapter
 from zcu_tools.gui.app.measure.services.workflow_attachment import WorkflowAttachment
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.form import Display, FormModel
@@ -25,7 +24,7 @@ from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._workflow_ask import Native, Values
 from tests.gui.app.measure._workflow_window import WorkflowWindow
-from tests.gui.app.measure.remote._form_rpc import FormRpc, ImmediateScheduler
+from tests.gui.app.measure.remote._form_rpc import FormRpc
 
 
 def _hold_board(ui: WorkflowWindow, kind: str) -> OperationLease:
@@ -187,15 +186,9 @@ def test_refresh_keeps_unsent_text_and_defaults_ask_before_replacing_it(
 @pytest.fixture
 def rpc(workflow_window: WorkflowWindow) -> Iterator[FormRpc]:
     """A controlling client whose commands show their work in the window."""
-    remote = RemoteControlAdapter(
-        workflow_window.ctrl,
-        ControlOptions(port=0),
-        ImmediateScheduler(),
-        render_view=workflow_window.window,
-    )
-    client = FormRpc(remote)
+    client = FormRpc(workflow_window.ctrl, workflow_window.window)
     yield client
-    remote.on_client_close(client.link, on_owner_thread=True)
+    client.close()
 
 
 def test_remote_commands_show_the_form_they_used_only_when_they_succeed(

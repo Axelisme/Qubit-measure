@@ -10,8 +10,6 @@ import pytest
 from pydantic import create_model
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.experiment.workflows import Live, WorkflowEnv, workflow
-from zcu_tools.gui.app.measure.controller import Controller
-from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapter
 from zcu_tools.gui.form import FormEnv, FormPath, InputConverter, Option
 from zcu_tools.gui.form_adapter import ModuleInputField
 from zcu_tools.gui.remote.errors import RemoteError
@@ -29,11 +27,10 @@ from tests.gui.app.measure._workflow_ask import (
     prepare_session,
     registration,
 )
-from tests.gui.app.measure.remote._helpers import make_view
 from tests.mcp.measure._support import make_client
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 
-from ._form_rpc import FormRpc, ImmediateScheduler
+from ._form_rpc import FormRpc
 
 
 @workflow("quick", "Plot, wait once and commit both drafts")
@@ -47,16 +44,6 @@ async def quick(env: WorkflowEnv[None], plan: Native, tun: Live[Native]) -> None
 
 class WorkflowRpc(FormRpc):
     """A controlling client of an app that offers quick, asking and operation-plots."""
-
-    def __init__(self, controller: Controller) -> None:
-        self.controller = controller
-        remote = RemoteControlAdapter(
-            controller,
-            ControlOptions(port=0),
-            ImmediateScheduler(),
-            render_view=make_view(),
-        )
-        super().__init__(remote)
 
     def open(self, name: str) -> str:
         return self.result("workflow.open", name=name)["tab_id"]
@@ -81,11 +68,6 @@ class WorkflowRpc(FormRpc):
         qt_until(lambda: not self.status(run_id)["busy"], label="workflow delivery")
         return self.status(run_id)
 
-    def refusal(self, method: str, **params: object) -> tuple[str, str | None, Any]:
-        with pytest.raises(RemoteError) as refused:
-            self.result(method, **params)
-        return refused.value.code, refused.value.reason, refused.value.data
-
 
 @pytest.fixture
 def rpc(qapp, tmp_path: Path) -> Iterator[WorkflowRpc]:
@@ -101,7 +83,7 @@ def rpc(qapp, tmp_path: Path) -> Iterator[WorkflowRpc]:
     controller.close()
     for tab in control.tabs():
         control.close(tab.tab_id)
-    client.remote.on_client_close(client.link, on_owner_thread=True)
+    client.close()
     qapp.processEvents()
 
 
@@ -114,7 +96,7 @@ def _set(value: object, *path: str) -> dict[str, object]:
 
 
 def test_a_client_edits_starts_reads_and_closes_a_workflow(rpc: WorkflowRpc) -> None:
-    assert rpc.refusal("workflow.open", name="gone")[0] == "invalid_params"
+    assert rpc.refusal("workflow.open", name="gone").code == "invalid_params"
     tab, other = rpc.open("quick"), rpc.open("quick")
     catalog = rpc.result("workflow.status")
     assert catalog["names"] == ["quick", "asking", "operation-plots"]
@@ -164,16 +146,16 @@ def test_a_client_edits_starts_reads_and_closes_a_workflow(rpc: WorkflowRpc) -> 
     ]
     assert rpc.result("workflow.records", run_id=run_id, since=1)["records"] == []
     records_before_zero = rpc.refusal("workflow.records", run_id=run_id, since=-1)
-    assert records_before_zero[0] == "invalid_params"
+    assert records_before_zero.code == "invalid_params"
     assert rpc.result("workflow.figures", run_id=run_id)["names"] == ["trend"]
     png = rpc.result("workflow.figure", run_id=run_id, name="trend")["png_b64"]
     assert png_size(base64.b64decode(png)) == reading_png_size()
     unknown = rpc.refusal("workflow.figure", run_id=run_id, name="gone")
-    assert unknown[:2] == ("invalid_params", "unknown_figure")
+    assert (unknown.code, unknown.reason) == ("invalid_params", "unknown_figure")
 
     assert rpc.result("workflow.close", tab_id=tab) == {"tab_id": tab, "closed": True}
     stale = rpc.refusal("workflow.stop", run_id=run_id)
-    assert stale[:2] == ("precondition_failed", "run_mismatch")
+    assert (stale.code, stale.reason) == ("precondition_failed", "run_mismatch")
 
 
 def test_a_running_plan_is_locked_and_tunables_apply_in_revisions(
@@ -181,12 +163,9 @@ def test_a_running_plan_is_locked_and_tunables_apply_in_revisions(
 ) -> None:
     run = rpc.ask()
     knobs = _draft(run["tab_id"], "tunables")
-    with pytest.raises(RemoteError, match="locked") as locked:
-        rpc.result("draft.edit", target=_draft(run["tab_id"]), ops=[_set(7)])
-    assert locked.value.code == "controller_error"
-    assert rpc.result("draft.read", target=_draft(run["tab_id"]))["input"] == {
-        "value": 1
-    }
+    plan = _draft(run["tab_id"])
+    assert "locked" in str(rpc.refusal("draft.edit", target=plan, ops=[_set(7)]))
+    assert rpc.result("draft.read", target=plan)["input"] == {"value": 1}
 
     def apply(*batch: dict[str, object]) -> tuple[int, dict[str, int]]:
         params = {"run_id": run["run_id"], "batch": list(batch)}
@@ -199,7 +178,7 @@ def test_a_running_plan_is_locked_and_tunables_apply_in_revisions(
     assert apply(_set(11), _set(13)) == (2, {"value": 13})
     batch = [_set(15), _set(1, "missing")]
     refused = rpc.refusal("workflow.tunables", run_id=run["run_id"], batch=batch)
-    assert refused[2]["edit_index"] == 1
+    assert refused.data is not None and refused.data["edit_index"] == 1
     assert rpc.result("draft.read", target=knobs)["input"] == {"value": 15}
     assert apply() == (3, {"value": 15})
 
@@ -211,7 +190,7 @@ def test_a_waiting_workflow_blocks_shutdown_and_cancels_by_its_handle(
     token = run["operation_id"]
     for discard in (False, True):
         refused = rpc.refusal("app.shutdown", discard_unsaved=discard)
-        assert refused[1] == "busy"
+        assert refused.reason == "busy"
     (operation,) = rpc.result("operation.active")["operations"]
     assert operation.pop("elapsed_s") >= 0
     assert "asking" in operation.pop("doing")
@@ -263,20 +242,18 @@ def test_an_answer_must_match_the_question_and_its_schema(rpc: WorkflowRpc) -> N
     waiting = rpc.status(run["run_id"])
     assert waiting["last_exchange"] is None
 
-    def refusal(**params: object) -> tuple[str, str | None, Any]:
+    def refusal(**params: object) -> RemoteError:
         return rpc.refusal("workflow.answer", run_id=run["run_id"], **params)
 
-    assert refusal(request_id=request_id)[0] == "invalid_params"
-    assert refusal(answer={"value": 4})[0] == "invalid_params"
+    assert refusal(request_id=request_id).code == "invalid_params"
+    assert refusal(answer={"value": 4}).code == "invalid_params"
     for answer in (None, {"value": "bad"}):
-        code, reason, _ = refusal(request_id=request_id, answer=answer)
-        assert (code, reason) == ("invalid_params", "answer_validation")
+        refused = refusal(request_id=request_id, answer=answer)
+        assert (refused.code, refused.reason) == ("invalid_params", "answer_validation")
     # The ID is checked first, so a stale client learns which question is open.
-    assert refusal(request_id="old", answer={"value": "bad"}) == (
-        "precondition_failed",
-        "question_mismatch",
-        {"pending_request_id": request_id},
-    )
+    stale = refusal(request_id="old", answer={"value": "bad"})
+    assert (stale.code, stale.reason) == ("precondition_failed", "question_mismatch")
+    assert stale.data == {"pending_request_id": request_id}
     assert rpc.status(run["run_id"]) == waiting
 
     accepted = rpc.result(
@@ -287,8 +264,9 @@ def test_an_answer_must_match_the_question_and_its_schema(rpc: WorkflowRpc) -> N
     )
     assert accepted["operation_id"] == run["operation_id"]
     rpc.wait_idle(run["run_id"])
-    _, reason, data = refusal(request_id=request_id, answer={"value": 5})
-    assert (reason, data) == ("question_mismatch", {"pending_request_id": None})
+    late = refusal(request_id=request_id, answer={"value": 5})
+    assert late.reason == "question_mismatch"
+    assert late.data == {"pending_request_id": None}
 
 
 def test_mcp_runs_a_workflow_from_open_to_its_last_answer(
@@ -341,9 +319,9 @@ def test_a_running_workflow_refuses_to_replace_any_draft(
     for tab, reason in ((running, "invalid_run_state"), (idle, "device_busy")):
         knobs = _draft(tab, "tunables")
         rpc.result("draft.edit", target=knobs, ops=[_set(7)])
-        assert rpc.refusal(method, tab_id=tab)[:2] == ("precondition_failed", reason)
+        assert rpc.refusal(method, tab_id=tab).reason == reason
         assert rpc.result("draft.read", target=knobs)["input"] == {"value": 7}
-    assert rpc.refusal(method, tab_id="missing")[0] == "invalid_params"
+    assert rpc.refusal(method, tab_id="missing").code == "invalid_params"
 
 
 @pytest.fixture

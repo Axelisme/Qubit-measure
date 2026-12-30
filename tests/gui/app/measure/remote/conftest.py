@@ -15,7 +15,7 @@ from zcu_tools.gui.event_bus import BaseEventBus
 from tests.gui.app.measure.remote._helpers import make_view
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 
-from ._form_rpc import FormRpc, ImmediateScheduler
+from ._form_rpc import FormRpc
 from ._helpers import Fixture, open_client
 from ._point_application import GatedRun, PaneTab, PointAdapter, PointApplication
 
@@ -118,16 +118,10 @@ def fx(qapp, tmp_path):
 def form_rpc(tmp_path, qapp) -> Iterator[tuple[Fixture, str, FormRpc]]:
     fixture = Fixture(project_root=str(tmp_path / "project"))
     tab_id = fixture.ctrl.tab_control.new_tab("fake")
-    remote = RemoteControlAdapter(
-        fixture.ctrl,
-        ControlOptions(port=0),
-        ImmediateScheduler(),
-        render_view=fixture.view,
-    )
-    rpc = FormRpc(remote)
+    rpc = FormRpc(fixture.ctrl, fixture.view)
     try:
         yield fixture, tab_id, rpc
     finally:
         fixture.ctrl.close()
         fixture.ctrl.tab_control.close_tab(tab_id)
-        remote.on_client_close(rpc.link, on_owner_thread=True)
+        rpc.close()

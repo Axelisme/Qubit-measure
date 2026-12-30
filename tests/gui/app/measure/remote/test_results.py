@@ -8,15 +8,13 @@ from typing import Any
 import h5py
 import pytest
 from qtpy.QtWidgets import QApplication
-from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapter
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 from tests.gui.app.measure._directory_link import link_directory
 from tests.gui.app.measure._offline_app import offline_controller
 from tests.gui.app.measure._saved_runs import save_run
-from tests.gui.app.measure.remote._helpers import make_view
 
-from ._form_rpc import FormRpc, ImmediateScheduler
+from ._form_rpc import FormRpc
 
 
 @pytest.fixture
@@ -28,28 +26,15 @@ def rpc(qapp: QApplication, tmp_path: Path) -> Iterator[FormRpc]:
     figures.mkdir(parents=True)
     (figures / "only.png").write_bytes(b"third")
     controller = offline_controller(tmp_path)
-    remote = RemoteControlAdapter(
-        controller,
-        ControlOptions(port=0),
-        ImmediateScheduler(),
-        render_view=make_view(),
-    )
-    client = FormRpc(remote, mode="readonly")
+    client = FormRpc(controller, mode="readonly")
     yield client
-    remote.on_client_close(client.link, on_owner_thread=True)
+    client.close()
     controller.close()
     qapp.processEvents()
 
 
 def _list(rpc: FormRpc, **params: object) -> dict[str, Any]:
-    reply = rpc.call("results.list", params)
-    assert reply["ok"], reply
-    return reply["result"]
-
-
-def _refusal(rpc: FormRpc, method: str, **params: object) -> tuple[str, str | None]:
-    error = rpc.call(method, params)["error"]
-    return error["code"], error.get("reason")
+    return rpc.result("results.list", **params)
 
 
 def test_an_observer_lists_runs_newest_first(rpc: FormRpc, tmp_path: Path) -> None:
@@ -116,9 +101,9 @@ def test_a_list_is_limited_but_counts_everything(rpc: FormRpc, tmp_path: Path) -
     assert len(_list(rpc, limit=50)["runs"]) == 50
     assert [run["entry"] for run in _list(rpc, limit=1)["runs"]] == ["B"]
     for limit in (0, 51):
-        assert _refusal(rpc, "results.list", limit=limit)[0] == "invalid_params"
+        assert rpc.refusal("results.list", limit=limit).code == "invalid_params"
     for entry in ("../A", ""):
-        assert _refusal(rpc, "results.list", entry=entry)[0] == "invalid_params"
+        assert rpc.refusal("results.list", entry=entry).code == "invalid_params"
 
 
 def test_a_figure_is_read_from_its_own_entry(
@@ -152,8 +137,8 @@ def test_each_figure_refusal_has_its_own_reason(
         ("B/absent", "only.png", "unknown_result_run"),
         ("B/bare", "../data.h5", "unknown_result_figure"),
     ):
-        refused = _refusal(rpc, "results.figure", run_key=key, figure=figure)
-        assert refused == ("invalid_params", reason), key
+        refused = rpc.refusal("results.figure", run_key=key, figure=figure)
+        assert (refused.code, refused.reason) == ("invalid_params", reason), key
     with pytest.raises(RemoteError) as malformed:
         rpc.call("results.figure", {"run_key": "B/bare"})
     assert malformed.value.code == ErrorCode.INVALID_PARAMS
