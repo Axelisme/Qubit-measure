@@ -78,7 +78,7 @@ def project_result_run(run: ResultRun) -> ResultRunReply:
         "experiment": run.experiment,
         "point": run.point,
         "roles": dict(run.roles),
-        "at": run.at,
+        "at": None if run.at is None else run.at.isoformat(),
         "run_path": str(run.run_path),
         "data_path": str(run.data_path) if run.data_path is not None else None,
         "figures": [path.name for path in run.figure_paths],

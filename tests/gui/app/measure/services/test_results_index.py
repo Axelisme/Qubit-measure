@@ -422,14 +422,14 @@ def test_index_uses_native_identity_and_start_time_across_entries(
     ]
     first = index.runs[0]
     assert (first.at, first.run_id, first.experiment, first.point, first.roles) == (
-        "2026-10-23T01:00:00Z",
+        datetime(2026, 10, 23, 1, tzinfo=timezone.utc),
         _RUN1,
         "mux/readout",
         "p1",
         {"qubit": "Q1"},
     )
     assert [run.point for run in index.runs] == ["p1", "p2", "p1", "p2", None]
-    assert index.runs[1].at == "2026-10-23T01:00:00Z"
+    assert index.runs[1].at == first.at
     assert index.runs[-1].run_id is None
     assert index.runs[-1].at is None
 

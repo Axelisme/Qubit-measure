@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from zcu_tools.datafile import read_doc
 from zcu_tools.experiment.artifacts import SaveReport, record_save
@@ -20,6 +20,7 @@ from zcu_tools.gui.app.measure.events.tab import (
     TabInteractionFact,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError
+from zcu_tools.gui.local_time import RecordedTime
 from zcu_tools.gui.session.context_types import CommandOrigin
 from zcu_tools.gui.session.services.context import ContextService
 
@@ -92,18 +93,14 @@ class _ListingSnapshot(BaseModel):
     point: str | None = None
 
 
-# Metadata stores ISO text, which a strict model would refuse as a datetime.
-_RecordedTime = Annotated[AwareDatetime, Field(strict=False)]
-
-
 class _ListingMetadata(BaseModel):
     # Listing displays only these historical facts, not provenance or typed cfg.
     model_config = ConfigDict(strict=True)
     run_id: str = Field(min_length=1)
     experiment: str = Field(min_length=1)
     snapshot: _ListingSnapshot | None = None
-    started_at: _RecordedTime | None = None
-    finished_at: _RecordedTime | None = None
+    started_at: RecordedTime | None = None
+    finished_at: RecordedTime | None = None
     completion: Literal["complete", "partial", "stopped", "unknown"] | None = None
 
 

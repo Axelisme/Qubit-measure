@@ -6,6 +6,7 @@ import os
 import stat
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
@@ -13,6 +14,7 @@ from types import MappingProxyType
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from zcu_tools.datafile import JsonObject, read_doc, read_docs
+from zcu_tools.gui.local_time import RecordedTime
 from zcu_tools.resources.entry import validate_path_segment
 from zcu_tools.resources.entry.aliases import AliasValue
 
@@ -29,7 +31,7 @@ class _SavedMetadata(BaseModel):
     model_config = ConfigDict(strict=True)
     run_id: str | None = None
     experiment: str | None = None
-    started_at: str | None = None
+    started_at: RecordedTime | None = None
     snapshot: _SavedSnapshot = Field(default_factory=_SavedSnapshot)
 
 
@@ -41,7 +43,7 @@ class ResultRun:
     names the Database entry. run_id, experiment, point, roles and at come from
     data.h5 metadata. None means unknown (point can also be global). roles maps
     each captured role to a component name or ordered list of names; it is empty
-    when unknown. at is metadata.started_at, never a filesystem timestamp.
+    when unknown. at is the instant in metadata.started_at, never a file time.
     run_path is the absolute exact run directory. data_path is an existing
     data.h5 or None. figure_paths/analysis_paths are sorted existing PNG/JSON
     members. search_text is casefolded identity, roles, cfg and analysis content,
@@ -54,7 +56,7 @@ class ResultRun:
     experiment: str | None
     point: str | None
     roles: Mapping[str, AliasValue]
-    at: str | None
+    at: datetime | None
     run_path: Path
     data_path: Path | None
     figure_paths: tuple[Path, ...]

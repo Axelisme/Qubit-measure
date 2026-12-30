@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from qtpy.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -22,11 +20,7 @@ from qtpy.QtWidgets import (
 
 from zcu_tools.gui.app.measure.artifacts import SavedRunInfo
 from zcu_tools.gui.lifetime import LifetimeScope
-
-
-def _local_time(recorded: datetime | None) -> str:
-    """Show a recorded instant in local time, or "" when the run has none."""
-    return "" if recorded is None else f"{recorded.astimezone():%Y-%m-%d %H:%M:%S}"
+from zcu_tools.gui.local_time import local_time
 
 
 class RunLoadDialog(QDialog):
@@ -181,7 +175,7 @@ class RunLoadDialog(QDialog):
             for run in self._runs
             if (point is None or run.point == point)
             and (experiment is None or run.experiment == experiment)
-            and started_at in _local_time(run.started_at)
+            and started_at in local_time(run.started_at)
         )
         self._selected_path = None
         self._table.setRowCount(0)
@@ -191,8 +185,8 @@ class RunLoadDialog(QDialog):
                 run.run_id,
                 run.point if run.point is not None else "",
                 run.experiment,
-                _local_time(run.started_at),
-                _local_time(run.finished_at),
+                local_time(run.started_at),
+                local_time(run.finished_at),
                 run.completion or "",
                 f"Metadata error: {run.metadata_error}"
                 if run.metadata_error

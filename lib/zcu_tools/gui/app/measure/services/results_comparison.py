@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 from pydantic import JsonValue
 
+from zcu_tools.gui.local_time import local_time
+
 from .results_index import ResultRun, ResultsIndex
 
 _IDENTITY = ("entry", "point", "experiment", "time")
@@ -49,7 +51,7 @@ def build_comparison(index: ResultsIndex, run_keys: tuple[str, ...]) -> Comparis
                 run.entry,
                 run.point or "—",
                 run.experiment or "—",
-                run.at or "—",
+                local_time(run.at, "—"),
                 *(summary.get(path, "—") for path in paths),
             ),
         )

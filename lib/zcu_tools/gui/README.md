@@ -40,6 +40,10 @@
 
 [`ExpectedError`](expected_error.py) 使用 `INVALID_INPUT` 或 `FAILED_PRECONDITION`，可帶穩定的 `reason_code`。通用投影保留 message 與 reason，沒有 structured data。兩類的選擇見該模組的 docstrings；[ADR-0068〈事件與錯誤〉](../../../docs/adr/0068-remote-transport.md#事件與錯誤)定義由誰分類，及何時由 handler 明示 `RemoteError`。
 
+## 顯示時間 (`local_time.py`)
+
+檔案、ledger、RPC 和 run ID 都用 UTC。畫面顯示已記錄的時間時，用 [`local_time`](local_time.py) 轉成這台電腦的當地時間。使用者 2026-12-30 裁定載入清單和 Results browser 顯示當地時間，長期有效。
+
 ## Form generator (`form_adapter/`)
 
 [Form adapter](form_adapter/README.md)說明由輸入型別與持久 Spec 生成表單、轉回驗證值，以及如何選用 template、module 或 logical 操作。
