@@ -77,12 +77,10 @@ from zcu_tools.resources.context import (
     MetaDict,
     ModuleLibrary,
 )
-from zcu_tools.resources.sample_table import (
-    JsonlSampleTable,
-)
+from zcu_tools.analysis.flux import FluxFrame
+from zcu_tools.resources.predictor_file import load_predictor_file
 from zcu_tools.experiment.utils import make_sweep
 from zcu_tools.notebook.utils import dump_device_info, gc_collect, savefig
-from zcu_tools.simulate.fluxonium import FluxoniumPredictor
 from zcu_tools.datafile import create_datafolder
 from zcu_tools.experiment.cfg_assembler import CfgEnv, make_cfg
 from zcu_tools.notebook import NotebookAdapter
@@ -1054,14 +1052,18 @@ ml.register_waveform(
 ```
 
 ```python .noeval
-sample_table = JsonlSampleTable(os.path.join(result_dir, "samples.jsonl"))
+sample_table = entry.records(qub_name)
 ```
 
 ```python .noeval
-preditor = FluxoniumPredictor.from_file(os.path.join(result_dir, "params.json"))
-preditor.flux_half = md.flx_half
-preditor.flux_period = md.flx_period
-# preditor.update_bias(md.flx_bias)
+# The Fluxdep GUI exports this file.
+predictor_file = load_predictor_file(entry.result_path / "predictors" / f"{qub_name}.json")
+predictor = predictor_file.params.build_predictor()
+flux_frame = predictor_file.flux.to_frame()
+
+
+def flux_at(value):  # Phi0, with every other instrument at zero
+    return flux_frame.offset + value / flux_frame.devices["flux_yoko"].period
 ```
 
 # Twotone Frequency
@@ -1119,8 +1121,7 @@ ml, md = em.new_flux(value=cur_value, clone_from=(ml, md), unit="A")
 ```
 
 ```python .noeval
-md.q_f = preditor.predict_freq(cur_value, transition=(0, 1))
-# q_f = preditor.predict_freq(cur_value, transition=(0, 1))
+md.q_f = predictor.predict_freq(flux_at(cur_value), transition=(0, 1))
 md.q_f
 ```
 
@@ -1189,13 +1190,12 @@ qub_freq_exp.save(
 ```
 
 ```python .noeval
-flx_bias = preditor.calculate_bias(cur_value, md.q_f)
-flx_bias * 1e3
+correction = predictor.calculate_offset_correction(flux_at(cur_value), md.q_f)
+correction
 ```
 
 ```python .noeval
-md.flx_bias = flx_bias
-preditor.update_bias(md.flx_bias)
+flux_frame = FluxFrame(flux_frame.offset + correction.offset_correction, flux_frame.devices)
 ```
 
 # Rabi
@@ -1646,8 +1646,7 @@ jpa_sgs.output_off()
 
 ```python .noeval
 reset1_trans = (1, 2)
-md.reset_f1 = preditor.predict_freq(cur_value, transition=reset1_trans)
-# md.reset_f1 = preditor.predict_freq(cur_value, transition=reset1_trans)
+md.reset_f1 = predictor.predict_freq(flux_at(cur_value), transition=reset1_trans)
 md.reset_f1
 ```
 
@@ -1707,22 +1706,21 @@ dualreset_freq1_exp.save(
 ```
 
 ```python .noeval
-bias = preditor.calculate_bias(cur_value, md.reset_f1, transition=reset1_trans)
-bias * 1e3
-# bias = preditor.calculate_bias(cur_value, md.reset_f1, transition=reset1_trans)
-# bias
+correction = predictor.calculate_offset_correction(
+    flux_at(cur_value), md.reset_f1, transition=reset1_trans
+)
+correction
 ```
 
 ```python .noeval
-preditor.update_bias(bias)
+flux_frame = FluxFrame(flux_frame.offset + correction.offset_correction, flux_frame.devices)
 ```
 
 ### Reset Freq 2
 
 ```python .noeval
 reset2_trans = (3, 1)
-md.reset_f2 = abs(md.r_f + preditor.predict_freq(cur_value, transition=reset2_trans))
-# md.reset_f2 = abs(md.r_f + preditor.predict_freq(cur_value, transition=reset2_trans))
+md.reset_f2 = abs(md.r_f + predictor.predict_freq(flux_at(cur_value), transition=reset2_trans))
 md.reset_f2
 ```
 
@@ -3635,13 +3633,12 @@ t1_saved.accept(
 
 **Original cells**
 
-直接追加時，先把 `run_id` 設為這次 acquisition 的 ID。呼叫端明填量測時的 device value 與 unit。這份 notebook 使用 current mode，單位為 A。`append` 自動記錄 UTC 時間與 manual source，不計算 flux 座標。分析時用 `read()` 取得每個 run_id 的最後一行，並提供對應的 `SampleFluxFrame` 給 flux resolver。JSONL 是樣本來源，CSV 只作匯出。
+直接追加時，先把 `run_id` 設為這次 acquisition 的 ID。呼叫端明填量測時的儀器值與單位。這份 notebook 使用 current mode，單位為 A。`append` 自動記錄 UTC 時間與 manual source，不計算 flux。欄名見 [樣本欄名](../lib/zcu_tools/resources/record_table/README.md#樣本欄名)。分析時用 [`flux_from_frame`](../lib/zcu_tools/resources/record_table/README.md) 換算 flux，這一列沒有校準，要另給 `fallback_frame`。
 
 ```python .noeval
 sample_table.append(
     run_id=run_id,
-    dev_value=cur_value,
-    dev_unit="A",
+    devices={"flux_yoko": {"value": cur_value, "value_unit": "A"}},
     freq_mhz=md.q_f,
     t1_us=md.t1,
     t1_err_us=md.t1err,

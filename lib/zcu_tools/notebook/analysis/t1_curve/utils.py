@@ -6,13 +6,6 @@ import numpy as np
 import scipy.constants as sp
 from numpy.typing import NDArray
 
-from zcu_tools.notebook.analysis.fit_tools import (
-    F01FluxCorrectionResult as F01FluxCorrectionResult,
-)
-from zcu_tools.notebook.analysis.fit_tools import (
-    correct_flux_from_f01 as correct_flux_from_f01,
-)
-
 
 def format_exponent(n: float) -> str:
     if not np.isfinite(n):
@@ -57,12 +50,18 @@ def calc_therm_ratio(omega: float, T: float) -> float: ...
 
 
 @overload
-def calc_therm_ratio(omega: NDArray[np.float64], T: float) -> NDArray[np.float64]: ...
+def calc_therm_ratio(omega: float, T: NDArray[np.float64]) -> NDArray[np.float64]: ...
+
+
+@overload
+def calc_therm_ratio(
+    omega: NDArray[np.float64], T: float | NDArray[np.float64]
+) -> NDArray[np.float64]: ...
 
 
 def calc_therm_ratio(
     omega: float | NDArray[np.float64],
-    T: float,
+    T: float | NDArray[np.float64],
 ) -> float | NDArray[np.float64]:
-    """omega: rad/ns, T: K"""
+    """omega: rad/ns, T: K, one value or one per omega."""
     return (sp.hbar * omega * 1e9) / (sp.k * T)

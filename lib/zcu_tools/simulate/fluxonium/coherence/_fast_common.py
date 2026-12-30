@@ -163,7 +163,7 @@ def t1_operators(
 
     Building these costs ~110 ms on a fresh ``Fluxonium`` (``cos_phi_operator`` /
     ``sin_phi_operator`` each go through scipy's matrix ``cosm`` / ``sinm`` = an
-    ``expm``). The notebook caller (t1_curve/base.py) sweeps several ``noise_values``
+    ``expm``). A notebook sweeps several noise values
     with the same ``params`` / ``cutoff`` / ``qub_dim``, so without the cache that fixed
     cost is paid per call; with it, only the cheap per-flux recombination + batched
     eigensolve runs each time. Mirrors ``dispersive._fluxonium_operators``.

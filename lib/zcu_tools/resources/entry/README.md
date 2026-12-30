@@ -119,7 +119,7 @@ Global、point 與 template 另須使用 caller 提供的目前 `schema_version`
 
 ## 樣本歷史
 
-[`entry.records(component)`](result_entry.py) 綁 Result 的 `records/components/<component>.jsonl`。元件名是安全單段，不是角色；不讀 schema、不建檔。Append 用綁定元件蓋過 producer 的 `component`，另帶 `run_id`、`point`、`at`、`source` 和 producer 欄位。寫回使用 accepted 的時間與事件 ID；global 可為 null point。最新整列的讀取、獨立匯出和信封細節見 [Record table 的條目樣本](../record_table/README.md#條目樣本)及 [`JsonlRecordTable.append`](../record_table/jsonl.py)。這不是 ledger。
+[`entry.records(component)`](result_entry.py) 綁 Result 的 `records/components/<component>.jsonl`。元件名是安全單段，不是角色；不讀 schema、不建檔。Append 用綁定元件蓋過 producer 的 `component`，另帶 `run_id`、`point`、`at`、`source` 和 producer 欄位。寫回使用 accepted 的時間與事件 ID；global 可為 null point。最新整列的讀取和信封細節見 [Record table 的條目樣本](../record_table/README.md#條目樣本)及 [`JsonlRecordTable.append`](../record_table/jsonl.py)。這不是 ledger。
 
 ## Records ledger
 

@@ -1,4 +1,4 @@
-"""Opt-in projection of named device facts into analysis coordinates."""
+"""Flux of recorded rows, from their own calibration or a caller's."""
 
 from math import isfinite
 
@@ -11,63 +11,6 @@ from zcu_tools.analysis.flux import (
     FluxFrame,
     flux_from_device_values,
 )
-from zcu_tools.cfg_model import validate_device_name
-
-from .schema import resolve_record_flux
-
-
-def project_device_coordinates(
-    records: pd.DataFrame, *, device_name: str
-) -> pd.DataFrame:
-    """Project devices[device_name] into isolated dev_value/dev_unit columns.
-
-    device_name must be nonblank without ASCII dots; valid names are unchanged.
-    Invalid names raise ValueError. Rows without explicit finite flux require a
-    finite numeric device value; failures name devices[device_name].value and
-    the row index. Explicit flux rows may omit device facts, yielding NaN for
-    their source dev_value. Units are copied when strings, otherwise None;
-    resolve_record_flux checks a unit only when using a fallback frame.
-    Other fields, row order and index are preserved, and the input is unchanged.
-    Dotted columns devices.<device_name>.value/value_unit are accepted for rows
-    without a nested devices object (as in a flattened record CSV).
-    No other device or legacy flat coordinate is used as fallback.
-    """
-    validate_device_name(device_name)
-    values: list[float] = []
-    units: list[str | None] = []
-    for index, row in records.iterrows():
-        devices: object = row.get("devices")
-        device: object = devices.get(device_name) if isinstance(devices, dict) else None
-        value: object = device.get("value") if isinstance(device, dict) else None
-        unit: object = device.get("value_unit") if isinstance(device, dict) else None
-        if not isinstance(devices, dict):
-            value = row.get(f"devices.{device_name}.value")
-            unit = row.get(f"devices.{device_name}.value_unit")
-        usable_value = (
-            isinstance(value, (int, float, np.integer, np.floating))
-            and not isinstance(value, bool)
-            and isfinite(value)
-        )
-        flux: object = row.get("flux")
-        explicit_flux = (
-            isinstance(flux, (int, float, np.integer, np.floating))
-            and not isinstance(flux, bool)
-            and isfinite(flux)
-        )
-        if not usable_value and not explicit_flux:
-            raise ValueError(
-                f"Missing or unusable devices[{device_name!r}].value at row {index!r}"
-            )
-        values.append(
-            float(value)
-            if isinstance(value, (int, float, np.integer, np.floating)) and usable_value
-            else float("nan")
-        )
-        units.append(unit if isinstance(unit, str) else None)
-    projected = records.copy()
-    projected["dev_value"] = values
-    projected["dev_unit"] = units
-    return projected
 
 
 def flux_from_frame(
@@ -75,40 +18,36 @@ def flux_from_frame(
     *,
     fallback_frame: FluxFrame | None = None,
 ) -> NDArray[np.float64]:
-    """Return each record's normalized flux, preserving row order and input.
+    """Return each record's normalized flux in Phi0, preserving row order.
 
-    Each nested or dotted row uses explicit finite flux, then flux_frame.offset
-    plus devices.<name>.value / flux_frame.period.<name>, then caller fallback
-    only when no row frame exists. Dotted membership uses non-null period cells.
-    Missing device values contribute zero. Dotted NaN value/period cells are
-    absent: flattening loses the distinction between a missing key and an
-    explicit NaN. Only nested input guarantees rejection of explicit NaN.
-    Present inf, boolean and other invalid values still raise.
+    Each row, nested or dotted, uses the first evidence it has: a finite flux
+    column, then flux_frame.offset plus devices.<name>.value /
+    flux_frame.period.<name>, then fallback_frame. A row without a frame, or
+    whose offset is null, was recorded before calibration; without a
+    fallback_frame it becomes NaN.
+    Missing device values contribute zero. Dotted membership uses non-null
+    period cells, because flattening loses the distinction between a missing
+    key and an explicit NaN; only nested input rejects an explicit NaN.
     Row frames use native calibration units without checking unit labels.
     Fallback checks value_unit against DevicePeriod.unit for each present value.
-    No unit conversion or file reads occur. Flat flux_int/flux_period columns
-    are not row frames. Errors name the row and used field; invalid frames do
-    not fall back. Explicit flux ignores unused fields. Inputs remain unchanged
-    and empty tables return an empty float array.
+    Malformed frames and present inf, boolean, text or other invalid values
+    raise ValueError naming the row and the used field, and never fall back.
+    No unit conversion or file reads occur, and the input is unchanged. An
+    empty table returns an empty float array.
     """
-    values = np.empty(len(table), dtype=np.float64)
+    values = np.full(len(table), np.nan, dtype=np.float64)
     for position, (index, row) in enumerate(table.iterrows()):
-        single = table.iloc[position : position + 1]
-        if not _absent(row.get("flux")):
-            values[position] = resolve_record_flux(
-                single.reindex(columns=["flux"])
-            ).values[0]
-            continue
         try:
+            if not _absent(row.get("flux")):
+                values[position] = _record_number(row["flux"], "flux")
+                continue
             frame = _row_flux_frame(row)
             if frame is not None:
                 values[position] = _flux_for_record(row, frame, check_units=False)
-            elif isinstance(fallback_frame, FluxFrame):
+            elif fallback_frame is not None:
                 values[position] = _flux_for_record(
                     row, fallback_frame, check_units=True
                 )
-            else:
-                raise ValueError("missing flux_frame and fallback frame")
         except ValueError as exc:
             raise ValueError(f"row {index!r}: {exc}") from exc
     return values
@@ -123,13 +62,18 @@ def _absent(value: object) -> bool:
 
 
 def _row_flux_frame(row: pd.Series) -> FluxFrame | None:
+    """Read the row's own calibration, or None when it was not calibrated."""
     raw: object = row.get("flux_frame")
     if isinstance(raw, dict):
-        offset: object = raw.get("offset")
-        periods: object = raw.get("period")
+        if not {"offset", "period"} <= raw.keys():
+            raise ValueError("flux_frame must contain offset and period")
+        offset: object = raw["offset"]
+        periods: object = raw["period"]
+        uncalibrated = offset is None
     else:
         if not _absent(raw):
             raise ValueError("flux_frame must contain offset and period")
+        offset = row.get("flux_frame.offset")
         periods = {
             column.removeprefix("flux_frame.period."): value
             for column, value in row.items()
@@ -137,17 +81,13 @@ def _row_flux_frame(row: pd.Series) -> FluxFrame | None:
             and column.startswith("flux_frame.period.")
             and not _absent(value)
         }
-        offset = row.get("flux_frame.offset")
-        if not periods and _absent(offset):
-            return None
-    if _absent(offset):
-        raise ValueError("missing flux_frame.offset")
+        uncalibrated = _absent(offset)
     if not isinstance(periods, dict):
         raise ValueError("flux_frame.period must be a device mapping")
-    return FluxFrame(
-        _record_number(offset, "flux_frame.offset"),
-        {name: _device_frame(name, period) for name, period in periods.items()},
-    )
+    devices = {name: _device_frame(name, period) for name, period in periods.items()}
+    if uncalibrated:
+        return None
+    return FluxFrame(_record_number(offset, "flux_frame.offset"), devices)
 
 
 def _device_frame(name: str, period: object) -> DevicePeriod:
@@ -188,6 +128,8 @@ def _flux_for_record(row: pd.Series, frame: FluxFrame, *, check_units: bool) -> 
             value: object = entry["value"]
             unit: object = entry.get("value_unit")
         else:
+            if not _absent(devices):
+                raise ValueError("devices must be a device mapping")
             column = f"devices.{name}.value"
             if column not in row:
                 continue

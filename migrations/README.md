@@ -9,6 +9,7 @@
 | Native major 4 `data.h5` | Use the current experiment's Load. A missing typed cfg does not invalidate the measured data. |
 | Native major 3 `data.h5` | [Convert it to major 4](#convert-native-major-3-to-major-4). |
 | Archived `legacy.h5` | Leave the file in its Run directory. Use the [format history](../docs/storage-format-history/INDEX.md) to select a compatible offline reader. Renaming it back is not a conversion. |
+| An old `params.json`, a version 1 T1 result, or workflow samples with nested values | [Convert the analysis files](#convert-old-analysis-files). |
 | Parameters, file names, predictors or component records | Use the [parameter upgrade guide](../docs/parameter-upgrades.md). Preview first. |
 | Older imports and retired converters | See the [baseline change](../docs/storage-format-history/2026-12-30-migration-baseline.md). Those commands belong to Git revision `c8cde6520`, not this checkout. |
 
@@ -44,6 +45,31 @@ The converted file keeps the metadata, cfg, other documents, opaque groups and m
 - Mean-only Gain Amp Rabi files are written as one shot per measured gain. The mean is unchanged and has no error bar. The document `/docs/native_v3_to_v4` says that the counts are placeholders. A file that also has `iq_moments` keeps those sums, and is refused if its mean disagrees with them.
 - Mean-only `onetone/freq` files are refused, because a mean does not determine the shot counts that major 4 stores.
 - Files above 2 GiB are refused unless `--max-bytes` allows them. Conversion needs several times the file size in memory.
+
+## Convert old analysis files
+
+The T1, T2, design and MIST notebooks read separate files in a result entry. [`migrations.analysis_files`](analysis_files.py) writes those files from an old `params.json`, and updates two older formats inside the entry. It handles one component per call. Close programs that use the entry first.
+
+| Input | Output |
+| --- | --- |
+| `params.json` given with `--params` | `predictors/<component>.json`, `dispersive/<component>.json` and `t1_curve/<component>.json`. A file that exists is skipped. |
+| `t1_curve/<component>.json` version 1 | The same file as version 2, with the fitted values, standard errors and fixed parameters only |
+| `records/components/<component>.jsonl` | Old workflow rows get the [column names of a single Run](../lib/zcu_tools/resources/record_table/README.md#樣本欄名). Other rows keep their bytes. |
+
+Preview first. This changes nothing:
+
+```bash
+uv run --directory . --no-sync -- python -m migrations.analysis_files /path/to/result/Q12_2D7 --component Q4 \
+  --params "/path/to/result/Q12_2D[7]/Q4/params.json" --device bias_device=A
+```
+
+Add `--backup /path/to/backup` to write. The backup directory must be outside the entry. Each replaced file is copied there first, and `params.json` itself is never changed. Omit `--params` to update only the files in the entry. A rerun changes nothing. Exit code 1 means that at least one item failed, and each is listed with its reason.
+
+- `params.json` does not name the instrument or unit of its flux values. Pass them with `--device NAME=UNIT`. The name must match the instrument in the sample records.
+- T1 values are copied as they are. Quality factors fitted with an early program version can be off by 2π, and the numbers alone do not show it. Read [ADR-0071](../docs/adr/0071-coherence-units.md) before you use them.
+- Transition annotations and unknown sections are listed as `kept`. They stay only in `params.json`.
+- A timestamp without a time zone becomes unknown.
+- The design notebook used to write a `params.json` with design values. Do not convert that one.
 
 ## Legacy result/Database → Native storage
 

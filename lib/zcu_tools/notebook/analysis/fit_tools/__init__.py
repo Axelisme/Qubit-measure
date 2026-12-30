@@ -31,10 +31,11 @@ from .identifiability_presentation import (
     plot_fit_correlation,
 )
 from .loss import least_squares_cost, reduced_chi2_from_cost
-from .sample_merge import (
-    SampleMergeResult,
-    merge_sample_sources,
-    write_merged_samples,
+from .noise_fit import (
+    FitOptions,
+    NoiseFit,
+    Resonator,
+    fit_noise,
 )
 from .weights import (
     ErrorNanPolicy,
@@ -50,6 +51,10 @@ from .weights import (
 __all__ = [
     "CORRELATION_THRESHOLD",
     "LOG_STD_THRESHOLD",
+    "FitOptions",
+    "NoiseFit",
+    "Resonator",
+    "fit_noise",
     "FitCorrelation",
     "WeakParameter",
     "find_weak_parameters",
@@ -65,7 +70,6 @@ __all__ = [
     "FluxResidualWeights",
     "FluxWeightingMode",
     "MeasurementErrorPolicy",
-    "SampleMergeResult",
     "ThermalAttenuatorStage",
     "ThermalChainResult",
     "ThermalProbeResult",
@@ -76,7 +80,6 @@ __all__ = [
     "effective_temperature_from_photon_number",
     "evaluate_thermal_chain_at_frequency",
     "least_squares_cost",
-    "merge_sample_sources",
     "plot_effective_temperature_vs_frequency",
     "plot_thermal_chain_psd",
     "predict_domega_dflux",
@@ -84,5 +87,4 @@ __all__ = [
     "reduced_chi2_from_cost",
     "resolve_measurement_errors",
     "thermal_psd_log10_v2_per_hz",
-    "write_merged_samples",
 ]

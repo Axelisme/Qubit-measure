@@ -12,7 +12,7 @@ Reader 先辨認產物種類，再依該種類的版本及完整性規則讀取�
 
 **依據。** 使用者 2026-10-14、2026-10-15 裁定量測正本與 Labber 的用途；[Load 的後續修正](../discussions/2026-10-14-artifact-persistence.md#後記2026-10-15)說明 Load 與 Inspect 的分工。保存正本與衍生格式分開，Labber 的版面限制就不會反過來改變 Result。使用者 2026-12-29 裁定全部實驗改用具名陣列。現役實驗只維護自己的 Result 宣告，不再為離線工具保留舊格式。
 
-跨工具參數見 [QubitParams〈同步與持久化〉](../../lib/zcu_tools/resources/qubit_params.md#同步與持久化)。跨 workflow 參數不保存量測樣本陣列或稠密擬合曲線；這些是資料產物，不交通用參數儲存解讀。
+分析步驟之間用[各自的結果檔](../../lib/zcu_tools/resources/README.md#entry-分析格式檔)交接。結果檔只存擬合值，不存量測樣本陣列或稠密擬合曲線；樣本留在 records，曲線由擬合值重算。
 
 ## 設定快照與 acquired 事實
 

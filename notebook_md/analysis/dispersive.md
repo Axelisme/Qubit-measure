@@ -247,8 +247,9 @@ fig.write_image(figure_dir / "dispersive_pdr_dep.png", format="png", width=800, 
 
 # Export dispersive result
 
-The Notebook uses the same exporter as the GUI. Export preserves `plot_transitions`
-already in `output_path`. With an entry target, it sets the component's global
+The Notebook uses the same exporter as the GUI. Export replaces an older dispersive
+file at `output_path`, including any `plot_transitions` typed into it, and refuses to
+overwrite any other file. With an entry target, it sets the component's global
 `ext.g` and `ext.bare_rf` in GHz. Exporting again replaces those two values and
 keeps the rest of `ext` unchanged. If the component has no `ext` field, neither
 file is written. Other `ext` keys, such as `best_ro_freq` and `reset_f`, use MHz.

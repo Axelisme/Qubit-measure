@@ -127,11 +127,9 @@ flux = flux_from_frame(
 ```
 
 範例將已確認的歷史 integer=0.1、period=0.8 轉成 offset=-0.1/0.8=-0.125。
-Fallback 統一用新 `FluxFrame`，只適用於沒有 row frame 的列。有值儀器的單位必須匹配，不做單位換算。不同時段應分開選取資料，傳入各自確認的 fallback，不能拿目前 component 校準取代歷史。
+Fallback 統一用新 `FluxFrame`，只適用於沒有 row frame 或 offset 是 `null` 的列。沒給 fallback 時，這些列回 NaN。有值儀器的單位必須匹配，不做單位換算。不同時段應分開選取資料，傳入各自確認的 fallback，不能拿目前 component 校準取代歷史。
 
-Standalone `resolve_record_flux`／`validate_record_table_v2` 的 flat `dev_value`／`dev_unit` row schema 不變。其 fallback 也改為新 `FluxFrame`，但必須恰有一台儀器，0 台或多台會報錯並說明台數。Standalone 的單位仍是 A、V 或 native；若原始值用 mA，先明確換算分析副本，不能只改單位標籤。
-
-現行 row frame 缺 offset 時報錯並指出列與欄位。有 period 但缺 device value 時不貢獻。Nested 明寫 NaN、inf、bool 都拒絕；dotted value／period NaN cell 視為缺席，inf／bool 仍拒絕。攤平後無法區分缺 key 與明寫 NaN，只有 nested 保證拒絕明寫 NaN。
+現行 row frame 缺 `offset` 或 `period` 這個 key 時報錯並指出列與欄位。有 period 但缺 device value 時不貢獻。Nested 明寫 NaN、inf、bool 都拒絕；dotted value／period NaN cell 視為缺席，inf／bool 仍拒絕。攤平後無法區分缺 key 與明寫 NaN，只有 nested 保證拒絕明寫 NaN。
 
 ## 改名與改接線
 

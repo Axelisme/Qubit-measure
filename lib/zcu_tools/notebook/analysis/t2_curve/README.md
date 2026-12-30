@@ -2,29 +2,29 @@
 
 # T2 曲線分析
 
-從 [T2 曲線 Notebook](../../../../../notebook_md/analysis/T2_curve.md) 開始。如缺 `params.json` 的 dispersive 設定，不做 photon probe，綜合結果的 `n_th` 為 None。T1 的物理單位與量測／模型分界見 [ADR-0071](../../../../../docs/adr/0071-coherence-units.md)；Notebook 與模擬計算分工見 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)。
+[T2 曲線 Notebook](../../../../../notebook_md/analysis/T2_curve.md) 從 GUI 匯出的檔和樣本紀錄開始，依序配對 T1 和 T2、比較單機制、綜合擬合並畫各機制的上限。沒有 dispersive 檔時不納入 photon noise；沒有 T1 結果檔時用實測 T1 內插畫 2·T1 線。物理單位見 [ADR-0071](../../../../../docs/adr/0071-coherence-units.md)，Notebook 與模擬計算分工見 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)。
 
-## 準備輸入
+## 輸入
 
-Load 讀 `samples.csv` 的 `t1_us` 和 `t2e_us`。另外明傳[依 CSV 列對齊的 `fluxs`](../fit_tools/README.md#t1t2-曲線的-flux-輸入)。缺頻率、誤差或 Ramsey lifetime 用 NaN 表示。
-
-## 分階段分析
-
-| 步驟 | 入口 |
+| 輸入 | 內容 |
 | --- | --- |
-| 1. 選真實樣本 | [`load_t2_curve_context`、`calibrate_t2_flux`、`prepare_t2_dephasing_data`](preparation.py) 按位置（不是 DataFrame label）記錄選擇，對齊整數週期與 window。缺的 observed f01 以對齊後的 model f01 補。Ramsey 資料保留自己的位置、對齊與 window 診斷，不替代 echo 資料。 |
-| 2. 比較單機制 | [`analyze_flux_noise_limit`、`analyze_photon_shot_noise_limit`](workflow.py) 計算 pointwise 上限與初值。容許固定另一項機制。 |
-| 3. 擬合 | [`make_t2_fit_init`、`fit_t2_curve`](workflow.py) 用實際樣本和選定機制綜合擬合，缺誤差按[權重政策](../fit_tools/README.md#缺測誤差與-flux-權重)處理。 |
-| 4. 比較曲線 | [`build_t2_channel_curves`](workflow.py) 與 [`plot_t2_channel_analysis`](presentation.py) 畫各機制上限和 effective T2。要寫圖才叫用 [`save_t2_curve_figure`](presentation.py)。 |
+| `samples` | 一列一個 flux 的 DataFrame，必有 `flux`（Φ0）、`t1_us` 和 `t2e_us`，可有 `t1_err_us`、`t2e_err_us`，見[樣本欄名](../../../resources/record_table/README.md#樣本欄名)。缺任何一個必要值的列會報錯並列出列號。 |
+| `params` | `(EJ, EC, EL)`，GHz。 |
+| `resonator` | [`Resonator`](../fit_tools/noise_fit.py) 字典：`bare_rf`、`g`、`kappa`，GHz。`kappa` 是 linewidth κ/(2π)。只有納入 `n_th` 時需要，和 T1 的 `purcell` 是同一個 dict。 |
 
-Photon-only fit 或平均容易把離開甜點位置的 flux noise 算入 photon noise。預設以 pointwise minimum 當 `n_th_init`；單機制 `n_th_fit` 保留作診斷，不直接當綜合擬合的初值。
+機制用參數名指定：`A_phi` 是 1/f flux noise，單位 Φ0/√Hz；`n_th` 是諧振腔的殘餘光子數。
 
-### `fit.py` — joint pure-dephasing fit
+## 函式
 
-[`fit_t2_noise_params`](fit.py) 預設擬合 `Γφ_obs = 1/T2 - 1/(2*T1)`，兩個時間都是實測。若有提供誤差，擬合會把誤差傳遞成 rate 權重。不用模型 T1 取代量測值。時間與時間誤差用 µs，Γφ 用 µs⁻¹；`domega_dflux` 用 rad/µs/Φ0。`A_phi` 用 Φ0/√Hz。`kappa_over_2pi_mhz` 和 `chi_over_2pi_mhz` 用 MHz，chi 是兩個讀出 pull 的完整差，不是半差。[兩種 rate 的公式](../../../simulate/dephasing.py)不含 T1；熱光子公式的 κ 和 χ 用角頻率，由 helper 將 MHz 輸入各乘 2π。
+| 要做的事 | 函式 |
+| --- | --- |
+| 配對 T1 和 T2 | [`pair_t1_t2`](analysis.py) 保留每一列同時有 T1 和 T2 的樣本，單次 Run 則用磁通配對。 |
+| 看單一機制能否解釋資料 | [`probe_t2`](analysis.py) 算出每個樣本單獨需要的 `A_phi` 或 `n_th`。`known` 先扣掉另一項已知的量。 |
+| 綜合擬合 | [`fit_t2`](analysis.py) 只納入 `init` 列出的機制，回傳 [`NoiseFit`](../fit_tools/noise_fit.py)。`t2e_us` 達到 2·`t1_us` 的列沒有可擬合的退相，會報錯。 |
+| 算純退相速率 | [`t2_rates`](analysis.py) 每個機制一欄，1/µs。[兩種 rate 的公式](../../../simulate/dephasing.py)不含 T1。Photon rate 的 χ 是 qubit 在 0 和 1 時諧振頻率的完整差，不是半差。 |
+| 算 T2 上限 | [`t2_curves`](analysis.py) 回傳總 T2、2·T1 和各機制的上限，µs。 |
+| 畫圖 | [`plot_t2`、`plot_t2_probe`、`plot_t2_probe_flux`、`plot_t2_photon_limit`](plots.py) 回傳 `(Figure, Axes)`，由呼叫端存檔。 |
 
-`T2FitParams` 中非 None 的 `A_phi`、`n_th` 才進模型。固定 `n_th` 表示保留、但不估計 photon 通道；設為 None 才移除。結果的 `correlation` 按 `free` 排序，不包含固定或停用參數。除了 optimizer 的 `success`，另查 [Jacobian 的辨識診斷](../fit_tools/README.md#identifiability-diagnostics)，才能發現弱參數或 covariance 不可用的情形。
+擬合對象是 `Γφ = 1/T2 - 1/(2·T1)`，兩個時間都用實測值，不用 T1 模型。圖上的 2·T1 線只供比較，不影響擬合。
 
-### `base.py` — notebook plotting / common analysis helpers
-
-[`base.py`](base.py) 可算 f01、flux-noise sensitivity 與 dispersive chi，並輸出 thermal-limit 表和圖。要區分圖上的 `2*T1` ceiling 和 fit 輸入：`calculate_t2_channel_curves` 用保存的 `T1CurveFit` 參數算模型上限；沒有 `T1CurveFit` 時，在圖的 flux 格點內插實測 T1。兩種圖上的 ceiling 都不會回頭改本次 fit 的 relaxation 扣除。函式回傳圖，Notebook 明確決定顯示和存檔。
+離開 half flux 後，flux noise 容易被算成 photon noise，所以 `n_th` 的初值取 `probe_t2` 的最小值，不取平均或單機制擬合。採用結果前要看的欄位和 [T1](../t1_curve/README.md#函式) 相同。

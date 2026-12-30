@@ -4,8 +4,8 @@ Pure functions (no Qt), shared by the windows/panels that surface errors. Each
 maps the common ways an action fails to a clear "what went wrong + how to fix it"
 message, and keeps the raw error on a ``Details:`` line for the curious (the full
 traceback is already in the debug log). The message *skeleton* (rule ladder +
-``Details:`` tail + the fit→IO redirect) is the shared ``gui.error_messages``
-framework; the fluxdep-specific domain rules live here.
+``Details:`` tail) is the shared ``gui.error_messages`` framework; the
+fluxdep-specific domain rules live here.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ import os
 from zcu_tools.gui.error_messages import (
     FriendlyRule,
     details_tail,
-    fit_io_redirect,
     friendly_from_rules,
     normalize_raw,
 )
@@ -89,11 +88,8 @@ def friendly_fit_message(action: str, exc: Exception | str) -> str:
     """Message for a database-search failure.
 
     Pass "Search" as action and the exception or its worker-delivered message.
-    File errors use the shared I/O translation; other errors use search advice.
+    The first matching rule supplies the advice; the raw error is always shown.
     """
     raw = normalize_raw(exc)
-    redirect = fit_io_redirect(exc, raw, friendly_io_message)
-    if redirect is not None:
-        return redirect
     fallback = type(exc).__name__ if isinstance(exc, Exception) else "error"
     return friendly_from_rules(action, raw, _FIT_RULES, fallback)

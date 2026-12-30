@@ -390,7 +390,7 @@ T1、[Readout-chain T1](chain/t1/guide.md)、T2Echo、[Readout-chain echo](chain
   GUI adapter 在 Analyze 建立 proposal 時，從該 Run 的 `req.ctx.parameters` 取 qubit 區塊，呼叫 `record_flux_frame(flux, devices)` 取得獨立副本並核對同次 Run snapshot。
   Mux 依原始 tone index 找到 participant qubit，各自保存自己的 frame，不使用 mux group 或另一顆 qubit 的校準。
   `{offset: null, period: {}}` 表示尚未校準，不代表缺少 parameter capture。
-- 分析純量沿原有名稱與單位，例如 `freq_mhz`、`t1_us`、`t2e_us`、`t2r_us` 與對應誤差。
+- 分析純量用約定的名稱與單位，例如 `t1_us` 與 `t1_err_us`，見 [樣本欄名](../../lib/zcu_tools/resources/record_table/README.md#樣本欄名)。
 - 頂層 `experiment` 取自同一次 RunMetadata，不再組巢狀 `run`。
   Append owner 的信封提供同一次 RunMetadata 的 `run_id`，record 不另存重複身分。
   Owner 另補 `component`、`point`、`at` 與 accepted event 的 `source`。舊 record 不轉換。
@@ -430,13 +430,12 @@ Point proposal 分開提出被掃儀器的 signed period 與預設勾選的 offs
 這不同於[獨立 Fluxdep app 的 predictor 匯出與選填寫回](../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)，後者不改 component offset。
 
 分析 caller 可用 `resources.record_table.flux_from_frame`，逐列依 explicit flux、新 row-frame、caller fallback 換算。
-Row-frame 使用 offset 與各儀器 signed periods，缺 offset 報錯並指出列與欄位，不退回 fallback。
+Row-frame 使用 offset 與各儀器 signed periods。Offset 是 null 的列還沒校準，用 fallback，沒給就是 NaN。格式壞掉的 row-frame 報錯並指出列與欄位，不退回 fallback。
 缺 device value key 的儀器不貢獻。Nested 明寫 NaN、inf、bool 都拒絕。
 Dotted 的 device value／period NaN cell 視為缺席，inf／bool 仍拒絕。
 攤平無法區分缺 key 與明寫 NaN，只有 nested 保證拒絕明寫 NaN。
 只有歷史 flat frame 且沒有 explicit flux 的列，作者須確認歷史校準與單位後以新 `FluxFrame` 明傳 fallback。
-需要單線座標時，`project_device_coordinates` 投影成 `dev_value/dev_unit`，不代表合成了多線 flux。
-兩個工具都不改 JSONL。
+換算不改 JSONL。
 
 使用者 2026-10-25：「2mux版的比較複雜，有兩個flux儀器都可能貢獻，我的想法是，兩個儀器都紀錄，其餘都同意」。
 其後裁定：「我認為框架應該對SampleWriteback保持中立無知，可能可以叫RecordWriteback也說不定，行為就是append一個格式不拘的json到紀錄的jsonl中，格式由adapter間的隱式policy決定，資訊也尤其組裝，當然文檔與註解要寫這個policy好讓人維護」。

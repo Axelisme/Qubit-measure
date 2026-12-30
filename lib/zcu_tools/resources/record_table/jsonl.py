@@ -1,4 +1,4 @@
-"""Append-only, entry-bound record rows; CSV is only an export format."""
+"""Append-only, entry-bound record rows."""
 
 import logging
 from datetime import datetime, timedelta, timezone
@@ -201,27 +201,3 @@ class JsonlRecordTable:
         if not run_id:
             raise ValueError("run_id must be nonempty")
         return self._latest_records().get(run_id)
-
-    def export_csv(self, path: str | Path, *, overwrite: bool = False) -> None:
-        """Export latest rows to an exact CSV path without a pandas index.
-
-        Refuse existing paths with FileExistsError unless overwrite=True.
-        A destination identifying this table's own history raises ValueError
-        regardless of overwrite (including symlinks and hardlinks). Only this
-        source is protected; this check is not a concurrent-writer guarantee.
-        Parent directories must already exist. CSV is not a history store;
-        nested measurements use pandas' textual CSV representation. Read and
-        I/O failures propagate, and export is not an atomic replacement.
-        """
-        destination = Path(path)
-        if (
-            destination.exists()
-            and self._path.exists()
-            and destination.samefile(self._path)
-        ):
-            raise ValueError(f"{destination}: CSV export cannot replace record history")
-        frame = self.read()
-        with destination.open(
-            "w" if overwrite else "x", encoding="utf-8", newline=""
-        ) as stream:
-            frame.to_csv(stream, index=False)

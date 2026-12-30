@@ -196,8 +196,15 @@ def test_timestamp_outside_extended_shape_is_unknown_on_read_and_rejected_on_wri
         "2026-02-30T12:34:56Z",
         "2026-10-20T24:34:56Z",
         "2026-10-20T12:34:56+24:00",
+        "2026-10-20T12:34:56+08:60",
     ],
-    ids=["ordinal-date", "invalid-calendar-date", "invalid-time", "invalid-offset"],
+    ids=[
+        "ordinal-date",
+        "invalid-calendar-date",
+        "invalid-time",
+        "invalid-offset",
+        "invalid-offset-minutes",
+    ],
 )
 def test_invalid_timestamp_is_unknown_on_read_and_rejected_on_write(
     tmp_path: Path,

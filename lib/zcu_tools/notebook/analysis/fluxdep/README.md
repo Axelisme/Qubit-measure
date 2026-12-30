@@ -42,7 +42,7 @@ Notebook 選點工具仍有 Min distance，GUI 的 Filter 沒有；Search [依 t
 
 ## 可視化工具
 
-[`FreqFluxDependVisualizer`](utils.py) 建 Plotly 圖，可疊加背景、模擬躍遷、散點和參考頻率。`plot_sample_points` 接收 record reader 的 DataFrame 與明示的 `device_name`，以 `freq_mhz` 轉 GHz，不讀檔或補舊欄位名。必須能按 [RecordTable 的作者 flux 換算](../../../resources/record_table/README.md#作者-flux-換算) 解析座標；若要用 fallback，提供單一儀器、與該列原生單位相同的 `FluxFrame`。無法解析的列不畫成猜測出的座標。
+[`FreqFluxDependVisualizer`](utils.py) 建 Plotly 圖，可疊加背景、模擬躍遷、散點和參考頻率。`plot_sample_points` 收有 `flux` 和 `freq_mhz` 的樣本表，缺其中一個的列不畫，其他欄位顯示在 hover。`flux` 先用 [RecordTable 的作者 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)算好。
 
 ## 資料庫產生：`scripts/generate_fluxonium_sample.py`
 
