@@ -216,6 +216,36 @@ def test_numeric_limits_project_without_changing_optional_admission(kind, limits
     assert validate_params((spec,), {}) == {"x": None}
 
 
+@pytest.mark.parametrize(
+    "spec, expected",
+    [
+        (
+            ParamSpec("paths", JsonType.ARRAY, description="some paths"),
+            {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "some paths",
+            },
+        ),
+        (
+            ParamSpec("path", JsonType.ARRAY, array_item_type="path_segment"),
+            {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": ["string", "integer"], "minimum": 0},
+            },
+        ),
+    ],
+)
+def test_array_schema_names_its_type_so_clients_do_not_stringify_it(spec, expected):
+    assert schema_property(spec) == expected
+
+
+def test_stringified_array_is_rejected_instead_of_split():
+    with pytest.raises(RemoteError, match="must be a list"):
+        validate_params(_spec(JsonType.ARRAY), {"x": "['lib/foo', 'lib/bar']"})
+
+
 def test_non_json_schema_property_keeps_its_type():
     # The other kinds still render a concrete "type" (only JSON goes untyped).
     assert schema_property(ParamSpec("n", JsonType.NUMBER)).get("type") == "number"

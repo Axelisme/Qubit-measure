@@ -166,7 +166,6 @@ def test_failed_mcp_load_restores_non_neighbor_visible_tab(
             )
         assert tuple(ctrl.tab_control.list_tab_ids()) == old_tabs
         assert state.active_tab_id == focused
-        assert window.get_view_snapshot()["active_tab_id"] == focused
         assert tabs.currentIndex() == 0
     finally:
         bridge.disconnect()

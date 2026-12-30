@@ -1,4 +1,4 @@
-"""Declare wire parameters for dispatcher validation and MCP input schemas.
+"""Declare wire parameters for dispatcher validation and the method catalog.
 
 ``validate_params`` admits and decodes values before handler dispatch.
 ``build_input_schema`` renders the agent-facing declaration, not the full wire
@@ -28,8 +28,8 @@ class SchemaProperty(TypedDict, total=False):
 
     type is the JSON primitive/container kind, or a type list including null.
     items declares array element shape.
-    minItems/maxItems are nonnegative array lengths. enum lists allowed strings
-    and includes None when null is admitted.
+    minItems is a nonnegative array length. enum lists allowed strings and
+    includes None when null is admitted.
     minimum/maximum are inclusive numeric limits for schema consumers.
     description is human-readable parameter guidance. Absent fields impose no
     corresponding constraint; defaults remain ParamSpec-owned, not schema fields.
@@ -38,7 +38,6 @@ class SchemaProperty(TypedDict, total=False):
     type: SchemaJsonType | list[SchemaJsonType]
     items: SchemaProperty
     minItems: int
-    maxItems: int
     minimum: float
     maximum: float
     enum: list[str | None]
@@ -48,8 +47,8 @@ class SchemaProperty(TypedDict, total=False):
 class InputSchema(TypedDict):
     """Method's agent-facing object schema.
 
-    type is always object. properties maps visible parameter names to schemas.
-    required lists mandatory visible names; omission means none are mandatory.
+    type is always object. properties maps every declared parameter name to its
+    schema. required lists mandatory names; omission means none are mandatory.
     """
 
     type: Literal["object"]
@@ -330,7 +329,7 @@ def _suggest_param_name(name: str, declared: tuple[str, ...]) -> str | None:
 
 
 def schema_property(spec: ParamSpec) -> SchemaProperty:
-    """Render one ParamSpec as a JSON-schema property (for MCP inputSchema).
+    """Render one ParamSpec as a JSON-schema property for the method catalog.
 
     ``JsonType.JSON`` renders with NO ``type`` key at all — an untyped schema is
     the correct JSON-schema spelling of "any JSON value". A ``type`` union that
