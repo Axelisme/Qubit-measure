@@ -56,7 +56,7 @@ def _dispatch(ctrl: Controller, method: str, params: Mapping[str, object]) -> ob
     adapter = SimpleNamespace(
         ctrl=ctrl,
         run_analyze_control=ctrl.run_analyze_control,
-        render_view=None,
+        render_view=MagicMock(),
         operation_control=ctrl.operation_control,
         save_control=ctrl.save_control,
         writeback_control=ctrl.writeback_control,
@@ -133,7 +133,7 @@ def test_experiment_unavailable_is_first_wire_reason(
 
 
 @pytest.mark.parametrize(("method", "params"), _ADMISSION_REQUESTS)
-def test_unknown_tab_retains_legacy_wire_tuple(
+def test_unknown_tab_is_invalid_params(
     tmp_path, qapp, method: str, params: dict[str, object]
 ) -> None:
     """Remote tab lookup remains invalid_params rather than a domain error."""
@@ -143,8 +143,8 @@ def test_unknown_tab_retains_legacy_wire_tuple(
     error = excinfo.value
     assert (error.code, error.message, error.reason, error.data) == (
         ErrorCode.INVALID_PARAMS,
-        "unknown tab_id: 'missing'",
-        "",
+        "Unknown tab: 'missing'",
+        "unknown_tab",
         None,
     )
 

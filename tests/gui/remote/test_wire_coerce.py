@@ -13,6 +13,8 @@ from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.remote.wire import (
     Response,
     optional_bool,
+    optional_int,
+    optional_str,
     parse_request,
     require_int,
     require_str,
@@ -85,6 +87,28 @@ def testoptional_bool_ok():
 def testoptional_bool_not_bool():
     with pytest.raises(RemoteError):
         optional_bool({"k": "yes"}, "k", default=True)
+
+
+# ---------------------------------------------------------------------------
+# optional_str / optional_int
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("params", [{}, {"k": None}])
+def test_optional_values_treat_null_as_absent(params):
+    assert optional_str(params, "k") is None
+    assert optional_int(params, "k") is None
+
+
+def test_optional_str_keeps_empty_text():
+    assert optional_str({"k": ""}, "k") == ""
+
+
+@pytest.mark.parametrize(("read", "value"), [(optional_str, 1), (optional_int, True)])
+def test_optional_values_reject_another_type(read, value):
+    with pytest.raises(RemoteError) as caught:
+        read({"k": value}, "k")
+    assert caught.value.code == ErrorCode.INVALID_PARAMS
 
 
 # ---------------------------------------------------------------------------

@@ -19,7 +19,10 @@ def selection(invoke):
     )["value"]
     return {
         "active": target["point"],
-        "labels": invoke("rpc_call", {"method": "context.labels"})["labels"],
+        "labels": [
+            point["label"]
+            for point in invoke("rpc_call", {"method": "point.list"})["points"]
+        ],
     }
 
 
@@ -284,7 +287,7 @@ def test_invalid_context_source_and_occupied_directory_preserve_selection(
         assert conflict["ok"] is False
         assert "exist" in conflict["error"]["message"]
         assert user_file.read_text(encoding="utf-8") == "keep me"
-        assert call(sock, "context.active", {})["result"]["label"] == "active"
+        assert call(sock, "state.readiness", {})["result"]["point"] == "active"
 
         source, other_file = (
             (library_source, point_source)
@@ -297,6 +300,9 @@ def test_invalid_context_source_and_occupied_directory_preserve_selection(
             source.unlink()
         else:
             source.write_text(invalid_content, encoding="utf-8")
+        # A point without its parameters file is no longer listed.
+        listed = ["active"] if invalid_content is None else ["active", "source"]
+        preserved = {"active": "active", "labels": listed}
         with pytest.raises(GuiRpcError):
             invoke(
                 "rpc_call",
@@ -309,13 +315,13 @@ def test_invalid_context_source_and_occupied_directory_preserve_selection(
                     },
                 },
             )
-        assert call(sock, "context.active", {})["result"]["label"] == "active"
-        assert selection(invoke) == {"active": "active", "labels": ["active", "source"]}
+        assert call(sock, "state.readiness", {})["result"]["point"] == "active"
+        assert selection(invoke) == preserved
         assert not (exp_dir / "failed").exists()
         with pytest.raises(GuiRpcError):
             invoke("rpc_call", {"method": "point.use", "params": {"label": "source"}})
-        assert call(sock, "context.active", {})["result"]["label"] == "active"
-        assert selection(invoke) == {"active": "active", "labels": ["active", "source"]}
+        assert call(sock, "state.readiness", {})["result"]["point"] == "active"
+        assert selection(invoke) == preserved
         if invalid_content is None:
             assert not source.exists()
         else:

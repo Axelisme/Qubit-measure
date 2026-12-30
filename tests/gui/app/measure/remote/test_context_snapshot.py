@@ -55,25 +55,23 @@ def test_active_point_label_and_real_window_follow_published_target_not_aliases(
     try:
         window.refresh_context_panel()
         assert_visible_snapshot("No entry open", "No point selected")
-        assert application.result("context.active", {}) == {"label": None}
-        assert application.result("context.labels", {}) == {"labels": []}
+        assert application.result("state.readiness", {})["point"] is None
         info = application.open_entry()
         assert_visible_snapshot(info.name, "Global")
         context = controller.context_control
         context.add_component("Q1", "fake/drive/a", {"rate": 10.0}, point=None)
         context.add_component("Q2", "fake/drive/a", {"rate": 20.0}, point=None)
-        assert application.result("context.active", {}) == {"label": None}
+        assert application.result("state.readiness", {})["point"] is None
         for point in ("base", "next"):
             application.result("point.new", {"label": point, "description": point})
-            assert application.result("context.active", {}) == {"label": point}
+            assert application.result("state.readiness", {})["point"] == point
             assert_visible_snapshot(info.name, point)
             for name in ("Q1", "Q2", ""):
                 context.apply_aliases(
                     {"driver": name}, point=context.current_point_label()
                 )
-                assert application.result("context.active", {}) == {"label": point}
+                assert application.result("state.readiness", {})["point"] == point
                 assert_visible_snapshot(info.name, point)
-        assert application.result("context.labels", {}) == {"labels": ["base", "next"]}
         assert context.get_entry_info() == info
         application.state.set_context(
             replace(controller.get_session_env(), parameters=None)

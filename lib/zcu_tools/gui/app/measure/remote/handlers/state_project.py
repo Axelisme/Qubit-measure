@@ -1,33 +1,38 @@
-"""State Project remote handlers."""
+"""Session readiness and SoC remote handlers."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 if TYPE_CHECKING:
     from ..service import RemoteControlAdapter
 
 
-def h_state_has_project(
+class SessionReadiness(TypedDict):
+    """Which Run prerequisites the session has, read in one owner turn.
+
+    entry is an opened entry, active_context its file-backed parameters and soc
+    an installed board. point is the selected point's label, None for Global or
+    without an entry.
+    """
+
+    entry: bool
+    active_context: bool
+    soc: bool
+    point: str | None
+
+
+def h_state_readiness(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
+) -> SessionReadiness:
     del params
-    return {"value": bool(adapter.ctrl.has_project())}
-
-
-def h_state_has_active_context(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    del params
-    return {"value": bool(adapter.ctrl.has_active_context())}
-
-
-def h_state_has_soc(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    del params
-    return {"value": bool(adapter.ctrl.has_soc())}
+    return {
+        "entry": adapter.ctrl.has_project(),
+        "active_context": adapter.ctrl.has_active_context(),
+        "soc": adapter.ctrl.has_soc(),
+        "point": adapter.context_control.current_point_label(),
+    }
 
 
 def h_soc_info(

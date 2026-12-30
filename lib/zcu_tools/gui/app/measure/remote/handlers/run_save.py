@@ -10,12 +10,13 @@ from pydantic import TypeAdapter, ValidationError
 from zcu_tools.gui.app.measure.services import TabAction
 from zcu_tools.gui.app.measure.services.form_contracts import CfgPreconditionError
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
+from zcu_tools.gui.remote.wire import optional_int, optional_str
 from zcu_tools.gui.session.context_types import CommandOrigin
 
 from ..form_errors import cfg_error_to_remote
 from ..load_types import project_load_outcome
 from ..save_types import project_save_report
-from ._common import follow_tab, require_tab_admission
+from ._common import require_tab, require_tab_admission
 
 if TYPE_CHECKING:
     from ..service import RemoteControlAdapter
@@ -30,7 +31,8 @@ def h_tab_run_start(
     control = adapter.run_analyze_control
     require_tab_admission(adapter, tab_id, TabAction.RUN)
     try:
-        follow_tab(adapter, tab_id, "run")
+        # A view failure must stop the Run from starting.
+        adapter.render_view.select_tab_pane(tab_id, "run")
         operation_id = control.start_run(tab_id, origin=CommandOrigin("mcp"))
     except CfgPreconditionError as exc:
         raise cfg_error_to_remote(exc) from exc
@@ -62,26 +64,17 @@ def h_tab_load_data(
     return result
 
 
-def _operation_id(value: object, field: str) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"{field} must be an integer")
-    return value
-
-
 def h_tab_save_artifacts(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     tab_id = str(params["tab_id"])
-    if not adapter.tab_control.has_tab(tab_id):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown tab_id: {tab_id!r}")
+    require_tab(adapter, tab_id)
     try:
         names = _ArtifactNames.validate_python(params["artifacts"])
     except ValidationError as error:
         raise RemoteError(ErrorCode.INVALID_PARAMS, f"artifacts: {error}") from error
-    run_operation_id = _operation_id(params["run_operation_id"], "run_operation_id")
-    operation_id = _operation_id(params["operation_id"], "operation_id")
+    run_operation_id = optional_int(params, "run_operation_id")
+    operation_id = optional_int(params, "operation_id")
     if run_operation_id is not None:
         adapter.run_analyze_control.require_run_operation(tab_id, run_operation_id)
     if operation_id is not None:
@@ -92,11 +85,11 @@ def h_tab_save_artifacts(
                 ErrorCode.INVALID_PARAMS,
                 f"operation {operation_id} produced only: {', '.join(produced)}",
             )
-    follow_tab(adapter, tab_id, "data")
+    adapter.render_view.select_tab_pane(tab_id, "data")
     written = adapter.save_control.save_artifacts(
         tab_id,
         names,
-        comment=str(params["comment"]) if params["comment"] is not None else None,
+        comment=optional_str(params, "comment"),
         origin=CommandOrigin("mcp"),
     )
     snap = adapter.tab_control.get_tab_snapshot(tab_id)

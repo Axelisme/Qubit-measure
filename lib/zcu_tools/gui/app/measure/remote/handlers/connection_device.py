@@ -19,28 +19,16 @@ if TYPE_CHECKING:
     from ..service import RemoteControlAdapter
 
 
-def coerce_connect_request(params: Mapping[str, object]) -> ConnectRemoteRequest:
-    """Coerce a real-board connection request; simulation is selected at startup."""
-    kind = require_str(params, "kind")
-    if kind == "remote":
-        return ConnectRemoteRequest(
-            ip=require_str(params, "ip"),
-            port=require_int(params, "port"),
-        )
-    raise RemoteError(
-        ErrorCode.INVALID_PARAMS,
-        "soc.connect requires kind='remote'; "
-        "use a trusted startup script (--script) to install simulation resources",
-    )
-
-
 def h_soc_connect(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     # Synchronous real-board connection on the owner thread. make_soc_proxy's
-    # COMMTIMEOUT bounds unreachable-board failures; simulation is a separate operation.
-    req = coerce_connect_request(params)
-    adapter.ctrl.connect_sync(req)
+    # COMMTIMEOUT bounds unreachable-board failures.
+    adapter.ctrl.connect_sync(
+        ConnectRemoteRequest(
+            ip=require_str(params, "ip"), port=require_int(params, "port")
+        )
+    )
     # Return the description directly; callers can request the full cfg via soc.info.
     info = adapter.ctrl.get_soc_info()
     return {"soc": {"description": info["description"]}}
@@ -73,7 +61,8 @@ def _field_type_and_choices(annotation: object) -> tuple[str, list[object] | Non
     """Wire (type, choices) for a BaseDeviceInfo field annotation.
 
     Literal[...] → ('enum', [members]). Optional[X] unwraps to X.
-    Otherwise map the scalar python type to a JSON type name.
+    Otherwise map the scalar python type to a JSON type name; other
+    annotations have no wire type and raise TypeError.
 
     Pydantic model fields use typing.Literal; get_origin returns the Literal
     sentinel from typing (typing_extensions.Literal is an alias post-3.11).
@@ -94,9 +83,10 @@ def _field_type_and_choices(annotation: object) -> tuple[str, list[object] | Non
         non_none = [a for a in args if a is not type(None)]
         if len(non_none) == 1:
             return _field_type_and_choices(non_none[0])
-    _SCALAR = {float: "float", int: "int", str: "str", bool: "bool"}
-    # tolerated: Device annotations may be arbitrary objects; unknown scalar types keep the string fallback.
-    return _SCALAR.get(annotation, "str"), None  # pyright: ignore[reportArgumentType, reportCallIssue]
+    names = {float: "float", int: "int", str: "str", bool: "bool"}
+    if not isinstance(annotation, type) or annotation not in names:
+        raise TypeError(f"Device field has no wire type: {annotation!r}")
+    return names[annotation], None
 
 
 def _device_fields(info: BaseDeviceInfo) -> list[dict[str, object]]:

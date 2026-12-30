@@ -172,7 +172,6 @@ def make_client(
     port_is_open: PortIsOpenFn | None = None,
 ) -> MeasureClient:
     config = MCPBridgeConfig(
-        tool_prefix="",
         server_display_name="measure-test",
         server_instructions="",
         app_name="gui",

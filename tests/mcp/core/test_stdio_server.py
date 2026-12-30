@@ -20,7 +20,6 @@ from zcu_tools.mcp.core.stdio_server import (
 )
 
 _CONFIG = McpServerConfig(
-    tool_prefix="demo_",
     server_display_name="Demo",
     server_instructions="demo instructions",
 )

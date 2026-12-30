@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
+from zcu_tools.gui.remote.wire import optional_str, require_str
 from zcu_tools.gui.session.value_lookup import MissingValue, ValueInfo
 
 from ..form_observation import form_error_rows
@@ -16,28 +17,6 @@ from ._wire_values import context_wire_value
 
 if TYPE_CHECKING:
     from ..service import RemoteControlAdapter
-
-
-def h_context_labels(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Return cached point labels in the opened entry, empty without an entry."""
-    del params
-    return {"labels": [point.label for point in adapter.context_control.list_points()]}
-
-
-def h_context_active(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Return the published saved-point label, or None before point selection.
-
-    Reads only the cached parameter target. Component focus and tab role changes
-    cannot change this session-level source identity. No refresh or I/O occurs.
-    """
-    del params
-    parameters = adapter.ctrl.get_session_env().parameters
-    target = parameters.target if parameters is not None else None
-    return {"label": target.point if target is not None else None}
 
 
 def h_context_snapshot(
@@ -59,6 +38,7 @@ def h_context_snapshot(
     This read does not establish a per-connection mutation baseline.
     """
     path = params.get("path")
+    # validate_params passes an explicit null path through.
     if "path" in params and not isinstance(path, list):
         raise RemoteError(ErrorCode.INVALID_PARAMS, "path must be an array")
     parameters = adapter.context_control.read_context(
@@ -184,13 +164,10 @@ def h_value_list(
 def h_value_read(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    key = str(params["key"])
-    raw_type = params.get("type")
-    if raw_type is not None and not isinstance(raw_type, str):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "'type' must be a string")
-    type_name = raw_type
     try:
-        info, value = adapter.context_control.read_value_source(key, type_name)
+        info, value = adapter.context_control.read_value_source(
+            require_str(params, "key"), optional_str(params, "type")
+        )
     except MissingValue as exc:
         raise RemoteError(
             ErrorCode.INVALID_PARAMS,

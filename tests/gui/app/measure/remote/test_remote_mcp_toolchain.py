@@ -574,7 +574,7 @@ def test_post_analysis_uses_requested_sources_before_following_the_pane(
 def test_soc_connect_remote_missing_ip_rejected(fx):
     sock = open_client(fx.service.port)
     try:
-        resp = call(sock, "soc.connect", {"kind": "remote"})
+        resp = call(sock, "soc.connect", {"port": 8888})
         assert resp["ok"] is False
         assert resp["error"]["code"] == "invalid_params"
     finally:
@@ -588,9 +588,7 @@ def test_soc_connect_remote_returns_summary_directly(fx):
     fx.ctrl.get_soc_info = MagicMock(return_value={"description": "QICK remote board"})
     sock = open_client(fx.service.port)
     try:
-        resp = call(
-            sock, "soc.connect", {"kind": "remote", "ip": "192.0.2.1", "port": 8888}
-        )
+        resp = call(sock, "soc.connect", {"ip": "192.0.2.1", "port": 8888})
         assert resp["ok"] is True
         fx.ctrl.connect_sync.assert_called_once()
         assert resp["result"]["soc"]["description"] == "QICK remote board"

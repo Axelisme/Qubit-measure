@@ -30,6 +30,7 @@ from zcu_tools.resources.entry import ResultEntry, component_registry
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._record_support import require_target
 from tests.gui.app.measure._synthetic import SampleAdapter, SampleCfg
+from tests.gui.app.measure.remote._helpers import make_view
 from tests.resources.entry.fakes import (
     Driver,
     register_fakes,
@@ -147,7 +148,10 @@ def application(
         context = controller.context_control
         context.apply_aliases({"driver": "Q1"}, point=context.current_point_label())
         remote = RemoteControlAdapter(
-            controller, ControlOptions(port=0), controller.owner_scheduler
+            controller,
+            ControlOptions(port=0),
+            controller.owner_scheduler,
+            render_view=make_view(),
         )
         yield TargetApplication(state, controller, remote)
         assert background.quiesce()

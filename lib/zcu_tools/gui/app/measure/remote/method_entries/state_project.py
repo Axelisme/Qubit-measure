@@ -1,4 +1,4 @@
-"""State Project remote method entries."""
+"""Session readiness and SoC remote method entries."""
 
 from __future__ import annotations
 
@@ -11,31 +11,12 @@ from ._registry import AgentMethodPolicy, RemoteMethodEntry, method_entry
 
 METHODS: tuple[RemoteMethodEntry, ...] = (
     method_entry(
-        "state.has_project",
-        "state_project:h_state_has_project",
+        "state.readiness",
+        "state_project:h_state_readiness",
         MethodSpec(
             5.0,
-            "",
-            readonly=True,
-        ),
-        agent=AgentMethodPolicy(exposure="internal"),
-    ),
-    method_entry(
-        "state.has_active_context",
-        "state_project:h_state_has_active_context",
-        MethodSpec(
-            5.0,
-            "",
-            readonly=True,
-        ),
-        agent=AgentMethodPolicy(exposure="internal"),
-    ),
-    method_entry(
-        "state.has_soc",
-        "state_project:h_state_has_soc",
-        MethodSpec(
-            5.0,
-            "",
+            "Return {entry, active_context, soc, point}: three booleans for the Run "
+            "prerequisites and the selected point label, or null.",
             readonly=True,
         ),
         agent=AgentMethodPolicy(exposure="internal"),

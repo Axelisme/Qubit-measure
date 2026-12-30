@@ -29,7 +29,6 @@ class Params:
     threshold: float = 0.5
 
 
-@pytest.mark.parametrize("headless", [False, True])
 @pytest.mark.parametrize(
     "handler,pane,method",
     [
@@ -38,9 +37,7 @@ class Params:
         (h_tab_post_analyze, "post_analysis", "start_post_analyze"),
     ],
 )
-def test_write_follow_precedes_mutation_and_headless_still_works(
-    handler, pane, method, headless
-):
+def test_write_follow_precedes_mutation(handler, pane, method):
     adapter = MagicMock()
     control = adapter.run_analyze_control
     control.get_tab_snapshot.return_value = SimpleNamespace(
@@ -56,12 +53,9 @@ def test_write_follow_precedes_mutation_and_headless_still_works(
     adapter.tab_control.get_running_tab_id.return_value = None
     owner = control
     order = []
-    if headless:
-        adapter.render_view = None
-    else:
-        adapter.render_view.select_tab_pane.side_effect = lambda tab, selected: (
-            order.append((tab, selected))
-        )
+    adapter.render_view.select_tab_pane.side_effect = lambda tab, selected: (
+        order.append((tab, selected))
+    )
     getattr(owner, method).side_effect = lambda *args, **kwargs: (
         order.append("mutation") or MagicMock()
     )
@@ -74,19 +68,15 @@ def test_write_follow_precedes_mutation_and_headless_still_works(
             "agent_edit": True,
         },
     )
-    assert order == (["mutation"] if headless else [("t", pane), "mutation"])
+    assert order == [("t", pane), "mutation"]
 
 
-@pytest.mark.parametrize("headless", [False, True])
-def test_save_selects_data_before_start_and_supports_headless(headless):
+def test_save_selects_data_before_start():
     adapter = MagicMock()
     order = []
-    if headless:
-        adapter.render_view = None
-    else:
-        adapter.render_view.select_tab_pane.side_effect = lambda tab, pane: (
-            order.append((tab, pane))
-        )
+    adapter.render_view.select_tab_pane.side_effect = lambda tab, pane: order.append(
+        (tab, pane)
+    )
 
     def save(*args, **kwargs):
         order.append("save")
@@ -105,7 +95,7 @@ def test_save_selects_data_before_start_and_supports_headless(headless):
         },
     )
     assert result == {"run_id": "run-t", "artifacts": {}}
-    assert order == (["save"] if headless else [("t", "data"), "save"])
+    assert order == [("t", "data"), "save"]
 
 
 def test_failed_save_view_selection_does_not_start_save():
@@ -128,16 +118,12 @@ def test_failed_save_view_selection_does_not_start_save():
 @pytest.mark.parametrize(
     "panes", [("analysis",), ("post_analysis",), ("analysis", "post_analysis")]
 )
-@pytest.mark.parametrize("headless", [False, True])
-def test_writeback_shows_the_last_pane_it_writes_before_editing_drafts(panes, headless):
+def test_writeback_shows_the_last_pane_it_writes_before_editing_drafts(panes):
     adapter = MagicMock()
     order = []
-    if headless:
-        adapter.render_view = None
-    else:
-        adapter.render_view.select_tab_pane.side_effect = lambda tab, selected: (
-            order.append((tab, selected))
-        )
+    adapter.render_view.select_tab_pane.side_effect = lambda tab, selected: (
+        order.append((tab, selected))
+    )
 
     def write(*args):
         order.append("write")
@@ -150,7 +136,7 @@ def test_writeback_shows_the_last_pane_it_writes_before_editing_drafts(panes, he
         "items": [],
         "error": None,
     }
-    assert order == (["write"] if headless else [("t", panes[-1]), "write"])
+    assert order == [("t", panes[-1]), "write"]
 
 
 def test_malformed_complex_value_is_invalid_params() -> None:
@@ -174,7 +160,7 @@ def test_writeback_refuses_two_ways_of_choosing_items(extra):
 @pytest.mark.parametrize(
     ("reason", "message", "code", "wire_reason"),
     [
-        ("unknown_tab", "Unknown tab", ErrorCode.INVALID_PARAMS, ""),
+        ("unknown_tab", "Unknown tab", ErrorCode.INVALID_PARAMS, "unknown_tab"),
         (
             "experiment_unavailable",
             "Experiments are unavailable during reload or shutdown",
@@ -210,7 +196,7 @@ def test_denied_writeback_does_not_follow_or_write(
     error = caught.value
     assert (error.code, error.message, error.reason, error.data) == (
         code,
-        "unknown tab_id: 't'" if reason == "unknown_tab" else message,
+        message,
         wire_reason,
         None,
     )
@@ -232,7 +218,6 @@ def test_failed_writeback_view_selection_leaves_draft_untouched():
 
 def test_run_forwards_without_editing_sources():
     adapter = MagicMock()
-    adapter.render_view = None
     adapter.run_analyze_control.start_run.return_value = 19
     assert h_tab_run_start(adapter, {"tab_id": "t"}) == {"operation_id": 19}
     adapter.run_analyze_control.start_run.assert_called_once_with(

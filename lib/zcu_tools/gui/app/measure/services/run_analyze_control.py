@@ -63,7 +63,6 @@ class RunAnalyzeRenderHost(Protocol):
 class RunAnalyzeControlPort(Protocol):
     """App-facing run/load/analyze operation surface for driving adapters."""
 
-    def has_tab(self, tab_id: str) -> bool: ...
     def get_running_tab_id(self) -> str | None: ...
     def get_tab_snapshot(self, tab_id: str) -> TabSnapshot: ...
 
@@ -173,9 +172,6 @@ class RunAnalyzeControlFacet:
         self._post_analyze = post_analyze
         self._render_host = render_host
         self._owner_scheduler = owner_scheduler
-
-    def has_tab(self, tab_id: str) -> bool:
-        return self._state.has_tab(tab_id)
 
     def get_running_tab_id(self) -> str | None:
         return self._state.running_tab_id

@@ -86,9 +86,7 @@ def test_service_binds_loopback_only(tmp_path, qapp, monkeypatch):
         assert addresses == [("127.0.0.1", 0)]
         with _open_client(fixture.service.port) as client:
             assert client.getpeername() == ("127.0.0.1", fixture.service.port)
-            assert _raw_call(client, "state.has_active_context")["result"] == {
-                "value": True
-            }
+            assert _raw_call(client, "state.readiness")["ok"]
     finally:
         fixture.stop()
 
@@ -99,6 +97,7 @@ def test_external_requires_token(qapp):
             controller=MagicMock(),
             opts=ControlOptions(port=0, allow_external=True),
             owner_scheduler=QtOwnerScheduler(),
+            render_view=MagicMock(),
         )
 
 
@@ -240,7 +239,7 @@ def test_wire_version_is_no_auth(tmp_path, qapp):
             assert resp["result"]["wire_version"] == WIRE_VERSION
 
             # A normal method is still gated.
-            _send(sock, {"id": "2", "method": "state.has_active_context", "params": {}})
+            _send(sock, {"id": "2", "method": "state.readiness", "params": {}})
             assert _recv_response(sock)["error"]["code"] == "unauthorized"
         finally:
             sock.close()
@@ -257,7 +256,7 @@ def test_token_gated_when_set(tmp_path, qapp):
         sock = _open_client(f.service.port)
         try:
             # Before auth: non-auth method rejected.
-            _send(sock, {"id": "1", "method": "state.has_active_context", "params": {}})
+            _send(sock, {"id": "1", "method": "state.readiness", "params": {}})
             resp = _recv_response(sock)
             assert resp["ok"] is False
             assert resp["error"]["code"] == "unauthorized"
@@ -272,7 +271,7 @@ def test_token_gated_when_set(tmp_path, qapp):
             _send(sock, {"id": "3", "method": "auth", "params": {"token": "s3cr3t"}})
             assert _recv_response(sock)["ok"] is True
 
-            _send(sock, {"id": "4", "method": "state.has_active_context", "params": {}})
+            _send(sock, {"id": "4", "method": "state.readiness", "params": {}})
             assert _recv_response(sock)["ok"] is True
         finally:
             sock.close()
@@ -292,7 +291,6 @@ def test_measure_connect_authenticates_and_reconnects_to_token_gated_gui(
     )
     port = first.start()
     config = MCPBridgeConfig(
-        tool_prefix="",
         server_display_name="measure-test",
         server_instructions="",
         app_name="gui",

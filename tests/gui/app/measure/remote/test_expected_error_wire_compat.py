@@ -137,7 +137,7 @@ def test_existing_handler_error_projection_is_wire_equivalent() -> None:
     ctrl = MagicMock()
     ctrl.admit.return_value = AdmissionDecision(True, None, "")
     run_adapter = SimpleNamespace(
-        ctrl=ctrl, run_analyze_control=run_control, render_view=None
+        ctrl=ctrl, run_analyze_control=run_control, render_view=MagicMock()
     )
 
     load_control = MagicMock()

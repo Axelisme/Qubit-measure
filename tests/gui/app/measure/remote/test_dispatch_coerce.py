@@ -1,10 +1,4 @@
-"""Unit tests for the typed-request coercion helpers in connection_device handlers.
-
-These ``coerce_*`` builders turn a raw RPC params mapping into a typed
-connection/device domain request. They live beside their only callers rather
-than in the transport-pure ``wire.py``; the field-level
-``_require_*``/``_optional_*`` primitives they compose still live in wire.
-"""
+"""Device field projection in connection_device handlers."""
 
 from __future__ import annotations
 
@@ -14,42 +8,8 @@ import pytest
 from pydantic import create_model
 from zcu_tools.device import BaseDeviceInfo
 from zcu_tools.gui.app.measure.remote.handlers.connection_device import (
-    coerce_connect_request,
     h_device_snapshot,
 )
-from zcu_tools.gui.remote.errors import RemoteError
-
-# ---------------------------------------------------------------------------
-# coerce_connect_request
-# ---------------------------------------------------------------------------
-
-
-def test_coerce_connect_mock_rejected():
-    with pytest.raises(
-        RemoteError,
-        match="requires kind='remote'; use a trusted startup script",
-    ):
-        coerce_connect_request({"kind": "mock"})
-
-
-def test_coerce_connect_remote():
-    req = coerce_connect_request({"kind": "remote", "ip": "192.168.1.1", "port": 8080})
-    from zcu_tools.gui.session.services.connection import ConnectRemoteRequest
-
-    assert isinstance(req, ConnectRemoteRequest)
-    assert req.ip == "192.168.1.1"
-    assert req.port == 8080
-
-
-def test_coerce_connect_unknown_kind():
-    with pytest.raises(RemoteError):
-        coerce_connect_request({"kind": "ssh"})
-
-
-def test_coerce_connect_remote_missing_port():
-    with pytest.raises(RemoteError):
-        coerce_connect_request({"kind": "remote", "ip": "1.2.3.4"})
-
 
 # ---------------------------------------------------------------------------
 # _field_type_and_choices — PEP 604 (X | None) union compatibility
@@ -106,3 +66,8 @@ def test_field_type_choices_pep604_optional_int_unwraps():
     annotation = int | None
     result = _setup_field_result(annotation)
     assert result == ("int", None)
+
+
+def test_field_without_a_wire_type_is_an_error():
+    with pytest.raises(TypeError, match="no wire type"):
+        _setup_field_result(list[int])

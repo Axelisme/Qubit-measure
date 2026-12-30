@@ -34,7 +34,7 @@ from ..form_observation import (
     form_error_rows,
     observe_draft,
 )
-from ._common import follow_tab, follow_workflow
+from ._common import require_tab
 from ._draft_ops import decode_draft_ops, decode_draft_path
 from ._wire_values import context_wire_value
 
@@ -85,13 +85,12 @@ def _resolve_target(adapter: RemoteControlAdapter, raw: object) -> _DraftAccess:
             finally:
                 # A refused op leaves the ops before it, so check the draft itself.
                 if not control.form_state(tab_id, form).input.same_as(before):
-                    follow_workflow(adapter, tab_id, form)
+                    adapter.render_view.select_workflow_form(tab_id, form)
             return result.changed, result.errors
 
         return _DraftAccess(read_workflow, edit_workflow)
 
-    if not adapter.tab_control.has_tab(tab_id):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown tab_id: {tab_id!r}")
+    require_tab(adapter, tab_id)
     if target["kind"] == "writeback":
         writeback, pane, item_id = (
             adapter.writeback_control,
@@ -111,7 +110,7 @@ def _resolve_target(adapter: RemoteControlAdapter, raw: object) -> _DraftAccess:
         finally:
             # A refused op leaves the ops before it, so check the draft itself.
             if not resource.input.same_as(before):
-                follow_tab(adapter, tab_id, "run")
+                adapter.render_view.select_tab_pane(tab_id, "run")
         return changed, resource.view().errors
 
     return _DraftAccess(partial(adapter.cfg_lookup, tab_id), edit_tab)

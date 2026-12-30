@@ -70,7 +70,7 @@ def test_session_close_wakes_an_inflight_rpc_without_waiting_for_rpc_lock(
     monkeypatch.setattr(client.transport, "send_line", send)
     with ThreadPoolExecutor(max_workers=2) as pool:
         pending = pool.submit(
-            binding.send_gui_rpc, "context.labels", {}, timeout_seconds=30.0
+            binding.send_gui_rpc, "value.list", {}, timeout_seconds=30.0
         )
         try:
             # The submitted RPC records transport dispatch before EOF or close. The 30s limit only guards deadlock.
@@ -85,7 +85,7 @@ def test_session_close_wakes_an_inflight_rpc_without_waiting_for_rpc_lock(
             assert not client.transport.is_open
         finally:
             client.context.bridge.disconnect()
-    assert client.transport.sent == [("context.labels", {})]
+    assert client.transport.sent == [("value.list", {})]
 
 
 class LoopbackExchange(TypedDict):
@@ -309,11 +309,8 @@ def assert_auth_transcript(
         {"ok": True, "result": {"methods": catalog}},
     ]
     status_reads = [
-        "state.has_project",
-        "state.has_active_context",
-        "state.has_soc",
+        "state.readiness",
         "tab.snapshot",
-        "context.active",
         "device.list",
         "operation.active",
     ]
@@ -361,11 +358,13 @@ CATALOG = [
 
 def overview_rpc(method: str, params: dict[str, Any]) -> dict[str, Any]:
     replies: dict[str, dict[str, Any]] = {
-        "state.has_project": {"value": False},
-        "state.has_active_context": {"value": False},
-        "state.has_soc": {"value": False},
+        "state.readiness": {
+            "entry": False,
+            "active_context": False,
+            "soc": False,
+            "point": None,
+        },
         "tab.snapshot": {"tabs": []},
-        "context.active": {"label": None},
         "device.list": {"devices": []},
         "predictor.info": {"loaded": False},
         "operation.active": {"operations": []},

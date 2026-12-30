@@ -30,8 +30,6 @@ if TYPE_CHECKING:
 class WritebackControlPort(Protocol):
     """App-facing writeback surface for driving adapters."""
 
-    def has_tab(self, tab_id: str) -> bool: ...
-
     def read_item_draft(
         self, tab_id: str, pane: WritebackPane, session_id: str
     ) -> ModuleEntryForm | WritebackValueDraft:
@@ -128,9 +126,6 @@ class WritebackControlFacet:
         self._guard = guard
         self._writeback = writeback
         self._bus = bus
-
-    def has_tab(self, tab_id: str) -> bool:
-        return self._state.has_tab(tab_id)
 
     def _draft_for_pane(self, tab_id: str, pane: WritebackPane) -> WritebackDraft:
         tab = self._state.get_tab(tab_id)

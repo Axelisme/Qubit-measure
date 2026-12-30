@@ -49,10 +49,15 @@ def _assert_admitted_analysis_connection_loss(reply) -> None:
 def prime_operation_discovery(client: MeasureClient, gui_id: int = 1) -> None:
     client.transport.replies.update(
         {
-            "state.has_project": {"ok": True, "result": {"value": False}},
-            "state.has_active_context": {"ok": True, "result": {"value": False}},
-            "state.has_soc": {"ok": True, "result": {"value": False}},
-            "context.active": {"ok": True, "result": {"label": None}},
+            "state.readiness": {
+                "ok": True,
+                "result": {
+                    "entry": False,
+                    "active_context": False,
+                    "soc": False,
+                    "point": None,
+                },
+            },
             "device.list": {"ok": True, "result": {"devices": []}},
             "predictor.info": {"ok": True, "result": {"loaded": False}},
             "tab.snapshot": {
@@ -331,9 +336,9 @@ def test_delivered_reply_remains_known_when_its_socket_then_closes(
 ) -> None:
     client, second = make_restartable_client(tmp_path, monkeypatch)
     binding = client.context.session.bind()
-    client.transport.replies["context.labels"] = {
+    client.transport.replies["value.list"] = {
         "ok": True,
-        "result": {"labels": ["original-gui"]},
+        "result": {"keys": ["original-gui"]},
     }
     real_send = client.transport.send_line
 
@@ -342,7 +347,7 @@ def test_delivered_reply_remains_known_when_its_socket_then_closes(
         client.context.bridge.disconnect()
 
     monkeypatch.setattr(client.transport, "send_line", send)
-    assert binding.send_gui_rpc("context.labels", {}) == {"labels": ["original-gui"]}
+    assert binding.send_gui_rpc("value.list", {}) == {"keys": ["original-gui"]}
     with pytest.raises(GuiRpcError) as error:
         binding.read_internal("operation.active", {})
     assert error.value.reason == "connection_lost"
@@ -365,7 +370,7 @@ def test_pending_eof_reports_connection_lost_without_replaying_rpc(
     with ThreadPoolExecutor(max_workers=1) as pool:
         # EOF, not a transport deadline, ends the dispatched RPC; 30s guards deadlock.
         pending = pool.submit(
-            binding.send_gui_rpc, "context.labels", {}, timeout_seconds=30.0
+            binding.send_gui_rpc, "value.list", {}, timeout_seconds=30.0
         )
         try:
             # The submitted RPC records transport dispatch before EOF or close. The 30s limit only guards deadlock.
@@ -381,7 +386,7 @@ def test_pending_eof_reports_connection_lost_without_replaying_rpc(
         finally:
             client.context.bridge.disconnect()
 
-    assert client.transport.sent == [("context.labels", {})]
+    assert client.transport.sent == [("value.list", {})]
     assert not second.sent
 
 

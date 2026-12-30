@@ -39,6 +39,7 @@ from tests.gui.app.measure._native_save_support import (
     PaneParams,
 )
 from tests.gui.app.measure.remote._form_rpc import FormRpc
+from tests.gui.app.measure.remote._helpers import make_view
 from tests.gui.app.measure.ui._qt_interactions import modal_action
 from tests.mcp.measure._support import make_client
 from tests.program._profiles import load_soccfg
@@ -256,7 +257,9 @@ def _rpc_result(
 
 @contextmanager
 def _connected_rpc(ctrl: Controller) -> Generator[tuple[ThreadPoolExecutor, FormRpc]]:
-    remote = RemoteControlAdapter(ctrl, ControlOptions(port=0), QtOwnerScheduler())
+    remote = RemoteControlAdapter(
+        ctrl, ControlOptions(port=0), QtOwnerScheduler(), render_view=make_view()
+    )
     with ThreadPoolExecutor() as worker:
         connected = worker.submit(FormRpc, remote)
         qt_until(connected.done)

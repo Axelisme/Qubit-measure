@@ -192,7 +192,7 @@ class Fixture:
             controller=self.ctrl,
             opts=opts,
             owner_scheduler=QtOwnerScheduler(),
-            render_view=self.view,
+            render_view=self.view or make_view(),
         )
 
     def prepare_tab[C: ConfigBase](
@@ -230,9 +230,8 @@ class Fixture:
 def dispatch_handler(
     ctrl: Any, method: str, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """Invoke a handler plus the shared expected-error projection boundary.
+    """Validate params, invoke a handler and project expected errors.
 
-    Pass ``params`` unchanged to the handler without copying or validating it.
     Handlers now receive the ``RemoteControlAdapter`` (not the bare ctrl) and
     reach the façade via ``adapter.ctrl`` (ADR-0068). This wraps ``ctrl`` in a
     minimal adapter stub so unit tests can drive a single handler without a live
@@ -242,6 +241,7 @@ def dispatch_handler(
     from types import SimpleNamespace
 
     from zcu_tools.gui.app.measure.remote.dispatch import METHOD_REGISTRY
+    from zcu_tools.gui.remote.param_spec import validate_params
 
     def _facet_or_self(name: str) -> Any:
         if isinstance(ctrl, MagicMock) and name not in ctrl.__dict__:
@@ -261,8 +261,9 @@ def dispatch_handler(
         cfg_lookup=lambda tab_id: _facet_or_self("cfg_resources").lookup(tab_id),
         render_view=_facet_or_self("render_view"),
     )
+    bound = METHOD_REGISTRY[method]
     try:
-        return METHOD_REGISTRY[method].handler(adapter, params)
+        return bound.handler(adapter, validate_params(bound.params, params))
     except ExpectedError as exc:
         raise remote_error_from_expected(exc) from exc
 
@@ -491,7 +492,6 @@ def mcp_client(
     Return the bridge and a Qt-pumping caller that propagates tool failures.
     """
     config = MCPBridgeConfig(
-        tool_prefix="",
         server_display_name="measure-test",
         server_instructions="",
         app_name="gui",

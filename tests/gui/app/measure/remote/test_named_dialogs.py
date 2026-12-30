@@ -3,7 +3,6 @@
 import base64
 import socket
 from io import BytesIO
-from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -12,7 +11,7 @@ from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 
 from tests.gui._user_input import ComponentDriver
 
-from ._helpers import Fixture, call, open_client, recv_response, send
+from ._helpers import call, open_client, recv_response, send
 
 _NAMES = {
     "entry",
@@ -94,16 +93,3 @@ def test_holder_can_open_focus_and_capture_all_named_windows(
         for method in ("view.open_dialog", "view.dialog_screenshot"):
             denied = call(observer, method, {"name": "entry"})
             assert denied["error"]["reason"] == "not_holder"
-
-
-@pytest.mark.requires_loopback
-def test_named_windows_fail_when_no_qt_view_is_attached(qapp, tmp_path: Path) -> None:
-    fixture = Fixture(project_root=str(tmp_path), headless=True, empty_project=True)
-    try:
-        with open_client(fixture.start()) as client:
-            for method in ("view.open_dialog", "view.dialog_screenshot"):
-                rejected = call(client, method, {"name": "entry"})
-                assert rejected["error"]["code"] == "precondition_failed"
-                assert "no render view attached" in rejected["error"]["message"]
-    finally:
-        fixture.stop()

@@ -106,7 +106,7 @@ def test_observer_renders_complete_role_and_file_reload_matches_gui_new(
     assert content["freq"] == 235.0
     assert content["waveform"] == {"style": "const", "length": 0.5}
     assert file.path.read_bytes() == before
-    assert app.result("context.active", {}) == {"label": "base"}
+    assert app.result("state.readiness", {})["point"] == "base"
     assert app.result("tab.parameter_read", query)["values"] == {"$qubit.rate": 123.0}
     assert capture_focus(control).library.module_keys() == ()
 

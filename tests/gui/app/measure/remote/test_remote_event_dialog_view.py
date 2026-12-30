@@ -35,7 +35,7 @@ def test_diagnostic_pushed_without_subscription(fx):
     try:
         # Round-trip first so the server has registered this client before the
         # diagnostic fans out (no subscription needed for diagnostics).
-        call(sock, "state.has_active_context")
+        call(sock, "state.readiness")
         fx.ctrl.session_services.device.remember_device("probe", "FakeDevice", "failed")
         fx.ctrl.device_control.start_reconnect_device("probe")
         msg = recv_push(sock, "diagnostic")
@@ -50,7 +50,7 @@ def test_diagnostic_pushed_without_subscription(fx):
 def test_info_diagnostic_pushed(fx):
     sock = open_client(fx.service.port)
     try:
-        call(sock, "state.has_active_context")
+        call(sock, "state.readiness")
         fx.ctrl.session_services.device.remember_device(
             "probe", "FakeDevice", "success"
         )

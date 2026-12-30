@@ -41,6 +41,7 @@ from tests.gui.app.measure._native_save_support import (
     native_save_session,
 )
 from tests.gui.app.measure._record_support import require_metadata, require_record
+from tests.gui.app.measure.remote._helpers import make_view
 from tests.program._profiles import load_soccfg
 
 from ._helpers import await_operation, call, open_client, reset_inbox
@@ -118,7 +119,10 @@ def native_save_rpc(
         board = white_noise(load_soccfg(), std_adc=1.0, seed=None, routes=((0, 0),))
         controller.session_services.soc_connection.install_soc(board.soc, board.soccfg)
         remote = RemoteControlAdapter(
-            controller, ControlOptions(port=0), controller.owner_scheduler
+            controller,
+            ControlOptions(port=0),
+            controller.owner_scheduler,
+            render_view=make_view(),
         )
         remote.cfg_lookup = lambda tab_id: session.state.get_tab(tab_id).cfg
         remote.save_control = session.control

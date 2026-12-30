@@ -362,7 +362,7 @@ def test_remote_requests_queued_during_reload_use_fresh_state(
             else:
                 assert not reply["ok"]
                 assert app.ctrl.tab_control.list_tab_ids() == restored
-                assert "unknown tab_id" in reply["error"]["message"]
+                assert reply["error"]["reason"] == "unknown_tab"
             app.dialogs.assert_no_unexpected_messages()
     finally:
         app.ctrl.control_identity.disconnect(owner_client_id)

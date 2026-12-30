@@ -47,7 +47,7 @@ def test_run_and_analyze_runtime_errors_escape_handlers_unchanged() -> None:
             cast(
                 Any,
                 SimpleNamespace(
-                    ctrl=ctrl, run_analyze_control=run_control, render_view=None
+                    ctrl=ctrl, run_analyze_control=run_control, render_view=MagicMock()
                 ),
             ),
             {"tab_id": "t1", "expected": {"cfg_id": "cfg-t1", "revision": "0"}},
@@ -73,7 +73,9 @@ def test_run_and_analyze_runtime_errors_escape_handlers_unchanged() -> None:
             cast(
                 Any,
                 SimpleNamespace(
-                    ctrl=ctrl, run_analyze_control=analyze_control, render_view=None
+                    ctrl=ctrl,
+                    run_analyze_control=analyze_control,
+                    render_view=MagicMock(),
                 ),
             ),
             {"tab_id": "t1", "updates": {}},
@@ -117,11 +119,13 @@ def test_load_and_save_runtime_errors_escape_handlers_unchanged() -> None:
     save_control.save_artifacts.side_effect = save_error
     _assert_escapes_unchanged(
         lambda: h_tab_save_artifacts(
-            # tolerated(cast): Save requires RemoteControlAdapter; this headless fake supplies its tab lookup and save_control.
+            # tolerated(cast): Save requires RemoteControlAdapter; this fake supplies its tab lookup and save_control.
             cast(
                 Any,
                 SimpleNamespace(
-                    save_control=save_control, tab_control=MagicMock(), render_view=None
+                    save_control=save_control,
+                    tab_control=MagicMock(),
+                    render_view=MagicMock(),
                 ),
             ),
             {
@@ -162,7 +166,7 @@ def test_soc_connect_runtime_error_escapes_handler_unchanged() -> None:
         lambda: h_soc_connect(
             # tolerated(cast): SoC connect requires RemoteControlAdapter but this failure uses only ctrl.connect_sync.
             cast(Any, SimpleNamespace(ctrl=ctrl)),
-            {"kind": "remote", "ip": "192.0.2.1", "port": 8888},
+            {"ip": "192.0.2.1", "port": 8888},
         ),
         error,
     )

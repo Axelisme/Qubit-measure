@@ -51,7 +51,7 @@ class RejectingContext(ContextService):
 class WritebackGui(SyntheticGui):
     """Keep acquisition synthetic while dispatching real writeback RPC handlers."""
 
-    render_view = None
+    render_view = MagicMock()
 
     def __init__(
         self, tmp_path: Path, *, module: bool = False, partial: bool = False

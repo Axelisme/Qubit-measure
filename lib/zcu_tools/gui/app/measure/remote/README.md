@@ -25,7 +25,7 @@ NDJSON frame、共用 queue、response delivery 與編碼失敗見 [Shared GUI�
 
 MCP 全域狀態與 `soc.info` 的分工見 [Runtime 與回覆](../../../../mcp/measure/execution.md#runtime-與回覆)。
 
-`soc.connect(kind="remote", ip, port)` 在 board 安裝後回 `{soc: {description}}`；失敗不卸載原 board。`soc.info` 回 `description`、`address` 和 `port`；直接安裝的 board 後兩者為 null。`include_cfg=true` 另回完整 QICK `cfg`。沒有 SoC 回 `precondition_failed`。裝置與 SoC 的 owner 契約見 [Session〈SoC 配對與釋放〉](../../../session/README.md#soc-配對與釋放)。
+`soc.connect(ip, port)` 在 board 安裝後回 `{soc: {description}}`；失敗不卸載原 board。`soc.info` 回 `description`、`address` 和 `port`；直接安裝的 board 後兩者為 null。`include_cfg=true` 另回完整 QICK `cfg`。沒有 SoC 回 `precondition_failed`。裝置與 SoC 的 owner 契約見 [Session〈SoC 配對與釋放〉](../../../session/README.md#soc-配對與釋放)。
 
 ## Authority and dispatch
 
@@ -37,7 +37,7 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 
 未標 readonly 的方法在執行時核對 holder；`operation.await` 是唯讀詢問，問的人不必是 holder；之後的 holder 可請求取消。一般 handler 用 `OwnerScheduler.post()` 加有界等待，不能改成無限期 `call()`。`off_main_thread` 預設 `False`，只給 readonly、thread-safe 且立刻返回的讀取。一條 IO worker 服務所有連線，在那裡等待會擋住每個 client。`operation.await` 用它在 owner 忙碌時也能回答，不讀取 Controller、State、版本表或 Qt。逾時或回覆失敗不表示 mutation 沒執行，dispatch 不暗中 refresh、重試或 rollback，見 [ADR-0068〈Method 與一致性〉](../../../../../../docs/adr/0068-remote-transport.md#method-與一致性)。
 
-[Tab admission](../README.md#tab-admission) 先於來源 operation ID 比對。`unknown_tab` 投影 `INVALID_PARAMS`、空 reason；其餘保留 domain reason/message。執行 `accept()` 時若遇 `CfgPreconditionError` 走 [`form_errors.py`](form_errors.py)。Diagnostic 由 `RemoteControlAdapter` 獨立推送，不依 EventBus 訂閱；agent 的非同步終局讀 operation reply，與診斷分開。
+[Tab admission](../README.md#tab-admission) 先於來源 operation ID 比對。`unknown_tab` 投影 `INVALID_PARAMS`，其餘投影 `PRECONDITION_FAILED`，都保留 domain reason/message。不經 admission 的實驗分頁方法找不到分頁時，回相同的 code 與 reason。執行 `accept()` 時若遇 `CfgPreconditionError` 走 [`form_errors.py`](form_errors.py)。Diagnostic 由 `RemoteControlAdapter` 獨立推送，不依 EventBus 訂閱；agent 的非同步終局讀 operation reply，與診斷分開。
 
 ## Point selection
 

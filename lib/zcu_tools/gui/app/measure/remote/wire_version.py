@@ -65,8 +65,9 @@ from __future__ import annotations
 # tab.save_artifacts is the only Save, rewrites everything by default and selects artifacts by name; replies list files per artifact.
 # Workflow status reads finishing from the script's end until its tab is released.
 # resources.versions and view.snapshot are gone.
-WIRE_VERSION = 170
+# state.readiness replaces state.has_* and context.active; context.labels is gone; soc.connect drops kind; unknown tabs carry reason unknown_tab.
+WIRE_VERSION = 171
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 203
+GUI_VERSION = 204

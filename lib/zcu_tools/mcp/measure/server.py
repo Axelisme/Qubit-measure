@@ -169,7 +169,6 @@ def main(lab: MeasureMcpLab, *, gui_module: str, lab_package: str) -> None:
     config = MCPBridgeConfig(
         app_name="gui",
         app_slug="measure",
-        tool_prefix="",
         default_port=8765,
         mcp_version=MCP_VERSION,
         wire_version=MCP_WIRE_VERSION,

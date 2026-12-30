@@ -33,10 +33,12 @@ def _restartable_operation_client(
 ) -> tuple[MeasureClient, DisconnectAfterProbe, WireTransport, int]:
     def gui_reply(method: str, params: dict[str, Any]) -> dict[str, Any]:
         replies = {
-            "state.has_project": {"value": False},
-            "state.has_active_context": {"value": False},
-            "state.has_soc": {"value": False},
-            "context.active": {"label": None},
+            "state.readiness": {
+                "entry": False,
+                "active_context": False,
+                "soc": False,
+                "point": None,
+            },
             "device.list": {"devices": []},
             "predictor.info": {"loaded": False},
             "tab.snapshot": {"tabs": []},
@@ -68,10 +70,15 @@ def discover_operation(client: MeasureClient, gui_id: int) -> int:
     """Discover a GUI-owned op through the same status path as an agent."""
     client.transport.replies.update(
         {
-            "state.has_project": {"ok": True, "result": {"value": False}},
-            "state.has_active_context": {"ok": True, "result": {"value": False}},
-            "state.has_soc": {"ok": True, "result": {"value": False}},
-            "context.active": {"ok": True, "result": {"label": None}},
+            "state.readiness": {
+                "ok": True,
+                "result": {
+                    "entry": False,
+                    "active_context": False,
+                    "soc": False,
+                    "point": None,
+                },
+            },
             "device.list": {"ok": True, "result": {"devices": []}},
             "predictor.info": {"ok": True, "result": {"loaded": False}},
             "tab.snapshot": {"ok": True, "result": {"tabs": []}},
@@ -115,7 +122,12 @@ def test_status_indexes_gui_operations_and_session_executions(
             "items": [],
             "destination_context": {},
         },
-        "state.has_project": {"value": True},
+        "state.readiness": {
+            "entry": True,
+            "active_context": True,
+            "soc": True,
+            "point": "bias",
+        },
         "entry.info": {
             "entry": {
                 "entry_id": "entry-uuid",
@@ -131,9 +143,6 @@ def test_status_indexes_gui_operations_and_session_executions(
                 }
             ],
         },
-        "state.has_active_context": {"value": True},
-        "context.active": {"label": "bias"},
-        "state.has_soc": {"value": True},
         "device.list": {"devices": [{"name": "flux", "status": "connected"}]},
         "predictor.info": {"loaded": False},
         "tab.snapshot": {
@@ -223,10 +232,12 @@ def test_reconnect_indexes_new_gui_operations_without_reusing_old_handles(
 ) -> None:
     def gui_reply(op: int):
         replies = {
-            "state.has_project": {"value": False},
-            "state.has_active_context": {"value": False},
-            "state.has_soc": {"value": False},
-            "context.active": {"label": None},
+            "state.readiness": {
+                "entry": False,
+                "active_context": False,
+                "soc": False,
+                "point": None,
+            },
             "device.list": {"devices": []},
             "predictor.info": {"loaded": False},
             "tab.snapshot": {
@@ -290,10 +301,12 @@ def test_reconnect_never_reuses_an_exposed_handle_for_the_same_gui_id(
 ) -> None:
     def gui_reply(method: str, params: dict[str, Any]) -> dict[str, Any]:
         replies = {
-            "state.has_project": {"value": False},
-            "state.has_active_context": {"value": False},
-            "state.has_soc": {"value": False},
-            "context.active": {"label": None},
+            "state.readiness": {
+                "entry": False,
+                "active_context": False,
+                "soc": False,
+                "point": None,
+            },
             "device.list": {"devices": []},
             "predictor.info": {"loaded": False},
             "tab.snapshot": {"tabs": []},

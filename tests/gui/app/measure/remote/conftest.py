@@ -12,6 +12,7 @@ from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapte
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.event_bus import BaseEventBus
 
+from tests.gui.app.measure.remote._helpers import make_view
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 
 from ._form_rpc import FormRpc, ImmediateScheduler
@@ -54,7 +55,10 @@ def application(
         state, registry, None, BaseEventBus(), project_root=str(tmp_path)
     )
     remote = RemoteControlAdapter(
-        controller, ControlOptions(port=0, app_slug=""), controller.owner_scheduler
+        controller,
+        ControlOptions(port=0, app_slug=""),
+        controller.owner_scheduler,
+        render_view=make_view(),
     )
     client = open_client(remote.start())
     try:

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Literal, TypedDict
 
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
+from zcu_tools.gui.remote.wire import optional_str, require_str
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryInfo,
@@ -90,14 +91,11 @@ def h_entry_new(
 ) -> PointEntry:
     """Create required string name through EntryControlPort and leave point unselected.
 
-    Return the exact EntryInfo fields with path strings. Invalid wire types
-    raise INVALID_PARAMS. Owner name/existence/I/O errors propagate and preserve
+    Return the exact EntryInfo fields with path strings. Owner name/existence/I/O errors propagate and preserve
     the prior binding. Post-creation installation failure retains the entry and
     names Open as recovery; never retry or delete it. No hardware side effects.
     """
-    name = params.get("name")
-    if not isinstance(name, str):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "'name' must be a string")
+    name = require_str(params, "name")
     info = adapter.ctrl.entry_control.new_entry(EntryRequest(name))
     return _entry_projection(info)
 
@@ -107,13 +105,10 @@ def h_entry_open(
 ) -> PointEntry:
     """Open required string name through EntryControlPort and leave point unselected.
 
-    Return the exact EntryInfo fields with path strings. Invalid wire types
-    raise INVALID_PARAMS. Owner invalid/missing/I/O/install errors propagate and
+    Return the exact EntryInfo fields with path strings. Owner invalid/missing/I/O/install errors propagate and
     preserve the prior binding. Never creates resources or touches hardware.
     """
-    name = params.get("name")
-    if not isinstance(name, str):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "'name' must be a string")
+    name = require_str(params, "name")
     info = adapter.ctrl.entry_control.open_entry(EntryRequest(name))
     return _entry_projection(info)
 
@@ -195,7 +190,7 @@ def h_point_new(
     inherited/clone metadata. mode defaults to inherit, copying Global documents.
     empty creates minimal parameters without library/aliases. clone requires a
     same-entry clone_from label; other modes reject clone_from.
-    Return {entry_name, point}. Malformed wire input is INVALID_PARAMS.
+    Return {entry_name, point}.
     Unsafe destination labels raise the owner's typed input error, projected by
     shared dispatch as INVALID_PARAMS with reason point_label_invalid. Global and
     clone rejection precedes source reads/writes and preserves selection/files.
@@ -208,28 +203,17 @@ def h_point_new(
     original cause and point; Use is recovery, never retry or delete New.
     Existing tabs retain their parameter capture; new tabs use this point.
     """
-    mode = params.get("mode", "inherit")
-    if mode not in ("inherit", "empty", "clone"):
+    mode = params["mode"]
+    if mode not in ("inherit", "empty", "clone"):  # Types the declared enum.
         raise RemoteError(
             ErrorCode.INVALID_PARAMS, "mode must be inherit, empty or clone"
         )
-    label = params.get("label")
-    description = params.get("description", "")
-    clone_from = params.get("clone_from")
-    if not isinstance(label, str):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "'label' must be a string")
-    if not isinstance(description, str):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "'description' must be a string")
-    if clone_from is not None and not isinstance(clone_from, str):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "'clone_from' must be a string or null"
-        )
     request = PointCreateRequest(
-        label=label,
-        description=description,
+        label=require_str(params, "label"),
+        description=str(params["description"]),
         origin=CommandOrigin("mcp"),
         mode=mode,
-        clone_from=clone_from,
+        clone_from=optional_str(params, "clone_from"),
     )
     try:
         point = adapter.context_control.new_point(request)
@@ -252,15 +236,9 @@ def h_point_use(
 ) -> PointSelectionReply:
     """Select required string label or None for the opened entry Global set.
 
-    Return {entry_name, point}, with point=None for Global. Missing label or
-    malformed wire input is INVALID_PARAMS. Owner no_entry/schema/source/I/O
+    Return {entry_name, point}, with point=None for Global. Owner no_entry/schema/source/I/O
     failures propagate without fallback and leave the old binding intact.
     Existing tabs retain their parameter capture; new tabs use this selection.
     """
-    if "label" not in params:
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "missing 'label'")
-    label = params["label"]
-    if label is not None and not isinstance(label, str):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "'label' must be a string or null")
-    point = adapter.context_control.use_point(label)
+    point = adapter.context_control.use_point(optional_str(params, "label"))
     return {"entry_name": point.entry_name, "point": point.point}

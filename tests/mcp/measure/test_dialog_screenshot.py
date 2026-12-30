@@ -48,7 +48,7 @@ def test_dialog_screenshot_delivers_only_image_content_for_png(
     stdout = StringIO()
     try:
         run_stdio_loop(
-            McpServerConfig("", "Measure test", ""),
+            McpServerConfig("Measure test", ""),
             client.tools,
             input_stream=StringIO(json.dumps(request) + "\n"),
             output_stream=stdout,

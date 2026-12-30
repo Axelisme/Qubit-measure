@@ -1,6 +1,7 @@
 """Point RPCs through real remote dispatch, context and tab owners."""
 
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from pydantic import TypeAdapter
@@ -20,6 +21,7 @@ from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._record_support import require_target
+from tests.program._profiles import load_soccfg
 
 from ._point_application import PointApplication
 
@@ -34,6 +36,22 @@ def opened_resource(info: EntryInfo) -> ResultEntry:
         result_root=info.result_path.parent,
         database_root=info.database_path.parent,
     )
+
+
+def test_readiness_follows_the_entry_the_point_and_the_board(
+    application: PointApplication,
+) -> None:
+    ready = {"entry": False, "active_context": False, "soc": False, "point": None}
+    assert application.result("state.readiness", {}) == ready
+    application.open_entry()
+    ready |= {"entry": True, "active_context": True}
+    assert application.result("state.readiness", {}) == ready
+    application.result("point.new", new_params("base"))
+    ready["point"] = "base"
+    assert application.result("state.readiness", {}) == ready
+    connection = application.controller.session_services.soc_connection
+    connection.install_soc(MagicMock(), load_soccfg())
+    assert application.result("state.readiness", {}) == ready | {"soc": True}
 
 
 @pytest.mark.parametrize("label", ["seed", None])
@@ -294,7 +312,10 @@ def test_created_binding_failure_preserves_destination_and_recovers_with_use(
     before = capture_focus(service).target
     fail = True
     with pytest.raises(RemoteError) as failure:
-        h_point_new(application.remote, new_params("retained"))
+        h_point_new(
+            application.remote,
+            new_params("retained", mode="inherit", description="", clone_from=None),
+        )
     error = failure.value
     assert error.code == ErrorCode.CONTROLLER_ERROR
     assert error.reason == "point_binding_failed"

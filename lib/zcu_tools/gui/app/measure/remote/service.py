@@ -81,7 +81,6 @@ class RemoteControlAdapter(RemoteControlServiceBase):
     ``adapter.device_control``, predictor commands through ``adapter.predictor_control``,
     and the canvas-bearing View's render reads and explicit presentation commands
     through ``adapter.render_view``.
-    ``render_view`` is None in a headless process; render handlers fail-fast then.
     """
 
     def _local_modal_open(self) -> bool:
@@ -103,7 +102,7 @@ class RemoteControlAdapter(RemoteControlServiceBase):
         controller: Controller,
         opts: ControlOptions,
         owner_scheduler: OwnerScheduler,
-        render_view: RenderView | None = None,
+        render_view: RenderView,
     ) -> None:
         super().__init__(
             controller,
@@ -136,8 +135,6 @@ class RemoteControlAdapter(RemoteControlServiceBase):
 
     def _shutdown_after_reply(self, outcome: ReplyDelivery) -> None:
         logger.info("accepted shutdown reply %s", outcome.value)
-        if self.render_view is None:
-            raise RuntimeError("accepted shutdown requires a render view")
         self.render_view.request_shutdown()
 
     def _get_bus(self):

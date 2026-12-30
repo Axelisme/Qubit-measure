@@ -40,7 +40,7 @@ def test_soc_tools_observe_gui_connection_without_hardware(
             "rpc_call",
             {
                 "method": "soc.connect",
-                "params": {"kind": "remote", "ip": "192.0.2.1", "port": 8888},
+                "params": {"ip": "192.0.2.1", "port": 8888},
             },
         )
         summary = invoke("rpc_call", {"method": "soc.info"})

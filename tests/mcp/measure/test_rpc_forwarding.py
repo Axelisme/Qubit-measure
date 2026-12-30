@@ -102,7 +102,6 @@ def test_rpc_preserves_reply_and_sends_one_request(tmp_path: Path) -> None:
             {"tab_id": "tab-1", "path": "Q1.rate"},
             {"value": 10.0},
         ),
-        ("context.labels", {}, {"labels": ["zero", "half"]}),
     ],
 )
 def test_rpc_forwards_public_queries_and_tool_backed_commands(

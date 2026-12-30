@@ -21,11 +21,14 @@ def forbid_socket_connection(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def orientation(method, params):
-    if method.startswith("state."):
-        return {"value": False}
     return {
+        "state.readiness": {
+            "entry": False,
+            "active_context": False,
+            "soc": False,
+            "point": None,
+        },
         "tab.snapshot": {"tabs": []},
-        "context.active": {"label": None},
         "device.list": {"devices": []},
         "operation.active": {"operations": []},
     }[method]

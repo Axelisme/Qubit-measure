@@ -258,7 +258,7 @@ def test_mcp_run_analyze_writeback_save_close_on_one_connection(
         assert call("tab_close", {"tab": tab_id, "discard_unsaved": True}) == {
             "closed": tab_id
         }
-        assert not fx.ctrl.run_analyze_control.has_tab(tab_id)
+        assert not fx.ctrl.tab_control.has_tab(tab_id)
     finally:
         bridge.disconnect()
 
