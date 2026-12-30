@@ -63,6 +63,7 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         scope.add_cleanup(self.hide)
         self._scope = scope
         self._actions = actions
+        self._hidden_with_page = False
         self._erase = self._button(
             "Erase (E)", "erase", lambda: actions.set_mode("erase")
         )
@@ -170,6 +171,20 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         self._width_value.setText(f"{width} px")
         self._undo.setEnabled(can_undo)
         self._redo.setEnabled(can_redo)
+
+    def set_page_active(self, *, active: bool) -> None:
+        """Hide a floating toolbar with its editor's page; restore it on return.
+
+        Call on each page change. A docked toolbar already follows its page, and
+        one the user hid stays hidden.
+        """
+        if active:
+            if self._hidden_with_page:
+                self._hidden_with_page = False
+                self.show()
+        elif self.isFloating() and not self.isHidden():
+            self._hidden_with_page = True
+            self.hide()
 
     def set_brush_enabled(self, *, enabled: bool) -> None:
         """Enable or disable Erase, Select and Width without affecting navigation."""

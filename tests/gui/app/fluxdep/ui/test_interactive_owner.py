@@ -14,8 +14,11 @@ from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._window import COLD_COMPILE_MS, SPECTRUM_CHOICE
 from tests.gui.app.fluxdep.ui.interactive._picker_window import (
+    TOOLBAR,
+    float_toolbar,
     picker_window,
     spectrum_axes,
+    toolbar_on_screen,
 )
 
 SAMPLE = "fluxdep.stage.sample"
@@ -275,3 +278,17 @@ def test_floating_detection_is_retracted_on_leaving_sample(
         assert ui.observe(object_name=DOCK).visible
         assert not ui.observe(object_name=DOCK).top_level
         assert ui.tabs("Display").current == "Signal"
+
+
+def test_floating_sample_toolbar_shows_only_on_sample(qapp, two_spectra: Controller):
+    with picker_window(two_spectra) as ui:
+        ui.click(object_name=SAMPLE)
+        _wait_picker(ui)
+        float_toolbar(ui)
+        ui.click(object_name=ALIGN)
+        assert ui.observe(object_name=ALIGN).checked
+        assert not toolbar_on_screen(ui)
+        ui.click(object_name=SAMPLE)
+        assert ui.observe(object_name=TOOLBAR).top_level
+        ui.click("Erase all")
+        assert ui.observe(object_name=STATUS).text.startswith("Points: 0")

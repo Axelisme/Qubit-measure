@@ -622,12 +622,14 @@ class FindPointsWidget(QtWidgets.QWidget):
     def set_page_active(self, *, active: bool) -> None:
         """Suspend hidden-page input and debounce, or resume the kept editor.
 
-        Return a floating Detection dock to the editor when leaving the page.
+        Return a floating Detection dock to the editor when leaving the page,
+        and hide a floating toolbar until the page returns.
         Already submitted previews can finish into the cache while hidden.
         """
         if active == self._page_active or self._scope.closed:
             return
         self._page_active = active
+        self._toolbar.set_page_active(active=active)
         if active:
             if self._detection.isHidden():
                 self._detection.show()

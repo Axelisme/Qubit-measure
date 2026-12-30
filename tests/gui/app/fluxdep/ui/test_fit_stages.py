@@ -26,10 +26,13 @@ from tests.gui.app.fluxdep._window import (
     picker_control,
 )
 from tests.gui.app.fluxdep.ui.interactive._picker_window import (
+    TOOLBAR,
     analysis_window,
+    float_toolbar,
     full_draws,
     picker_window,
     spectrum_axes,
+    toolbar_on_screen,
 )
 
 FILTER = "fluxdep.fit.stage.filter"
@@ -164,21 +167,21 @@ def test_filter_brush_covers_its_chosen_radius_and_less_data_after_zooming_in(
         _status(ui, "4/4")
 
 
-def test_floating_filter_toolbar_works_and_closes_with_the_window(
+def test_floating_filter_toolbar_shows_only_on_filter_and_closes_with_the_window(
     qapp, cross_controller: Controller
 ):
-    tools = "fluxdep.picker.tools"
-    with analysis_window(cross_controller) as window:
-        ui = ComponentDriver(window)
+    with picker_window(cross_controller) as ui:
         _fit(ui)
-        bounds = ui.observe(object_name=tools).bounds
-        assert bounds is not None and not ui.observe(object_name=tools).top_level
-        x, y, _, height = bounds
-        grip = (x + 7, y + height // 2)
-        with ui.hold_at(*grip) as move:
-            move((grip[0] + 33, grip[1]))
-            move((grip[0] + 300, grip[1] + 300))
-        assert ui.observe(object_name=tools).top_level
+        float_toolbar(ui)
+        ui.click(object_name=SEARCH_STAGE)
+        assert ui.observe(object_name=SEARCH_STAGE).checked
+        assert not toolbar_on_screen(ui)
+        ui.click(object_name=FILTER)
+        assert ui.observe(object_name=TOOLBAR).top_level
+        _spectra(ui)
+        assert not toolbar_on_screen(ui)
+        _fit(ui)
+        assert ui.observe(object_name=TOOLBAR).top_level
         ui.click("Select (S)")
         assert ui.observe("Select (S)").checked
         ui.click("Erase all")
@@ -224,8 +227,7 @@ def _change_and_revisit_gray_ranges(ui: ComponentDriver) -> None:
 
 
 def _move_toolbar(ui: ComponentDriver) -> None:
-    tools = "fluxdep.picker.tools"
-    top = ui.observe(object_name=tools).bounds
+    top = ui.observe(object_name=TOOLBAR).bounds
     canvas = ui.observe(object_name=SPECTRUM).bounds
     assert top is not None and canvas is not None
     x, y, _, height = top
@@ -233,7 +235,7 @@ def _move_toolbar(ui: ComponentDriver) -> None:
     with ui.hold_at(x + 7, y + height // 2) as move:
         move((x + 33, y + height // 2))
         move((x + 33, canvas_y + canvas_h - 2))
-    bottom = ui.observe(object_name=tools).bounds
+    bottom = ui.observe(object_name=TOOLBAR).bounds
     assert bottom is not None and bottom[1] > canvas_y + canvas_h // 2
 
 

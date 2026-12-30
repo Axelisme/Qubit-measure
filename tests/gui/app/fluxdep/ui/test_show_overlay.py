@@ -100,7 +100,7 @@ def _set_upper_frequency(driver: ComponentDriver) -> None:
     )
 
 
-def test_apply_auto_limits_reference_lines_and_navigation(
+def test_show_settings_survive_edits_and_apply_only_on_request(
     fit_window: FitWindow,
 ) -> None:
     host = fit_window
@@ -127,8 +127,15 @@ def test_apply_auto_limits_reference_lines_and_navigation(
     host.stage(SHOW_STAGE)
     assert driver.text_input(object_name=_TRANSITIONS).text == "(0,2)"
     assert not driver.observe(_REFERENCE).checked
-    driver.enter_text(value="(0,1)", object_name=_TRANSITIONS, commit=False)
+
+    # A search with changed inputs brings Show back to the searched transitions.
+    host.stage(SEARCH_STAGE)
+    driver.choose_option(value="integer", object_name="fluxdep.fit.bounds_preset")
+    host.start_search()
+    host.finish_search()
+    host.stage(SHOW_STAGE)
     assert driver.text_input(object_name=_TRANSITIONS).text == "(0,1)"
+    assert not driver.observe(_REFERENCE).checked
     _set_upper_frequency(driver)
     driver.click(object_name=_APPLY)
     applied = driver.plots().axes[0]

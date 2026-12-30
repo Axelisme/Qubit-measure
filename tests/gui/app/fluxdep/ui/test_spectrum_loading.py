@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QFileDialog
 from zcu_tools.datafile import Axis, load, save
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -12,8 +13,7 @@ from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests._lab import synthetic_lab
-from tests.gui._user_input import ComponentDriver
-from tests.gui._user_input.menus import deliver_file_choice
+from tests.gui._user_input import ComponentDriver, deliver_file_choice
 from tests.gui.app.analysis_project._native import native_spectrum_file
 from tests.gui.app.fluxdep._window import SPECTRUM_CHOICE, close_discarding_changes
 
@@ -106,12 +106,15 @@ def test_bad_file_shows_reason_and_replacement_restores_preview(
     (tmp_path / "broken.h5").write_bytes(b"not HDF5")
     native_spectrum_file(tmp_path / "readable.h5", None)
     dialog = _open(window)
+    _file(dialog, Path("readable.h5"))
+    assert dialog.observe("OK").enabled
     _file(dialog, Path("broken.h5"))
     error = dialog.observe(object_name=_ERROR)
     assert error.visible and "file signature" in error.text
     assert not dialog.observe("OK").enabled
     assert not dialog.observe(object_name="native_variable").enabled
     assert not dialog.observe(object_name="native_device_axis").enabled
+    assert not dialog.observe(object_name=_DEVICE).enabled
 
     _file(dialog, Path("readable.h5"))
     assert dialog.observe(object_name=_ERROR).text == ""
@@ -273,6 +276,54 @@ def test_folder_skip_and_type_defaults_survive_reopening(
     dialog = _open(window)
     assert dialog.observe(object_name="load.position").text == "2 / 3"
     assert dialog.observe(object_name=_TYPE).text == "OneTone"
+
+
+def test_typed_folder_lists_nested_files_and_opens_every_format_without_skip(
+    window: ComponentDriver,
+    tmp_path: Path,
+    write_spectrum: Callable[[str, np.ndarray, str], Path],
+) -> None:
+    runs = tmp_path / "runs"
+    (runs / "a-group").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    native_spectrum_file(outside / "linked.h5", None, experiment="synthetic/one")
+    (runs / "0-link").symlink_to(outside, target_is_directory=True)
+    (runs / "0-note.txt").touch()
+    nested = native_spectrum_file(
+        runs / "a-group" / "one.H5",
+        None,
+        experiment="synthetic/one",
+        point="q1",
+        started_at="2026-12-15T12:00:00+00:00",
+    )
+    save(runs / "b-no-metadata.h5", replace(load(nested), docs={}))
+    labber = write_spectrum("runs/c-labber", np.array([[1j, 2j], [3j, 4j]]), "labber")
+
+    dialog = _open(window)
+    dialog.enter_text(value="runs", object_name=_FILE, commit=False)
+    dialog.press_key(Qt.Key.Key_Tab, object_name=_FILE)
+    assert dialog.observe(object_name="load.position").text == "1 / 3"
+    assert dialog.text_input(object_name=_FILE).text == str(nested)
+    assert (
+        dialog.observe(object_name="load.info").text
+        == "synthetic/one · point q1 · started 2026-12-15T12:00:00+00:00"
+    )
+    dialog.click("▶")
+    assert dialog.observe(object_name="load.position").text == "1 / 3"
+    dialog.click("Skip other experiments")
+    dialog.click("▶")
+    assert dialog.observe(object_name="load.position").text == "2 / 3"
+    assert dialog.observe(object_name=_TYPE).text == "TwoTone"
+    assert dialog.observe("OK").enabled
+    dialog.click("▶")
+    assert dialog.text_input(object_name=_FILE).text == str(labber)
+    assert "frequency (Hz)" in dialog.observe(object_name="load.info").text
+    assert dialog.observe(object_name="load.axes").enabled
+    assert dialog.observe("OK").enabled
+    dialog.click("◀")
+    assert dialog.observe(object_name="load.position").text == "2 / 3"
+    assert not dialog.observe(object_name="load.axes").enabled
 
 
 def test_device_choices_include_used_and_snapshot_names_and_allow_typing(

@@ -11,6 +11,8 @@ from tests.gui._observations import PlotAxesObservation
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import COLD_COMPILE_MS, close_discarding_changes
 
+TOOLBAR = "fluxdep.picker.tools"
+
 
 @contextmanager
 def picker_window(controller: Controller) -> Generator[ComponentDriver]:
@@ -54,6 +56,23 @@ def full_draws(canvas: FigureCanvasQTAgg) -> Generator[list[bool]]:
         yield draws
     finally:
         canvas.mpl_disconnect(cid)
+
+
+def float_toolbar(ui: ComponentDriver) -> None:
+    """Drag the editor's docked toolbar by its grip into its own window."""
+    bounds = ui.observe(object_name=TOOLBAR).bounds
+    assert bounds is not None and not ui.observe(object_name=TOOLBAR).top_level
+    x, y, _, height = bounds
+    grip = (x + 7, y + height // 2)
+    with ui.hold_at(*grip) as move:
+        move((grip[0] + 33, grip[1]))
+        move((grip[0] + 300, grip[1] + 300))
+    assert ui.observe(object_name=TOOLBAR).top_level
+
+
+def toolbar_on_screen(ui: ComponentDriver) -> bool:
+    """Whether any brush toolbar is visible, docked or floating."""
+    return any(w.object_name == TOOLBAR for w in ui.visible().widgets)
 
 
 def spectrum_axes(ui: ComponentDriver) -> PlotAxesObservation:
