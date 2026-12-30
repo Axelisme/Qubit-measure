@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 from zcu_tools.cfg_model import ArbWaveformCfg, CZGateSpec, PulseSpec
 from zcu_tools.gui.app.measure.writeback import (
     ModuleWriteback,
     ParameterWriteback,
     RecordWriteback,
+    Submission,
     WritebackEdit,
-    WritebackSelection,
     WritebackService,
-    WritebackWritten,
+    WrittenItem,
 )
+from zcu_tools.gui.app.measure.writeback.contracts import WritebackDestination
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.form_adapter import LogicalEdit
 from zcu_tools.gui.session.library_entry import LibraryEntryInvalid, ModuleEntryForm
@@ -21,6 +24,8 @@ from zcu_tools.resources.entry.ledger_models import JsonObject
 
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._record_support import require_target
+
+from ._submit import apply_items, submit
 
 PULSE = "Q1.tuned"
 WAVEFORM = "Q1.flat"
@@ -57,11 +62,11 @@ def test_proposal_initial_selection_and_note_survive_manual_review(session, kind
     (item,) = draft.preview()
     assert not item.selected
     assert item.note == "Fit needs manual review"
-    assert draft.apply()["applied_ids"] == []
+    assert apply_items(service, draft) == []
     draft.edit(item.session_id, selected=True)
     assert item.selected
     assert not original.selected
-    assert draft.apply()["applied_ids"] == [item.session_id]
+    assert apply_items(service, draft) == [item.session_id]
     assert item.note == "Fit needs manual review"
     assert draft.get_all_applied() == {item.session_id: True}
     draft.edit(item.session_id, selected=False)
@@ -107,7 +112,7 @@ def test_drafts_keep_ordered_entries_forms_and_applied_state_independent(session
     assert first.run_id == second.run_id == "fixed-run"
     assert first.experiment_name == second.experiment_name == "synthetic/independent"
     assert second.get_summaries("param-1")[1] == "list[2]"
-    assert first.apply(item_ids=("ml-1",))["applied_ids"] == ["ml-1"]
+    assert apply_items(service, first, ("ml-1",)) == ["ml-1"]
     first_written = capture_focus(control).library.module_spec(PULSE)
     assert isinstance(first_written, PulseSpec)
     assert first_written.gain == 0.5
@@ -118,31 +123,10 @@ def test_drafts_keep_ordered_entries_forms_and_applied_state_independent(session
         "record-1": False,
     }
     first.teardown()
-    assert second.apply(item_ids=("ml-1",))["applied_ids"] == ["ml-1"]
+    assert apply_items(service, second, ("ml-1",)) == ["ml-1"]
     second_written = capture_focus(control).library.module_spec(PULSE)
     assert isinstance(second_written, PulseSpec)
     assert second_written.gain == 0.2
-
-
-@pytest.mark.parametrize("bad_ids", [("missing",), ("param-1", "param-1")])
-def test_repeated_draft_precedes_bad_ids_without_any_write(session, bad_ids):
-    entry, control, service = session
-    draft = service.create_draft(
-        [ParameterWriteback("general.ext.value", "fit", 5.0)],
-        parameters=capture_focus(control),
-        experiment_name="synthetic",
-    )
-    before = entry.ledger.events()
-    with pytest.raises(InvalidInputError, match="Repeated captured writeback draft"):
-        service.accept_drafts(
-            (
-                WritebackSelection(draft, ("param-1",)),
-                WritebackSelection(draft, bad_ids),
-            )
-        )
-    assert entry.ledger.events() == before
-    assert not capture_focus(control).lookup("general.ext.value").present
-    assert draft.get_all_applied() == {"param-1": False}
 
 
 @pytest.mark.parametrize("foreign", [False, True])
@@ -159,7 +143,7 @@ def test_acceptance_rejects_closed_or_foreign_draft_before_writing(session, fore
     expected = InvalidInputError if foreign else FailedPreconditionError
     message = "unknown writeback draft" if foreign else "torn down"
     with pytest.raises(expected, match=message):
-        service.accept_drafts((WritebackSelection(draft, ("param-1",)),))
+        submit(service, draft, ("param-1",))
     assert entry.ledger.events() == before
     assert not capture_focus(control).lookup("general.ext.value").present
 
@@ -180,7 +164,7 @@ def test_record_append_preserves_adapter_json_without_coordinate_policy(session)
     (item,) = draft.preview()
     assert isinstance(item, RecordWriteback)
     assert item.record == record
-    draft.apply()
+    apply_items(service, draft)
     rows = entry.records("Q1").read().to_dict(orient="records")
     assert len(rows) == 1
     assert rows[0] == record | {
@@ -221,7 +205,7 @@ def test_default_proposal_selection_and_optional_note(session):
         selected=True,
     )
     assert row.note == "Check fit"
-    assert review.apply()["applied_ids"] == ["param-1"]
+    assert apply_items(service, review) == ["param-1"]
     assert capture_focus(control).value("general.ext.edited") == 7.0
     assert row.note == "Check fit"
     fresh = service.create_draft(
@@ -257,7 +241,7 @@ def test_cz_module_writeback_accepts_and_persists_a_gate(
         parameters=captured,
         experiment_name="synthetic",
     )
-    assert draft.apply()["applied_ids"] == ["ml-1"]
+    assert apply_items(service, draft) == ["ml-1"]
     assert capture_focus(control).library.module_spec("Q1.cz") == gate
 
 
@@ -324,7 +308,7 @@ def test_module_form_edits_apply_the_edited_spec_and_keep_child_keys(session):
         },
     )
     control.set_parameter(require_target(capture), "general.ext.flux_value", 8.0)
-    assert draft.apply()["applied_ids"] == ["ml-1"]
+    assert apply_items(service, draft) == ["ml-1"]
     written = capture_focus(control).library.module_spec(PULSE)
     assert isinstance(written, PulseSpec)
     assert written.waveform == WAVEFORM
@@ -343,7 +327,7 @@ def test_invalid_module_edit_rejects_apply_with_field_paths(session):
     draft.edit("ml-1", edits={("gain",): "bad"})
     count = len(entry.ledger.events())
     with pytest.raises(LibraryEntryInvalid, match="gain") as error:
-        draft.apply()
+        submit(service, draft)
     assert set(error.value.errors.messages) == {("gain",)}
     with pytest.raises(LibraryEntryInvalid):
         draft.preview_values()
@@ -384,12 +368,20 @@ def test_parameter_draft_installs_boolean_over_number(session):
         parameters=capture_focus(control),
         experiment_name="test/writeback",
     )
-    draft.apply()
+    apply_items(service, draft)
 
-    assert draft.edit_item_draft("param-1", [LogicalEdit((), True)]) == (True, None)
+    changes = []
+    edit = partial(
+        draft.edit_item_draft,
+        "param-1",
+        [LogicalEdit((), True)],
+        on_change=lambda: changes.append(draft.get_all_applied()),
+    )
+    assert edit() == (True, None)
     assert draft.preview_values()["param-1"].proposed is True
     assert draft.get_all_applied() == {"param-1": False}
-    assert draft.edit_item_draft("param-1", [LogicalEdit((), True)]) == (False, None)
+    assert edit() == (False, None)
+    assert changes == [{"param-1": False}]
 
 
 def test_context_free_module_draft_is_listed_but_not_editable(session):
@@ -413,7 +405,7 @@ def test_item_form_is_the_shared_draft_and_its_changes_mark_unapplied(session):
         parameters=capture_focus(control),
         experiment_name="test/writeback",
     )
-    draft.apply()
+    apply_items(service, draft)
     assert draft.get_all_applied() == {"ml-1": True}
     form = draft.get_item_form("ml-1")
     assert isinstance(form, ModuleEntryForm)
@@ -436,7 +428,7 @@ def test_apply_keeps_the_arb_key_loaded_in_the_module_proposal(session):
         experiment_name="test/writeback",
     )
 
-    assert draft.apply()["applied_ids"] == ["ml-1"]
+    assert apply_items(service, draft) == ["ml-1"]
     saved = capture_focus(control).library.entry_value(PULSE, kind="module")
     assert saved["waveform"] == {"style": "arb", "data": "opt_v3"}
 
@@ -454,13 +446,13 @@ def test_arb_names_are_captured_when_the_draft_is_created(session):
         experiment_name="test/writeback",
     )
     names[:] = ["second"]
-    draft.edit("ml-1", edits={("waveform", "module", "data"): "other"})
+    draft.edit("ml-1", edits={("waveform", "data"): "other"})
     proposed = draft.preview_values()["ml-1"].proposed
     assert isinstance(proposed, dict) and proposed["waveform"]["data"] == "other"
-    draft.edit("ml-1", edits={("waveform", "module", "data"): "second"})
+    draft.edit("ml-1", edits={("waveform", "data"): "second"})
     with pytest.raises(LibraryEntryInvalid) as error:
         draft.preview_values()
-    assert set(error.value.errors.messages) == {("waveform", "module", "data")}
+    assert set(error.value.errors.messages) == {("waveform", "data")}
 
 
 def test_ordered_write_rejects_invalid_module_before_context_apply(session):
@@ -472,8 +464,11 @@ def test_ordered_write_rejects_invalid_module_before_context_apply(session):
     )
     count = len(entry.ledger.events())
     with pytest.raises(LibraryEntryInvalid, match="gain"):
-        draft.writeback_write(
-            (WritebackEdit("ml-1", edits=(LogicalEdit(("gain",), "invalid"),)),)
+        submit(
+            service,
+            draft,
+            ("ml-1",),
+            WritebackEdit("ml-1", edits=(LogicalEdit(("gain",), "invalid"),)),
         )
     assert len(entry.ledger.events()) == count
     assert PULSE not in capture_focus(control).library.module_keys()
@@ -491,18 +486,24 @@ def test_ordered_module_write_returns_spec_values(session):
         parameters=capture_focus(control),
         experiment_name="test/writeback",
     )
-    result = draft.writeback_write(
-        (WritebackEdit("ml-1", edits=(LogicalEdit(("gain",), 0.7),)),)
+    result = submit(
+        service,
+        draft,
+        ("ml-1",),
+        WritebackEdit("ml-1", edits=(LogicalEdit(("gain",), 0.7),)),
     )
-    assert result == [
-        WritebackWritten(
-            "ml-1",
-            "module",
-            PULSE,
-            pulse_proposal().model_dump(mode="python"),
-            pulse_proposal(gain=0.7).model_dump(mode="python"),
+    assert result == Submission(
+        (
+            WrittenItem(
+                "analysis",
+                "ml-1",
+                "module",
+                PULSE,
+                pulse_proposal(gain=0.7).model_dump(mode="python"),
+                {"entry_name": "entry", "point": "a"},
+            ),
         )
-    ]
+    )
 
 
 def test_apply_shared_flow_keeps_gui_selection_edits_and_failure_prefix(session):
@@ -525,8 +526,9 @@ def test_apply_shared_flow_keeps_gui_selection_edits_and_failure_prefix(session)
     draft.edit("param-1", target_name="general.ext.tuned", proposed_value=3.0)
     draft.edit("param-3", selected=False)
     draft.edit("ml-1", edits={("gain",): 0.25})
-    with pytest.raises(ValueError, match="description"):
-        draft.apply()
+    result = submit(service, draft)
+    assert result.items == ()
+    assert result.error is not None and "description" in result.error
     event = entry.ledger.events()[-1]
     assert draft.get_all_applied() == {
         "ml-1": False,
@@ -615,7 +617,7 @@ def test_applied_state_follows_successful_writes_and_content_edits(session):
     )
     assert draft.get_all_applied() == {"param-1": False, "param-2": False}
     draft.edit("param-2", selected=False)
-    draft.apply()
+    apply_items(service, draft)
     assert draft.get_all_applied() == {"param-1": True, "param-2": False}
     draft.edit("param-1", selected=False)
     assert draft.get_all_applied()["param-1"] is True
@@ -637,7 +639,7 @@ def test_duplicate_selected_destination_is_rejected_before_write(session):
     )
     count = len(entry.ledger.events())
     with pytest.raises(InvalidInputError, match="duplicate writeback destination"):
-        draft.apply()
+        submit(service, draft)
     assert len(entry.ledger.events()) == count
     assert not capture_focus(control).lookup("general.ext.same").present
     assert draft.get_all_applied() == {"param-1": False, "param-2": False}
@@ -650,11 +652,11 @@ def test_failed_and_empty_apply_do_not_mark_items_applied(session):
         parameters=capture_focus(control),
         experiment_name="test/writeback",
     )
-    with pytest.raises(ValueError, match="description"):
-        draft.apply()
+    error = submit(service, draft).error
+    assert error is not None and "description" in error
     assert draft.get_all_applied() == {"param-1": False}
     draft.edit("param-1", selected=False)
-    assert draft.apply()["applied_ids"] == []
+    assert apply_items(service, draft) == []
     assert draft.get_all_applied() == {"param-1": False}
 
 
@@ -670,7 +672,7 @@ def test_explicit_apply_ignores_selection_without_changing_checkboxes(session):
     )
     draft.edit("param-1", selected=False)
     selection = [item.selected for item in draft.items]
-    assert draft.apply(item_ids=("param-1",))["applied_ids"] == ["param-1"]
+    assert apply_items(service, draft, ("param-1",)) == ["param-1"]
     current = capture_focus(control)
     assert current.value("general.ext.a") == 1.0
     assert not current.lookup("general.ext.b").present
@@ -678,8 +680,17 @@ def test_explicit_apply_ignores_selection_without_changing_checkboxes(session):
     assert draft.get_all_applied() == {"param-1": True, "param-2": False}
 
 
-@pytest.mark.parametrize("item_ids", [("param-1", "missing"), ("param-1", "param-1")])
-def test_explicit_apply_rejects_invalid_ids_before_any_write(session, item_ids):
+@pytest.mark.parametrize(
+    ("item_ids", "edited"),
+    [
+        (("param-1", "missing"), ()),
+        (("param-1", "param-1"), ()),
+        ((), ("param-1",)),
+        (None, ("param-1",)),
+        (("param-1",), ("param-1", "param-1")),
+    ],
+)
+def test_submit_rejects_invalid_ids_before_any_edit_or_write(session, item_ids, edited):
     entry, control, service = session
     draft = service.create_draft(
         [ParameterWriteback("general.ext.a", "d", proposed_value=1.0)],
@@ -688,7 +699,13 @@ def test_explicit_apply_rejects_invalid_ids_before_any_write(session, item_ids):
     )
     count = len(entry.ledger.events())
     with pytest.raises(InvalidInputError):
-        draft.apply(item_ids=item_ids)
+        submit(
+            service,
+            draft,
+            item_ids,
+            *(WritebackEdit(item, proposed_value=9.0) for item in edited),
+        )
+    assert draft.preview_values()["param-1"].proposed == 1.0
     assert len(entry.ledger.events()) == count
     assert not capture_focus(control).lookup("general.ext.a").present
     assert draft.get_all_applied() == {"param-1": False}
@@ -702,7 +719,7 @@ def test_explicit_empty_apply_does_not_fall_back_to_selected_items(session):
         experiment_name="test/writeback",
     )
     count = len(entry.ledger.events())
-    assert draft.apply(item_ids=())["applied_ids"] == []
+    assert apply_items(service, draft, ()) == []
     assert len(entry.ledger.events()) == count
     assert not capture_focus(control).lookup("general.ext.a").present
     assert draft.get_all_applied() == {"param-1": False}
@@ -710,11 +727,6 @@ def test_explicit_empty_apply_does_not_fall_back_to_selected_items(session):
 
 def test_ordered_write_returns_actual_values_and_leaves_selection_alone(session):
     _entry, control, service = session
-    control.set_parameter(
-        require_target(capture_focus(control)),
-        "general.ext.dest",
-        [1],
-    )
     draft = service.create_draft(
         [
             ParameterWriteback("general.ext.a", "d", proposed_value=2),
@@ -724,16 +736,15 @@ def test_ordered_write_returns_actual_values_and_leaves_selection_alone(session)
         experiment_name="test/writeback",
     )
     draft.edit("param-1", selected=False)
-    result = draft.writeback_write(
-        (
-            WritebackEdit(
-                "param-1", target_name="general.ext.dest", proposed_value=None
-            ),
-        ),
+    result = submit(
+        service,
+        draft,
+        ("param-1",),
+        WritebackEdit("param-1", target_name="general.ext.dest", proposed_value=None),
     )
-    assert result == [
-        WritebackWritten("param-1", "parameter", "general.ext.dest", [1], None)
-    ]
+    destination = WritebackDestination(entry_name="entry", point="a")
+    row = ("param-1", "parameter", "general.ext.dest", None, destination)
+    assert result.items == (WrittenItem("analysis", *row),)
     current = capture_focus(control)
     assert current.value("general.ext.dest") is None
     assert not current.lookup("general.ext.b").present
@@ -741,7 +752,7 @@ def test_ordered_write_returns_actual_values_and_leaves_selection_alone(session)
     assert draft.get_all_applied() == {"param-1": True, "param-2": False}
 
 
-def test_ordered_write_stops_on_unknown_item_and_preserves_draft_prefix(session):
+def test_refused_edit_keeps_earlier_edits_and_writes_nothing(session):
     entry, control, service = session
     draft = service.create_draft(
         [
@@ -753,12 +764,12 @@ def test_ordered_write_stops_on_unknown_item_and_preserves_draft_prefix(session)
     )
     count = len(entry.ledger.events())
     with pytest.raises(InvalidInputError):
-        draft.writeback_write(
-            (
-                WritebackEdit("param-1", proposed_value=11),
-                WritebackEdit("missing"),
-                WritebackEdit("param-2", proposed_value=22),
-            ),
+        submit(
+            service,
+            draft,
+            ("param-1", "param-2"),
+            WritebackEdit("param-1", proposed_value=11),
+            WritebackEdit("param-2", edits=()),
         )
     values = []
     for item in draft.items:

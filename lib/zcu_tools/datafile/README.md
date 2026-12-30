@@ -124,7 +124,7 @@ with TemporaryDirectory() as directory:
 
 [`read_labber`](labber_container.py) 回 [`container_models.Container`](container_models.py) 與 `LabberMetadata`，軸按 NumPy 順序，`groups/labber` 保留原子樹與 timestamps。它和 [`load_grouped_labber_data`](grouped.py) 都按 identity 回各片二維資料，不重組三維。
 
-要讀各 log 的 metadata、per-trace timestamps 和 Labber 內軸優先的順序，見 [`load_labber_data`、`load_labber_logs`](labber_reader.py) 及 grouped reader。它們不猜實驗語意或換單位。歷史 Instrument config 由 [storage migration](../../../migrations/storage_migration/README.md) 讀取；未知 comment keys、缺 cfg 與無 envelope 的處理見 [遷移的 Labber comment decoder](../../../migrations/storage_migration/labber_comment.py)。
+要讀各 log 的 metadata、per-trace timestamps 和 Labber 內軸優先的順序，見 [`load_labber_data`、`load_labber_logs`](labber_reader.py) 及 grouped reader。它們不猜實驗語意或換單位。歷史 Instrument config 曾由 [storage migration](../../../docs/storage-migration.md) 讀取；未知 comment keys、缺 cfg 與無 envelope 的處理見 遷移的 Labber comment decoder（`c8cde6520:migrations/storage_migration/labber_comment.py`）。
 
 ## 檔名與保存責任
 

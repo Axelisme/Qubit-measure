@@ -9,7 +9,6 @@ from zcu_lab.v2.support.measure.readout_ranges import (
     auto_gain_range,
     auto_initial_values,
     auto_length_range,
-    readout_fallback_seed_metadata,
 )
 
 from .core import ReadoutTuneAutoCfg
@@ -42,4 +41,4 @@ def make_form(ctx: FormContext) -> Form[ReadoutTuneAutoCfg]:
             "max_iterations": 8,
             "confirm_reps": 9 * reps,
         },
-    ).with_seed_metadata(readout_fallback_seed_metadata(gain=gain, length=length))
+    )

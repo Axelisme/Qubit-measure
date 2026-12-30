@@ -6,8 +6,15 @@ import numpy as np
 import pytest
 from zcu_tools.cfg_model import ArbWaveformCfg as CoreArbWaveformCfg
 from zcu_tools.cfg_model import Slot
+from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabFormSources
 from zcu_tools.gui.form import FormEnv, FormErrors, FormState
-from zcu_tools.gui.form_adapter import Form
+from zcu_tools.gui.form_adapter import (
+    Form,
+    LogicalSelection,
+    LogicalSource,
+    apply_ops,
+    read_field,
+)
 from zcu_tools.program.v2.modules.waveform import (
     ArbWaveformCfg,
     CosineWaveformCfg,
@@ -37,23 +44,36 @@ def test_standalone_envelopes_filter_sources_and_materialize_independently() -> 
     ]
     form = envelope_form()
     state = FormState(form.default_input(env))
-    selected = form.prepare_logical_selection(state.input, ("first",), "Q.shaped", env)
-    mixed = form.prepare_logical_selection(
-        selected.input, ("second",), "Inline: cosine", env
-    )
-    state = FormState(mixed.input)
+    ops = [
+        LogicalSelection(("first",), "Q.shaped"),
+        LogicalSelection(("second",), "Inline: cosine"),
+    ]
+    apply_ops(state, ops, env)
     result = state.result(env)
     assert not isinstance(result, FormErrors), result
     cfg = form.to_cfg(result, env)
     assert not isinstance(cfg, FormErrors), cfg
     assert cfg.first == GaussWaveformCfg(length=0.48, sigma=0.08)
     assert cfg.second == CosineWaveformCfg(length=0.48)
-    copied = form.prepare_logical_command(state.input, ("first",), "to_inline", env)
-    observation = form.read_module(copied.input, ("first",), env)
-    assert not isinstance(observation, FormErrors), observation
-    assert observation.mode == "inline"
-    assert observation.value["style"] == "gauss"
-    assert observation.value["sigma"] == 0.08
+    state.run_command(("first",), "to_inline", env)
+    sigma = read_field(state.input, ("first", "sigma"), env)
+    assert not sigma.readonly and sigma.value == 0.08
+
+
+def test_fields_below_a_standalone_waveform_reference_read_from_the_library() -> None:
+    resource = TabFormResource(
+        lambda _ctx: Form(EnvelopePlan, {}),
+        capture=lambda: TabFormSources(envelope_env()),
+        mutation_allowed=lambda: True,
+    )
+    resource.apply_draft_ops([LogicalSelection(("first",), "Q.shaped")])
+    sigma = resource.read_recipe_field(("first", "sigma"))
+    assert sigma.value == 0.08 and sigma.readonly and not sigma.input_present
+    assert sigma.source == LogicalSource(("first",), "Q.shaped", "waveform", ("sigma",))
+    assert "sigma" in [
+        field.name
+        for field in resource.read_recipe_field(("first",)).description.children
+    ]
 
 
 @pytest.mark.parametrize("copy", [False, True])
@@ -72,9 +92,9 @@ def test_standalone_waveform_slot_uses_captured_family(copy: bool) -> None:
     cfg = form.to_cfg(result, env)
     assert not isinstance(cfg, FormErrors), cfg
     assert cfg.first == cfg.second == GaussWaveformCfg(length=0.48, sigma=0.08)
-    observed = form.read_module(state.input, ("first",), env)
-    assert not isinstance(observed, FormErrors), observed
-    assert observed.mode == ("inline" if copy else "key")
+    first = state.input.data["first"]
+    assert isinstance(first, dict)
+    assert first["style"] == ("gauss" if copy else "ref")
 
 
 def test_standalone_arb_materializes_path_from_fixed_asset_capture(

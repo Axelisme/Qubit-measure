@@ -14,7 +14,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -34,7 +33,6 @@ from zcu_lab.v2.support.measure.mux_results import MuxSummaryFailure
 class MuxTwotoneSpectrumInputs(RecipeInputs):
     """Omitted Form inputs retain values; null clears them; overrides apply last."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     participants: list[StrictInt] | None | Keep = Field(
@@ -104,9 +102,7 @@ async def mux_twotone_spectrum(
     Save raw and completed artifacts after Run, including expected fit failures.
     Operation errors propagate without rolling back earlier edits or saves.
     """
-    tab = session.open_tab(
-        "mux/twotone_spectrum", target={"mux": inputs.target}, reuse=inputs.reuse_tab_id
-    )
+    tab = session.open_tab("mux/twotone_spectrum", reuse=inputs.reuse_tab_id)
     tab.set("participants", inputs.participants)
     if not isinstance(inputs.sweeps, Keep):
         input_tones = tab.read("tones").value

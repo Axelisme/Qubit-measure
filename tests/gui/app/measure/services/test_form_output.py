@@ -57,7 +57,7 @@ def test_form_output_is_forwarded_without_rebuilding() -> None:
         guide=None,
     )
 
-    def capture(_aliases: object) -> TabFormSources:
+    def capture() -> TabFormSources:
         captures.append("capture")
         return TabFormSources(FormEnv(parameters=parameters))
 

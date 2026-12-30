@@ -7,9 +7,7 @@ from zcu_tools.gui.form_adapter import (
     DraftOp,
     LogicalEdit,
     LogicalEditError,
-    prepare_ops,
 )
-from zcu_tools.gui.session.library_entry import ModuleEntryForm
 from zcu_tools.gui.session.types import DocumentSetCapture
 
 from .assets import proposed_arb_summary
@@ -38,39 +36,24 @@ def snapshot_item_value(item: WritebackItem) -> WritebackValueDraft:
     raise TypeError(f"Unsupported root writeback value: {type(item).__name__}")
 
 
-def apply_module_ops(form: ModuleEntryForm, ops: Sequence[DraftOp]) -> bool:
-    """Install one ordered Spec-path batch in an already admitted module Form.
+def read_parameter_ops(
+    value: object, ops: Sequence[DraftOp]
+) -> tuple[object, LogicalEditError | None]:
+    """Return the value after the accepted ops, and the refusal that stopped them.
 
-    A structural refusal raises before installation. Ordinary invalid input stays
-    authored. Returns whether input changed; does not validate for submission.
-    """
-    candidate = prepare_ops(form.state.input, ops, form.env)
-    if candidate.changed:
-        form.state.install_input(candidate.input)
-    return candidate.changed
-
-
-def prepare_parameter_value(value: object, ops: Sequence[DraftOp]) -> object:
-    """Return the replacement value after checking every op, or value for no ops.
-
-    A parameter accepts only value ops at (). Any other path or action raises a
-    LogicalEditError identifying the operation. Nothing is changed here.
+    A parameter accepts only value ops at (). The refusal identifies the first
+    op with another path or action, or is None. Nothing is changed here.
     """
     for index, op in enumerate(ops):
-        if op.path:
-            raise LogicalEditError(
-                "Parameter draft has only a root path",
-                reason_code="form_path",
+        if op.path or not isinstance(op, LogicalEdit):
+            refusal = LogicalEditError(
+                "Parameter draft accepts only value ops at its root path",
+                reason_code="form_path" if op.path else "form_option",
                 path=op.path,
-            ).at_op(index, op.path)
-        if not isinstance(op, LogicalEdit):
-            raise LogicalEditError(
-                "Parameter draft accepts only value ops",
-                reason_code="form_option",
-                path=op.path,
-            ).at_op(index, op.path)
+            )
+            return value, refusal.at_op(index, op.path, len(ops))
         value = op.value
-    return value
+    return value, None
 
 
 def capture_summaries(

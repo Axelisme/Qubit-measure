@@ -27,7 +27,6 @@ async def two_qubit_conditional_spectroscopy_heralded(
     """
     tab = session.open_tab(
         "two_qubit/conditional_spectroscopy_heralded",
-        target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
     tab.set("gain_scale", inputs.gain_scale)

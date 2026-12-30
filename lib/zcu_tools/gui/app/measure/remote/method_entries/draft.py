@@ -33,7 +33,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             5.0,
             "Read authored input, ordinary leaf values, and errors at a logical "
-            "path. Only tab cfg has diagnostics. Omit path for the root.",
+            "path. Omit path for the root.",
             (_TARGET, _READ_PATH),
             readonly=True,
         ),
@@ -56,7 +56,9 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "draft:h_draft_edit",
         MethodSpec(
             5.0,
-            "Install ordered value, select, or command operations atomically. "
+            "Install ordered value, select, or command operations. The first "
+            "refused one stops the list; those before it stay in the draft and the "
+            "error names its index. "
             "Ordinary invalid values remain; returns changed and full errors.",
             (
                 _TARGET,

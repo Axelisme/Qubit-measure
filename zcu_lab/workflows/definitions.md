@@ -44,14 +44,6 @@ Echo 的 detune_ratio 預設 0.1，零選純 decay，非零選 fringe；requeste
 Pi2 使用所選 Rabi 模式的 fitted pulse，不取 pi duration 或 gain 除以二。Len 模式使用 phase-aware fitted duration 與相同 gain。Amp 模式使用相同固定長度與獨立 fitted pi/2 gain。
 T1 的 native cfg 由 `coherence_fluxdep.stages.t1` 建立，T2 的 cfg 科學 helper 暫留 `coherence_fluxdep.t2`。純資料 plan/point carrier 不代表 standalone workflow 入口。
 
-### Coherence stage 硬體時間估計契約
-
-頻率、LenRabi、AmpRabi、T1、Echo、Ramsey、readout 優化與 singleshot GE 各有一個估計函式。函式與該 stage 的 cfg builder 放在同檔，讀同一組設定。Lifetime guess 由呼叫端傳入，估計函式不讀 history。每個函式回傳 `float` 秒數，一個 flux 點的總成本由呼叫端相加。
-
-估計只算 shot 時間，使用 [program 的 `shot_time_s` 契約](../../lib/zcu_tools/program/README.md#shot-time)，不另寫公式。它不計 acquire 固定開銷或 flux ramp。名義假設是執行滿 rounds，無重試、無 early stop，也不計頻率加寬或多候選的額外量測。因此估計值不是實際 wall time 的保證。
-
-2026-10-26，使用者對成本範圍裁決：「我想说 acquire 应该不是成本的主要成分。那就不考虑它存在好了。 Flas 的 ramp 也不是主要的， 也不考虑好了。」總結確認：「确认」。
-
 ## 獨立校準與 point
 
 共用 calibration 的 `rabi_mode` 預設 `len_then_amp`，也可選 `amp_only` 或 `len_only`。

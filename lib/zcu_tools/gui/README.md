@@ -16,9 +16,9 @@
 
 ## Owner-loop execution (`session/adapters/`)
 
-按 [ADR-0088〈OwnerScheduler port〉](../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)交付背景終局。Qt 背景執行器以自己的 queued signals 投遞。一般 Qt owner scheduling 用 [`QtOwnerScheduler`](session/adapters/qt_owner_scheduler.py)；headless 用須由 owner pump 的 [`ManualOwnerScheduler`](session/adapters/manual_owner_scheduler.py)。兩種 executor 都將 `Exception` 或 `KeyboardInterrupt` 交回 owner，不將例外自動當取消。
+按 [ADR-0088〈OwnerScheduler port〉](../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)交付背景終局。Qt 背景執行器以自己的 queued signals 投遞。一般 Qt owner scheduling 用 [`QtOwnerScheduler`](session/adapters/qt_owner_scheduler.py)；沒有 Qt event loop 的 owner 用須由 owner pump 的 [`ManualOwnerScheduler`](session/adapters/manual_owner_scheduler.py)。背景執行器將 `Exception` 或 `KeyboardInterrupt` 交回 owner，不將例外自動當取消。
 
-[Headless `quiesce()`](session/adapters/thread_pool_background.py) 停止新工作並等待 worker 與 owner delivery；若在 owner 執行緒呼叫且只剩 queued delivery，回 False，先 pump 再重試。[Qt `quiesce()`](session/adapters/qt_background.py) 可重複 drain；terminal shutdown 先 `stop_accepting()` 再取消和 drain。停止接收後，兩者的 `submit` 立即拋 `BackgroundAdmissionClosedError`，不排 worker 或 callback。Session services 借 `submit` port，不維護第二份 admission 狀態。
+[`BackgroundRunner.quiesce()`](session/adapters/qt_background.py) 在 owner 執行緒等待 worker 與終局投遞完成，可重複呼叫，不停止接收新工作。Terminal shutdown 先 `stop_accepting()` 再取消和 drain。停止接收後，`submit` 立即拋 `BackgroundAdmissionClosedError`，不排 worker 或 callback。Session services 借 `submit` port，不維護第二份 admission 狀態。
 
 ## Remote response delivery (`remote/`)
 

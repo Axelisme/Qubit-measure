@@ -14,77 +14,30 @@ from ._registry import RemoteMethodEntry, method_entry
 
 METHODS: tuple[RemoteMethodEntry, ...] = (
     method_entry(
-        "tab.writeback_begin",
-        "writeback:h_tab_writeback_begin",
-        MethodSpec(
-            5.0,
-            "Reserve a once-only submission_id for tab_id without writing or granting "
-            "admission. Supply it to writeback_write or writeback_accept. Begin does "
-            "not mean any item was written. IDs last for this GUI lifetime only.",
-            (required_string("tab_id"),),
-        ),
-    ),
-    method_entry(
-        "tab.writeback_receipt",
-        "writeback:h_tab_writeback_receipt",
-        MethodSpec(
-            5.0,
-            "Query submission_id: returns status pending|completed|failed, tab_id, "
-            "completed [{subtab_id,item:{id,kind,target,value,destination}}] and error. "
-            "Destination identifies the fixed entry_name/point. Values are retained "
-            "confirmed writes, not a fresh preview. Pending means reserved or still "
-            "running, not that no writes occurred. After a timeout, check this status "
-            "before deciding whether to resubmit. No retry or rollback.",
-            (required_string("submission_id"),),
-            readonly=True,
-        ),
-    ),
-    method_entry(
-        "tab.writeback_accept",
-        "writeback:h_tab_writeback_accept",
+        "tab.writeback_apply",
+        "writeback:h_tab_writeback_apply",
         MethodSpec(
             10.0,
-            "Accept stages=[{subtab_id,ids,edits?}] in Primary then Post order. "
-            "Each edit uses the tab.writeback_write item format for a selected ID. "
-            "The owner checks IDs and applies draft edits before any context write, "
-            "then uses the resulting values and current destinations. Returns "
-            "{status,written:[{subtab_id,ids}],error}, retaining only confirmed successful "
-            "prefixes on write failure, without retry or rollback. Confirmed IDs are not "
-            "written-value snapshots. A reserved submission_id "
-            "retains actual confirmed values via tab.writeback_receipt. Duplicate "
-            "submissions are rejected. Timeout is not a failed-write outcome.",
+            "Write draft items once. Choose either names (target_name values; omitted or "
+            "null takes all, [] none; subtab_id limits the pane) or "
+            "stages=[{subtab_id,ids,edits?}], analysis before post_analysis, with ids "
+            "from tab.writeback_preview. Checkboxes are ignored. Each edit is "
+            "{id,target?,value?,edits?} for an ID listed in ids: value replaces a "
+            "parameter (null sets null), edits are ordered value/select/command ops at "
+            "module Spec paths. Every item is checked before the first write; a refusal "
+            "is an error and writes nothing, but edits before it stay in the draft. An "
+            "invalid module form is invalid_params, reason form_errors, with data.errors "
+            "[{path, message}]. Then writes the active entry's global or point documents "
+            "and stops at the first failure without rollback. Returns "
+            "{status:completed|failed, items:[{subtab_id,id,kind,target,value,"
+            "destination:{entry_name,point}}], error}; items lists only confirmed writes "
+            "with their stored values. A timeout does not say whether it wrote: read "
+            "tab.writeback_preview before writing again.",
             (
                 required_string("tab_id"),
-                ParamSpec("stages", JsonType.JSON, required=True),
-                optional_string("submission_id", "Reserved once-only writeback ID"),
-            ),
-        ),
-    ),
-    method_entry(
-        "tab.writeback_write",
-        "writeback:h_tab_writeback_write",
-        MethodSpec(
-            10.0,
-            "Edit write=[{id,target?,value?,edits?}] sequentially in the shared draft. "
-            "Module edits use ordered value/select/command ops at Spec paths, without "
-            "generated wrappers. An edit failure, "
-            "including a listed module whose form is invalid, preserves the draft "
-            "prefix and starts no context write; an invalid module form fails with "
-            "invalid_params, reason form_errors and data.errors [{path, message}]. "
-            "After all edits succeed, apply only the listed IDs once without changing "
-            "GUI selection. Returns {written:[{id,kind,target,before,after}]} with "
-            "complete actual destination values. Kinds are parameter|module|record|arb_asset; "
-            "cross-kind names may coincide. Empty write is a no-op. Explicit null "
-            "value sets an md value to null; omission keeps its proposal. "
-            "Requires an open entry; Apply uses its then-active global or point documents. "
-            "Context apply retains existing failure semantics, not cross-file atomicity. "
-            "A reserved submission_id retains confirmed values via tab.writeback_receipt; "
-            "duplicate submission is rejected. Check status before resubmitting on timeout.",
-            (
-                required_string("tab_id"),
-                required_string("subtab_id", "Pane: analysis|post_analysis"),
-                ParamSpec("write", JsonType.JSON, required=True),
-                optional_string("submission_id", "Reserved once-only writeback ID"),
+                ParamSpec("stages", JsonType.JSON, required=False),
+                ParamSpec("names", JsonType.JSON, required=False),
+                optional_string("subtab_id", "Pane: analysis|post_analysis"),
             ),
         ),
     ),

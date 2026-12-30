@@ -1,25 +1,17 @@
-"""Recipe writeback questions, explicit choices and owner-confirmed receipts."""
+"""Writeback questions, choices, and the one write that apply and recipes share."""
 
 from collections.abc import Mapping, Sequence, Set
-from copy import deepcopy
 from dataclasses import dataclass
-from typing import Literal, Self
+from typing import Literal, Self, TypedDict
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
-from zcu_tools.core.script_protocol import Answer, OperationStatus, Question
+from zcu_tools.core.script_protocol import Answer, Question
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.app.measure.remote.draft_types import DraftWireOp
 from zcu_tools.mcp.core.reply import PngImage
 from zcu_tools.mcp.measure.recipe_details import RecipeAnalysisDetail
-from zcu_tools.mcp.measure.session import GuiRpcError
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
-from zcu_tools.mcp.measure.writeback_recovery import (
-    CHECK_WRITEBACK_STATUS,
-    WritebackRecovery,
-    begin_writeback,
-    writeback_recovery,
-)
 
 WRITEBACK_PANES: Mapping[
     Literal["primary", "post"], Literal["analysis", "post_analysis"]
@@ -161,52 +153,58 @@ class WritebackQuestion(Question[WritebackAnswer]):
         )
 
 
-@dataclass(frozen=True)
-class WritebackReceipt:
-    """GUI-confirmed writeback result, including a successful prefix on failure.
+class WrittenDestination(TypedDict):
+    """Document set that was written; point is None for the global documents."""
 
-    status is completed, cancelled, failed or unknown after a write timeout.
-    submission_id/recovery query the GUI-lifetime receipt before resending.
-    items lists captured candidates for the confirmed IDs in owner order.
-    The GUI receipt carries actual committed values and destinations. error is
-    the failed or uncertain attempt's diagnostic, or None on success.
+    entry_name: str
+    point: str | None
+
+
+@dataclass(frozen=True)
+class WrittenItem:
+    """One write the GUI confirmed, validated here because it crosses the RPC.
+
+    subtab_id and id name the GUI draft item, and kind what was written. target is
+    the concrete path, library key, component or asset key. value is what was
+    stored, and destination where.
     """
 
-    status: OperationStatus | Literal["unknown"]
-    items: tuple[WritebackItem, ...]
+    subtab_id: Literal["analysis", "post_analysis"]
+    id: str
+    kind: str
+    target: str
+    value: YamlValue
+    destination: WrittenDestination
+
+
+@dataclass(frozen=True)
+class WritebackReceipt:
+    """What one writeback wrote.
+
+    items lists only confirmed writes, in write order. status is failed when a
+    write stopped partway; error then says why and earlier items stay written.
+    """
+
+    status: Literal["completed", "failed"]
+    items: tuple[WrittenItem, ...]
     error: str | None = None
-    submission_id: str | None = None
-    recovery: WritebackRecovery | None = None
 
     def raise_for_error(self) -> None:
-        """Raise RuntimeError with the owner diagnostic unless completed."""
+        """Raise RuntimeError with the GUI's message unless completed."""
         if self.status != "completed":
             raise RuntimeError(self.error or f"Writeback {self.status}")
 
 
-class _AppliedPane(BaseModel):
-    subtab_id: Literal["analysis", "post_analysis"]
-    ids: tuple[str, ...]
-
-
-class _Acceptance(BaseModel):
-    status: Literal["completed", "failed"]
-    written: tuple[_AppliedPane, ...]
-    error: str | None
-
-
-def _writeback_failure_receipt(
-    error: GuiRpcError, identity: str | None
+def send_writeback(
+    ctx: MeasureToolContext, tab: str, chosen: Mapping[str, object]
 ) -> WritebackReceipt:
-    """Keep a known submission queryable when a timeout hides the owner outcome."""
-    uncertain = identity is not None and error.code == "timeout"
-    return WritebackReceipt(
-        "unknown" if uncertain else "failed",
-        (),
-        f"{error}. {CHECK_WRITEBACK_STATUS}" if uncertain else str(error),
-        identity,
-        writeback_recovery(identity) if identity is not None else None,
-    )
+    """Write once with tab.writeback_apply; chosen holds its parameters after tab_id.
+
+    A GuiRpcError propagates and is never resent. A refusal wrote nothing. A
+    timeout or lost connection does not say whether the GUI wrote.
+    """
+    reply = ctx.send_gui_rpc("tab.writeback_apply", {"tab_id": tab, **chosen})
+    return TypeAdapter(WritebackReceipt).validate_python(reply)
 
 
 def _writeback_stages(
@@ -246,41 +244,11 @@ def submit_writeback(
     captured: tuple[tuple[WritebackItem, str], ...],
     selections: Sequence[WritebackSelection],
 ) -> WritebackReceipt:
-    """Validate the latest selections, submit once and keep the confirmed prefix.
+    """Write the chosen candidates of the latest question once.
 
-    captured pairs question choices with their owner draft IDs. The GUI owner
-    applies selected edits in the same dispatch as the write. Submission timeout
-    leaves a queryable receipt. No new mutation is attempted after failure.
+    captured pairs question choices with their GUI draft IDs. The GUI applies the
+    selected edits in the same call as the write. Errors follow send_writeback.
     """
     validate_selection_ids(selections, {item.id for item, _ in captured})
     chosen = {selection.id: selection for selection in selections}
-    stages = _writeback_stages(captured, chosen)
-    identity: str | None = None
-    try:
-        identity = begin_writeback(tools, tab)
-        reply = _Acceptance.model_validate(
-            tools.gui.send_gui_rpc(
-                "tab.writeback_accept",
-                {"tab_id": tab, "stages": stages, "submission_id": identity},
-            )
-        )
-    except GuiRpcError as error:
-        receipt = _writeback_failure_receipt(error, identity)
-    else:
-        confirmed = {
-            (row.subtab_id, identity) for row in reply.written for identity in row.ids
-        }
-        applied = tuple(
-            item
-            for item, identity in captured
-            if item.id in chosen
-            and (WRITEBACK_PANES[item.stage], identity) in confirmed
-        )
-        receipt = WritebackReceipt(
-            reply.status,
-            deepcopy(applied),
-            reply.error,
-            identity,
-            writeback_recovery(identity),
-        )
-    return receipt
+    return send_writeback(tools, tab, {"stages": _writeback_stages(captured, chosen)})

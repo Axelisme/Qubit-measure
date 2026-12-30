@@ -17,7 +17,6 @@ def test_app_bundle_retains_shared_session(qapp, tmp_path):
         bus=BaseEventBus(),
         registry=Registry(),
         progress_transport=QtProgressTransport(),
-        resource_versions=lambda: {},
         render_host=lambda: None,
         owner_scheduler=ManualOwnerScheduler(),
         project_root=str(tmp_path),

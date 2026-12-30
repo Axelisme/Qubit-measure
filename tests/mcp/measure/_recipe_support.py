@@ -19,8 +19,8 @@ from zcu_tools.gui.app.measure.remote.form_errors import recipe_form_errors
 from zcu_tools.gui.app.measure.remote.form_observation import (
     describe_draft,
     form_error_rows,
+    form_observation,
     observe_draft,
-    observe_recaptured_form,
 )
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabFormSources
 from zcu_tools.gui.form import FormEnv
@@ -32,7 +32,6 @@ from zcu_tools.resources.context.library import (
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
-from zcu_tools.resources.entry.alias_table import AliasTable
 from zcu_tools.resources.entry.schema import (
     ComponentSchema,
     ParameterDocument,
@@ -134,7 +133,7 @@ class LookbackGui:
     def owner(self, resource: TabFormResource) -> None:
         self._owner = resource
 
-    def capture_parameters(self, aliases=None):
+    def capture_parameters(self):
         resonator = FormulaComponent.model_validate(
             {
                 "kind": "resonator",
@@ -192,10 +191,9 @@ class LookbackGui:
             ),
             target=DocumentSetRef(entry_name="recipe-entry", point="working"),
         )
-        table = AliasTable({"resonator": "R1", "qubit": "Q1", "custom": "C1"})
-        for alias, component in (aliases or {}).items():
-            table = table.with_override(alias, component)
-        return parameters.bind_aliases(table.aliases)
+        return parameters.bind_aliases(
+            {"resonator": "R1", "qubit": "Q1", "custom": "C1"}
+        )
 
     def make_form(self):
         form = Form(
@@ -213,11 +211,11 @@ class LookbackGui:
         form.bind_templates({"readout": READOUT_TEMPLATE}, adapter="lookback")
         return form
 
-    def reset_form(self, aliases=None):
+    def reset_form(self):
         self.fixed_values = deepcopy(self.md)
 
-        def sources(overrides):
-            parameters = self.capture_parameters(overrides)
+        def sources():
+            parameters = self.capture_parameters()
             return TabFormSources(
                 FormEnv(parameters=parameters, library=parameters.library)
             )
@@ -228,7 +226,7 @@ class LookbackGui:
                 capture=sources,
                 mutation_allowed=lambda: True,
             )
-        self.owner.reset(aliases=aliases)
+        self.owner.reset()
 
     def _observations(self) -> dict[str, dict[str, Any]]:
         return {
@@ -275,7 +273,7 @@ class LookbackGui:
                         for op in params["ops"]
                     ]
                 )
-                errors = self.owner.recipe_ready_errors()
+                errors = self.owner.view().errors
                 return {
                     "changed": changed,
                     "errors": form_error_rows(errors.messages) if errors else [],
@@ -307,8 +305,8 @@ class LookbackGui:
                 assert params == expected[method]
             return deepcopy(observations[method])
         if method == "tab.reset_cfg":
-            self.reset_form(params.get("aliases"))
-            return dict(observe_recaptured_form(self.owner))
+            self.reset_form()
+            return dict(form_observation(self.owner.view()))
         if method == "tab.run_start":
             assert params == {
                 "tab_id": "t",

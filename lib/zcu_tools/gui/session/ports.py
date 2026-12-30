@@ -20,7 +20,7 @@ this module as the session services move in.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar, runtime_checkable
@@ -32,7 +32,6 @@ if TYPE_CHECKING:
     from zcu_tools.device import DeviceActivity
     from zcu_tools.device.base import BaseDeviceInfo
     from zcu_tools.gui.session.context_types import EntryInfo
-    from zcu_tools.gui.session.types import DocumentSetCapture
     from zcu_tools.progress_bar.base import ProgressTotal, ProgressValue
     from zcu_tools.resources.entry import ResultEntry
 
@@ -300,28 +299,6 @@ class DeviceMemoryInfo:
     type_name: str
     name: str
     address: str
-
-
-@runtime_checkable
-class ContextReadPort(Protocol):
-    """Fixed parameter capture, without file I/O or writable resource handles."""
-
-    def read_context(
-        self, *, aliases: Mapping[str, str] | None = None, point: str | None = None
-    ) -> DocumentSetCapture:
-        """Fix installed global/point documents, storage and authored aliases.
-
-        None selects global; a label must equal the focused point. Other labels
-        raise InvalidInputError(point_not_focused) without changing selection.
-
-        aliases optionally maps alias names to temporary concrete components;
-        dependent links remain authored and no global state changes. Reads use
-        $ for aliases, bare paths for concrete components, with no kind policy
-        or same-name fallback. Missing/unbound aliases fail by name on use.
-        EMPTY raises FailedPreconditionError(no_context); source faults and
-        invalid override identifiers propagate. No I/O or later live reads occur.
-        """
-        ...
 
 
 @runtime_checkable

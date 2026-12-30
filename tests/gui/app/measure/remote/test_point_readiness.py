@@ -15,7 +15,11 @@ from zcu_tools.gui.app.measure.services.workspace import WorkspaceService
 from zcu_tools.gui.app.measure.state import AnalysisPaneState
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
-from zcu_tools.gui.app.measure.writeback import WritebackControlFacet, WritebackService
+from zcu_tools.gui.app.measure.writeback import (
+    PaneWrite,
+    WritebackControlFacet,
+    WritebackService,
+)
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.remote.errors import ErrorCode
@@ -172,7 +176,6 @@ def test_writeback_uses_global_after_reopen_then_current_selected_destination(
         state=application.state,
         guard=guard,
         writeback=service,
-        resource_versions=application.state.version.snapshot,
         bus=bus,
     )
     application.remote.writeback_control = facet
@@ -197,25 +200,15 @@ def test_writeback_uses_global_after_reopen_then_current_selected_destination(
     before = entry_resource(application).ledger.events()
     try:
         if frontend == "application":
-            facet.apply_writeback_for_pane(tab_id, "analysis")
+            facet.submit_writeback(tab_id, [PaneWrite("analysis")])
         else:
-            reply = application.rpc(
-                "tab.writeback_write",
-                {
-                    "tab_id": tab_id,
-                    "subtab_id": "analysis",
-                    "submission_id": application.result(
-                        "tab.writeback_begin", {"tab_id": tab_id}
-                    )["submission_id"],
-                    "write": [{"id": "param-1"}],
-                },
-            )
-            assert reply["ok"] is True, reply
+            reply = application.result("tab.writeback_apply", {"tab_id": tab_id})
+            assert reply["status"] == "completed", reply
         assert capture_focus(control).target == DocumentSetRef(entry_name="entry")
         assert capture_focus(control).value("general.ext.flux_value") == 2.0
         assert len(entry_resource(application).ledger.events()) == len(before) + 1
         application.result("point.new", {"label": "b", "mode": "empty"})
-        facet.apply_writeback_for_pane(tab_id, "analysis")
+        facet.submit_writeback(tab_id, [PaneWrite("analysis")])
         assert (
             not control.read_target(require_target(captured))
             .lookup("general.ext.flux_value")
@@ -227,7 +220,7 @@ def test_writeback_uses_global_after_reopen_then_current_selected_destination(
         assert len(entry_resource(application).ledger.events()) == len(before) + 2
         application.controller.entry_control.new_entry(EntryRequest("other"))
         application.result("point.new", {"label": "c"})
-        facet.apply_writeback_for_pane(tab_id, "analysis")
+        facet.submit_writeback(tab_id, [PaneWrite("analysis")])
         assert capture_focus(control).value("general.ext.flux_value") == 2.0
         assert require_target(capture_focus(control)).point == "c"
         assert len(entry_resource(application).ledger.events()) == 1
@@ -248,22 +241,12 @@ def test_writeback_without_entry_rejects_before_appending_ledger(
     application.controller.session_services.context.clear_context()
     if frontend == "application":
         with pytest.raises(FailedPreconditionError) as caught:
-            application.remote.writeback_control.apply_writeback_for_pane(
-                tab_id, "analysis"
+            application.remote.writeback_control.submit_writeback(
+                tab_id, [PaneWrite("analysis")]
             )
         assert caught.value.reason_code == "no_context"
     else:
-        reply = application.rpc(
-            "tab.writeback_write",
-            {
-                "tab_id": tab_id,
-                "subtab_id": "analysis",
-                "submission_id": application.result(
-                    "tab.writeback_begin", {"tab_id": tab_id}
-                )["submission_id"],
-                "write": [{"id": "param-1"}],
-            },
-        )
+        reply = application.rpc("tab.writeback_apply", {"tab_id": tab_id})
         assert reply["ok"] is False
         error = reply["error"]
         assert isinstance(error, dict)
@@ -288,7 +271,6 @@ def parameter_writeback_pane(
         state=application.state,
         guard=GuardService(application.state, access=ExperimentAccess()),
         writeback=service,
-        resource_versions=application.state.version.snapshot,
         bus=bus,
     )
     application.remote.writeback_control = facet
@@ -317,7 +299,7 @@ def parameter_writeback_pane(
         application.state,
         registry,
         form_resources(application.state),
-        lambda aliases: form_sources(application.state, aliases),
+        lambda: form_sources(application.state),
         writeback=service,
     )
     application.remote.tab_control = TabControlFacet(

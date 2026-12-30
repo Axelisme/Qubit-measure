@@ -6,12 +6,11 @@
 
 | Field | Value | If omitted |
 | --- | --- | --- |
-| `target` | `{qubit1, qubit2, coupler, mux}`. Enter distinct component names for the first two fields. For `coupler`, enter the component name that holds this pair's CZ calibration. For `mux`, enter the group name that contains both qubits. | Use the current point's aliases. Omitting a field or setting it to null also uses the corresponding alias. |
 | `reuse_tab_id` | An idle tab ID for the same adapter. The recipe resets the tab before reusing it and does not keep previous edits. | Open a new tab and Reset. |
 | `overrides` | An ordered list of operations. Each takes a logical `path` array and one of `value`, `select`, or `command`. | Make no extra edits. Null is not accepted. |
 | `reps`, `rounds` | Set **Reps** and **Rounds** directly in the form. | Keep the Reset values. |
 
-`target` changes only the capture for this Open/Reset, not the point aliases. The recipe does not swap the positions or infer the mux group from the qubits.
+The recipe reads `qubit1`, `qubit2`, `coupler` and `mux` from the active alias table. `coupler` names the component that holds this pair's CZ calibration, and `mux` the group that contains both qubits. To measure another pair, edit these aliases in the active `aliases.yaml` and [reload the file](../../lib/zcu_tools/mcp/measure/operations.md#point-檔案讀寫) before running the recipe. The change stays until you edit it again. The recipe does not swap the positions or infer the mux group from the qubits.
 The form does not restrict the physical subtype of the qubits or the coupler type. It still requires `group/mux` and checks the [ordered qubit and resonator bindings](../v2/two_qubit/guide.md#bind-qubit-positions-and-readout-tones). The two components must be distinct and both must appear in `$mux.qubits`. Both the bound readout and the submitted readout must have the full group's tone count. The operator still needs to check the tone order.
 All recipes on this page require `$coupler`, except [`two_qubit_conditional_spectroscopy`](#two_qubit_conditional_spectroscopy) and its heralded version.
 If you are using an old point, follow the [rebinding steps](../v2/two_qubit/guide.md#rebind-an-old-point) to check aliases, combine the old CZ calibration into one gate, and rebind `$coupler.module.cz`. Then open a new tab or click **Defaults** on the **Run** page. Notebook code supplies the two positions’ [tone indices](../v2/support/paired_rb_inputs.py), calibrations and labels explicitly; it does not infer them from GUI aliases. See [ADR-0069〈綁定身分留在 adapter〉](../../docs/adr/0069-experiment-core-and-frontends.md#綁定身分留在-adapter).
@@ -56,7 +55,6 @@ Omitting fields keeps the Reset values: 801 points within 200 MHz of the saved g
 
 ```json
 {
-  "target": {"qubit1": "Q1", "qubit2": "Q2", "coupler": "C0", "mux": "MG12"},
   "gain_scale": 0.5,
   "frequency_range": [5784, 5816],
   "frequency_points": 321,
@@ -91,7 +89,6 @@ These values belong to that source. To use another one, override `["dc_device"]`
 
 ```json
 {
-  "target": {"qubit1": "Q1", "qubit2": "Q2", "coupler": "C0", "mux": "MG12"},
   "gain_scale": 0.5,
   "dc_range": [-0.0005, 0.0032],
   "dc_unit": "A",
@@ -125,7 +122,6 @@ Omitting fields keeps the Reset values: target ee and 0 to 1.5, or less if a gai
 
 ```json
 {
-  "target": {"qubit1": "Q1", "qubit2": "Q2", "coupler": "C0", "mux": "MG12"},
   "target_state": "ge",
   "scale_range": [0, 1.5],
   "scale_points": 31,
@@ -144,7 +140,7 @@ Check the [proposal destinations and apply rules](../v2/two_qubit/cz_amplitude/g
 
 ## two_qubit_local_z
 
-`two_qubit_local_z` runs `two_qubit/local_z` once. Use `target` to bind `qubit1`, `qubit2`, `coupler`, and `mux` for this Open/Reset.
+`two_qubit_local_z` runs `two_qubit/local_z` once.
 First set the conditional phase to 180°, then follow the [adapter preparation instructions](../v2/two_qubit/local_z/guide.md#prepare-the-form) to check the saved calibrations and the gate.
 `gate_count` sets **CZ gates per shot (count)** in the form. Enter three or more nonnegative integers in steps of one. Omit it to keep the Reset value, `[0, 1, 2, 3, 4]`. An explicit null passes through to the form for validation.
 `reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively. Run uses the saved Xπ/2 and mux readout; overrides cannot change them.
@@ -174,7 +170,6 @@ If the fit identifies a phase, Primary proposes a full gate at `$coupler.cz`, re
 `two_qubit_conditional_phase` runs `two_qubit/conditional_phase` once.
 First follow the [adapter preparation instructions](../v2/two_qubit/conditional_phase/guide.md#prepare-the-form) to check the saved calibrations and the gate.
 Set `ramsey_role` to `"qubit1"` or `"qubit2"` to select the form's **Ramsey target**. The other qubit is the spectator.
-The recipe's `target` object still binds aliases.
 `gate_count` sets **CZ gates per shot (count)** in the form. Enter at least two distinct positive integers whose greatest common divisor is 1. Including 1 is always enough.
 `frequency_range: [start, stop]` sets **Start** and **Stop** (MHz) for **Common CZ drive frequency**, from low to high. `frequency_points` sets **Expts (count)** for that sweep.
 `reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively.
@@ -182,7 +177,6 @@ Omitting named fields keeps the Reset values: target Qubit1, 1, 2 and 4 CZs, and
 
 ```json
 {
-  "target": {"qubit1": "Q1", "qubit2": "Q2", "coupler": "C0", "mux": "MG12"},
   "ramsey_role": "qubit2",
   "gate_count": [1, 2, 4],
   "frequency_range": [5799.7, 5801.7],
@@ -206,7 +200,6 @@ Use the same input fields and report. Each shot reads a mux herald and plays an 
 
 `two_qubit_rb` runs `two_qubit/rb` once, measuring the reference and CZ-interleaved arms.
 Follow the [adapter preparation instructions](../v2/two_qubit/rb/guide.md#prepare-the-form) to check the saved calibrations, the gate and its local Z corrections.
-Use `target` to bind `qubit1`, `qubit2`, `coupler`, and `mux` for this Open/Reset.
 The form reads the gate from `$coupler.module.cz` and checks component names in `qubit1`, `qubit2` order. If either correction is missing, the experiment cannot Run.
 
 `depths` sets **Random Clifford depths (count)**, excluding recovery.

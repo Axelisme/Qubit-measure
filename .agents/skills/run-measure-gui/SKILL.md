@@ -56,7 +56,7 @@ Run 回 `failed` 但訊息說資料已保留時，先 Save，不重新量測。
 - Client timeout：工作不因等待逾時取消；按 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆) 查當次狀態，不自動重跑 recipe 或 mutation。
 - GUI 重連：依 [Measure MCP〈連線與觀察〉](../../../lib/zcu_tools/mcp/measure/operations.md#連線與觀察) 從 status 重新找 handle，不沿用舊 op。舊 execution ID 在新 MCP session 只作觀察線索，不能接續。
 - Post `result_read` 失敗：依 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆) 以 snapshot 核對結果來源後讀回。來源已被取代時回報 superseded，不重跑或拿新結果代替。
-- 寫回狀態 unknown：依 [Measure MCP〈分析與寫回〉](../../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回) 用回覆的 recovery 查收據，核對 submission、已確認項目及固定目的地，再決定後續處理。
+- 寫回逾時或斷線：不知道寫了沒有。依 [Measure MCP〈分析與寫回〉](../../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回) 重讀 `tab.writeback_preview`，比對 `current` 和 `proposed`，再決定是否重送。
 - Reload 驗證失敗、revision mismatch 或 watcher 已安裝候選：依 [Measure MCP〈Point 檔案讀寫〉](../../../lib/zcu_tools/mcp/measure/operations.md#point-檔案讀寫) 判斷；非 holder 不重送。
 - Cancel 只請求停止，用 wait/status 確認 cleanup 終局。結束 MCP session 前先確認 [Measure MCP〈傳輸與關閉〉](../../../lib/zcu_tools/mcp/measure/operations.md#傳輸與關閉) 的斷線界線，不能把斷線當停止。
 

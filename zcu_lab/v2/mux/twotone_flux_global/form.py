@@ -3,8 +3,8 @@
 from functools import partial
 
 from pydantic import JsonValue
-from zcu_tools.cfg_model import Expr, FieldMeta, FormNode, Hidden, Range, Slot, Template
-from zcu_tools.gui.form import FormEnv, FormWritePath
+from zcu_tools.cfg_model import Expr, FormNode, Hidden, Range, Slot, Template
+from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import FixedElements, Form, FormContext
 
 from zcu_lab.v2.support.measure.flux_defaults import captured_flux_seed
@@ -17,7 +17,6 @@ from zcu_lab.v2.support.measure.mux_forms import (
     mux_readout_initial,
     mux_tone_initials,
 )
-from zcu_lab.v2.support.measure.seed_metadata import seed_metadata
 
 from .core import TwotoneFluxGlobalCfg
 
@@ -30,7 +29,7 @@ def make_form(ctx: FormContext) -> Form[TwotoneFluxGlobalCfg]:
     Missing calibration leaves required bounds blank. The coil uses the union
     of actual half/integer intervals in its native unit. Invalid group mappings,
     unavailable DC infos and invalid calibration contributors raise. Refresh
-    retains input and seed provenance; Reset captures sources again.
+    retains input; Reset captures sources again.
     """
     names = captured_mux_names(ctx)
     participants = captured_mux_participants(ctx, names)
@@ -50,38 +49,6 @@ def make_form(ctx: FormContext) -> Form[TwotoneFluxGlobalCfg]:
         }
         for name in names
     ]
-    metadata: dict[FormWritePath, FieldMeta] = {
-        ("readout",): FieldMeta(
-            description="Captured $mux.module.readout slot, or readout/mux:blank from group wiring; confirm calibration"
-        ),
-        ("flux_dev",): FieldMeta(description="Device name captured from $mux.flux_dev"),
-        ("flux", "n"): seed_metadata(
-            "Shared 101-point global DC scan candidate", fallback=True
-        ),
-        ("expts",): seed_metadata(
-            "Shared 301-point hardware frequency scan candidate", fallback=True
-        ),
-    }
-    for field, description in (
-        ("reps", "Fixed 1000 repetitions per round candidate"),
-        ("rounds", "Fixed 10 software rounds candidate"),
-        ("relax_delay", "Fixed 1.0 µs recovery delay candidate"),
-        ("settle", "Fixed 0.1 s DC settling candidate; confirm for each driver"),
-    ):
-        metadata[(field,)] = seed_metadata(description, fallback=True)
-    for endpoint in ("start", "stop"):
-        metadata[("flux", endpoint)] = seed_metadata(
-            "Union of actual half/integer intervals from each qubit.flux on $mux.flux_dev, accounting for captured other device biases; native device unit"
-        )
-    for index, name in enumerate(names):
-        for endpoint in ("start", "stop"):
-            metadata[("tones", index, "freq", endpoint)] = seed_metadata(
-                f"From captured {name}.freq and {name}.kappa in MHz; missing calibration requires input"
-            )
-        metadata[("tones", index, "drive")] = seed_metadata(
-            f"qub_probe template bound to {name}; gain 0.1 and length 1.0 µs candidates",
-            fallback=True,
-        )
     return Form(
         TwotoneFluxGlobalCfg,
         tree={
@@ -101,7 +68,7 @@ def make_form(ctx: FormContext) -> Form[TwotoneFluxGlobalCfg]:
             FixedElements(("tones",), "name", ("participants",)),
             READOUT_ELEMENTS,
         ),
-    ).with_seed_metadata(metadata)
+    )
 
 
 def global_flux_initial_values(

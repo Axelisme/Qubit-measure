@@ -115,14 +115,7 @@ def test_library_mutation_refreshes_ref_and_explicit_inline_tab_cfg(
     tab_id = fx.ctrl.tab_control.new_tab("references")
     owner = fx.ctrl.cfg_resources.lookup(tab_id)
     if kind == "waveform":
-        owner.write(
-            {
-                ("inline", "module", "waveform"): {
-                    "kind": "inline",
-                    "module": {"style": "const", "length": 0.75},
-                }
-            }
-        )
+        owner.write({("inline", "waveform"): {"style": "const", "length": 0.75}})
     fx.start()
     bridge, invoke = mcp_client(fx.service.port, tmp_path)
     try:

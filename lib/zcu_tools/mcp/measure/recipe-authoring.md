@@ -14,15 +14,13 @@ Inputs 與 Report 是作者選擇的 `BaseModel`，可分別繼承 `RecipeInputs
 Recipe inputs 只由 pydantic 驗證，不渲染 GUI Form。
 Adapter tab 的 Form 仍由 GUI owner 產生與驗證。
 
-宣告可省略欄位、target、reuse_tab_id 和 overrides 時，讀[共用輸入與自訂步驟](execution.md#共用輸入與自訂步驟)。
+宣告可省略欄位、reuse_tab_id 和 overrides 時，讀[共用輸入與自訂步驟](execution.md#共用輸入與自訂步驟)。
 
 Lab 作者的 await 邊界與檢查入口見 [recipe 作者契約](../../../../zcu_lab/recipes/README.md#作者可呼叫的操作)。
 
 ## 讀寫草稿
 
-`session.open_tab(adapter, target=..., reuse=...)` 開 tab 或驗證 reuse，再 Reset 捕捉來源。
-target 是 alias 到 concrete target 的 mapping，例如 `{"qubit": inputs.target}`。
-省略、KEEP 或 null 的 mapping 項目保留全域 alias，只對這次 Reset 生效。
+`session.open_tab(adapter, reuse=...)` 開 tab 或驗證 reuse，再 Reset 捕捉作用中的參數、library 與 alias 表。
 reuse 是 idle matching tab ID；省略、KEEP 或 null 開新 tab。
 Recipe 不自動選重用 tab，也不自動關閉 tab；關閉用 `tab_close`。
 
@@ -61,12 +59,11 @@ set／select 收到 KEEP 就跳過 mutation。None 原樣交 Form，表示清空
 ```python
 from zcu_tools.mcp.measure.recipe_api import (
     KEEP, Keep, Overrides, RecipeInputs, RecipeReport, RecipeSession,
-    ReuseTabId, SingleTarget, recipe,
+    ReuseTabId, recipe,
 )
 
 
 class PulseInputs(RecipeInputs):
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     gain: float | None | Keep = KEEP
@@ -74,9 +71,7 @@ class PulseInputs(RecipeInputs):
 
 @recipe("synthetic_pulse", "Set a pulse gain and acquire the current form")
 async def synthetic_pulse(session: RecipeSession, inputs: PulseInputs) -> RecipeReport:
-    tab = session.open_tab(
-        "synthetic", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id,
-    )
+    tab = session.open_tab("synthetic", reuse=inputs.reuse_tab_id)
     if not isinstance(inputs.gain, Keep):
         tab.command("pulse", "to_inline")
     tab.set("pulse.gain", inputs.gain)
@@ -123,13 +118,12 @@ Recipe 可按任意順序多次呼叫 `ask_writeback`。空候選直接返回略
 每次詢問都替換該 tab 的 proposal。作者只可接受最新 proposal 的候選。
 不在最新 proposal 或重複的 ID 會在第一筆寫入前拋出 `InvalidWritebackSelectionError`。
 要接受已不在最新 proposal 的候選，先重新詢問其 stage。
-`tab.writeback_accept` 的 ID 與覆寫欄位、當前草稿預檢及各 pane 寫入順序見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)與 [ADR-0075〈Captured writeback acceptance〉](../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。MCP 如何回報部分成功、逾時與重查方法，見[分析與寫回](operations.md#分析與寫回)。
-`WritebackReceipt.items` 是 owner 確認成功 ID 對應的原捕捉候選，不是寫入值快照。
-實際寫入值與目的地取 owner 當下 draft。Receipt 以 pane 與 owner item ID 關聯 confirmed items，不拿 alias 名稱比 concrete target。
-Proposal、receipt 與 full details 的 structured mappings 各自分離，不共用 retained acceptance evidence。
+`tab.writeback_apply` 的 ID 與覆寫欄位、當前草稿預檢及各 pane 寫入順序見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)與 [ADR-0075〈Captured writeback acceptance〉](../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。部分成功、寫入前被拒與逾時各看到什麼，見[分析與寫回](operations.md#分析與寫回)。
+`WritebackReceipt.items` 是 GUI 確認寫入的列，帶實際的 `target`、`value` 與 `destination`，不是原捕捉候選。
 以 selection 的 `value` 或 `edits` 指定覆寫。Proposal 的巢狀值與 owner 草稿各自獨立。
+寫入前被拒、逾時或斷線時，`accept_writeback` 直接拋 `GuiRpcError`，沒有收據。寫到一半失敗才回 `failed` 收據。
 作者可檢查收據或呼叫 `receipt.raise_for_error()`，不可將 decision.accepted 當作寫入成功。
-Full details 的 writeback_receipts 保留每次接受的確認項目與錯誤。寫回失敗離開 `save_on_exit()` 區塊時仍會保存。
+Full details 的 writeback_receipts 保留每張收據，包括 `failed` 的。直接拋錯的那次沒有收據，看 execution 的 error。寫回失敗離開 `save_on_exit()` 區塊時仍會保存。
 `WritebackDestination.path` 是 owner 原樣的 opaque actual_path，
 entry_name 與 point 是 preview 當下作用中的位置，不是固定來源或寫入授權。
 Global 的 point 為 null，未開 entry 時兩欄皆為 null。Apply 重新取得作用中的文件組。

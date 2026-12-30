@@ -91,7 +91,7 @@ class WorkspaceService:
         """Snapshot authored Form input, including unfinished expressions, without I/O.
 
         Call on the owner thread. The returned RAM copy belongs to the caller.
-        Sources, alias overrides, result models and figures are not included.
+        Sources, result models and figures are not included.
         A history tab without a Form is captured with form_input None.
         """
         tabs = list(self._state.tabs.items())

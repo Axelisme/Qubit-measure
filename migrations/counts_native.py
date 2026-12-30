@@ -6,10 +6,6 @@ from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.experiment import BaseResult
 from zcu_tools.program.v2.read_axes import ProductSums
 
-from migrations.experiment_declaration import (
-    MigrationExperiment,
-    declare_migration_experiment,
-)
 from migrations.native import (
     GroupedAxesSpec,
     GroupedLoadData,
@@ -62,7 +58,7 @@ def _counts[R: BaseResult, C: ConfigBase](
     result_type: type[R],
     stats_type: type[ProductSums],
     variable: VariableSpec,
-) -> MigrationExperiment:
+) -> GroupedAxesSpec[R, C]:
     def restore(data: GroupedLoadData[C]) -> R:
         counts = data.variable(variable.data_variable)
         if stats_type is MISTStats:
@@ -86,19 +82,17 @@ def _counts[R: BaseResult, C: ConfigBase](
         fields["stats"] = stats_type(counts.z, classes=classes)
         return result_type(**fields)
 
-    return declare_migration_experiment(
-        GroupedAxesSpec(
-            variables=(variable,),
-            result_type=result_type,
-            cfg_type=cfg_type,
-            cfg_schema_version=version,
-            tag=tag,
-            result_builder=restore,
-            result_validator=result_type.validate,
-            run_values=()
-            if stats_type is MISTStats
-            else (ReadoutClassesSpec(field_name="stats.classes"),),
-        )
+    return GroupedAxesSpec(
+        variables=(variable,),
+        result_type=result_type,
+        cfg_type=cfg_type,
+        cfg_schema_version=version,
+        tag=tag,
+        result_builder=restore,
+        result_validator=result_type.validate,
+        run_values=()
+        if stats_type is MISTStats
+        else (ReadoutClassesSpec(field_name="stats.classes"),),
     )
 
 
@@ -109,7 +103,7 @@ def _pair[R: BaseResult, C: ConfigBase](
     result_type: type[R],
     label: str,
     *scan_axes: VariableAxisSpec,
-) -> MigrationExperiment:
+) -> GroupedAxesSpec[R, C]:
     sums = VariableSpec(
         "sums",
         (
@@ -273,7 +267,7 @@ AC_STARK = _counts(
 
 def _mist[R: BaseResult, C: ConfigBase](
     tag: str, cfg_type: type[C], result_type: type[R], *axes: VariableAxisSpec
-) -> MigrationExperiment:
+) -> GroupedAxesSpec[R, C]:
     return _counts(
         tag,
         cfg_type,

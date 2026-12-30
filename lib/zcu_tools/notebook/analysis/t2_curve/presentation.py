@@ -17,10 +17,7 @@ from .base import (
     t2_parameter_text,
 )
 from .models import (
-    DisplayFn,
     T2ChannelAnalysis,
-    T2CurveAnalysisConfig,
-    T2CurveAnalysisResult,
     T2CurveContext,
     T2DephasingAnalysis,
     T2FluxNoiseProbe,
@@ -180,108 +177,3 @@ def save_t2_curve_figure(  # noqa: PLR0913
     if close:
         plt.close(fig)
     return path
-
-
-def save_t2_standard_figures(
-    flux_probe: T2FluxNoiseProbe,
-    photon_probe: T2PhotonShotNoiseProbe | None,
-    channel_analysis: T2ChannelAnalysis,
-    *,
-    config: T2CurveAnalysisConfig,
-) -> dict[str, str]:
-    """Render standard figures, omitting photon figures when photon_probe is None.
-
-    Config controls the thermal-photon axis and saving/showing. Create all
-    available figures, then save (160 dpi), show and close each
-    figure in that order. Return paths only for figures actually saved under
-    the records' context image_dir. Plot/save/display failures propagate.
-    """
-    data = channel_analysis.combined_fit.data
-    context = data.calibration.context
-    figures = {
-        "flux_calibration": (
-            plot_t2_flux_calibration(data)[0],
-            "flux_calibration.png",
-            None,
-        ),
-        "t2e_vs_flux": (plot_t2_dephasing_data(data)[0], "T2e_vs_flux.png", None),
-        "flux_noise_probe": (
-            plot_flux_noise_probe(flux_probe)[0],
-            "Gamma_phi_vs_flux_sensitivity.png",
-            None,
-        ),
-        "channel_overlay": (
-            plot_t2_channel_analysis(channel_analysis)[0],
-            "T2e_flux_noise_fit.png",
-            "tight",
-        ),
-    }
-    if photon_probe is not None:
-        figures["photon_shot_noise_probe"] = (
-            plot_photon_shot_noise_probe(
-                photon_probe,
-                n_th_range=config.thermal_n_th_range,
-                n_th_count=config.thermal_n_th_count,
-            )[0],
-            "T2e_thermal_photon_limit.png",
-            None,
-        )
-        figures["n_th_vs_flux"] = (
-            plot_nth_limit_vs_flux(photon_probe)[0],
-            "n_th_vs_flux.png",
-            None,
-        )
-    paths: dict[str, str] = {}
-    for name, (fig, filename, bbox_inches) in figures.items():
-        path = os.path.join(context.image_dir, filename)
-        if config.save_figures:
-            fig.savefig(path, dpi=160, bbox_inches=bbox_inches)
-            paths[name] = path
-        if config.show_figures:
-            plt.show()
-        plt.close(fig)
-    return paths
-
-
-def emit_t2_curve_outputs(
-    result: T2CurveAnalysisResult,
-    *,
-    display_fn: DisplayFn | None,
-    verbose: bool,
-    tables: bool,
-) -> None:
-    """Print fit metadata and display result tables in the standard order.
-
-    Print only when verbose. Display tables only when tables is true and
-    display_fn is provided; omit an empty half-flux preview. The callback
-    accepts each DataFrame as one object. Omit unavailable photon probe tables
-    and print the disabled-channel reason. Output/callback failures propagate.
-    """
-    if verbose:
-        print("params =", result.context.params, "GHz")
-        print("bare_rf =", result.context.bare_rf, "GHz")
-        print("g =", result.context.g, "GHz")
-        if not result.context.photon_shot_noise_enabled:
-            print("photon shot noise disabled: missing dispersive inputs")
-        print(
-            "readout kappa/2pi =",
-            result.combined_fit.readout_kappa_over_2pi_mhz,
-            "MHz",
-        )
-        print("fit success =", result.combined_fit.fit_result.success)
-        print("fit message =", result.combined_fit.fit_result.message)
-        print("fixed =", result.combined_fit.fit_result.fixed)
-        print("free =", result.combined_fit.fit_result.free)
-        print(f"Images saved under: {result.context.image_dir}")
-
-    if tables and display_fn is not None:
-        display_fn(result.calibration.summary_table)
-        display_fn(result.data.branch_coverage)
-        if not result.data.half_preview.empty:
-            display_fn(result.data.half_preview)
-        display_fn(result.flux_probe.summary_table)
-        if result.photon_probe is not None:
-            display_fn(result.photon_probe.summary_table)
-            display_fn(result.photon_probe.thermal_limit_table)
-        display_fn(result.combined_fit.params_table)
-        display_fn(result.summary_table)

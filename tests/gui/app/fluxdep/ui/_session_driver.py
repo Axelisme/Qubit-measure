@@ -2,21 +2,10 @@
 
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 
-import numpy as np
-import pytest
 from qtpy.QtCore import QMimeData, Qt
 from qtpy.QtWidgets import QApplication
-from zcu_tools.analysis.fluxdep.models import TransitionDict
-from zcu_tools.analysis.fluxdep.search import (
-    DatabaseSearchResult,
-    FitCandidate,
-    ParamBounds,
-    SpectrumPoints,
-    TransitionPoints,
-)
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
@@ -29,8 +18,7 @@ from zcu_tools.gui.session.services.progress import ProgressService
 
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
-from tests.gui.app.fluxdep._search_result import perfect_fit_result
-from tests.gui.app.fluxdep._window import close_discarding_changes
+from tests.gui.app.fluxdep._window import COLD_COMPILE_MS, close_discarding_changes
 
 _FILE_FIELD = "fileNameEdit"
 
@@ -82,8 +70,8 @@ def session_window(
         ]
         for title in pending:
             driver.dialog(title).click("Cancel")
-        assert runner.quiesce(timeout_ms=30_000)
-        assert search_runner.quiesce(timeout_ms=30_000)
+        assert runner.quiesce(timeout_ms=COLD_COMPILE_MS)
+        assert search_runner.quiesce(timeout_ms=COLD_COMPILE_MS)
         close_discarding_changes(view)
         view.deleteLater()
         qapp.processEvents()
@@ -125,44 +113,3 @@ def pick_session_path(dialog: ComponentDriver, path: Path, action: str) -> None:
             clipboard.clear()
     assert dialog.observe(action).enabled
     dialog.click(action)
-
-
-def install_synthetic_search(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    zero_point_line: bool = False,
-    next_best: FitCandidate | None = None,
-) -> None:
-    """Replace Search and model evaluation with deterministic point and line data."""
-
-    def search(
-        points: tuple[SpectrumPoints, ...],
-        _database: str,
-        _transitions: TransitionDict,
-        bounds: ParamBounds,
-        **_execution: object,
-    ) -> DatabaseSearchResult:
-        (group,) = points
-        result = perfect_fit_result(group.fluxs, group.freqs, bounds)
-        explained = result.explained
-        if zero_point_line:
-            explained = replace(
-                explained,
-                per_transition=(
-                    *explained.per_transition,
-                    TransitionPoints("transitions 0-2", 0),
-                ),
-            )
-        return replace(result, explained=explained, next_best=next_best)
-
-    # The executor receives only an opaque thunk, not the Search inputs used by this result.
-    monkeypatch.setattr(
-        "zcu_tools.gui.app.fluxdep.services.fit.search_database", search
-    )
-    # Show has no model port; a deterministic curve keeps the test focused on restored inputs.
-    monkeypatch.setattr(
-        "zcu_tools.gui.app.fluxdep.services.viz.fit_model_energies",
-        lambda _params, fluxs, _transitions: np.tile(
-            [0.0, 4.5, 5.0, 6.0], (fluxs.size, 1)
-        ),
-    )

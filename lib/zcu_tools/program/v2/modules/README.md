@@ -52,7 +52,7 @@ Constructor 的 keyword-only 覆寫會複製 cfg 再走 `set_param`。`None` 沿
 
 [ADR-0074〈Readout 擁有 generator 與 ADC 配置〉](../../../../../docs/adr/0074-flat-readout-module.md#readout-擁有-generator-與-adc-配置) 說明為何使用平鋪設定與單一語意頻率。所選 generator 的 `has_mixer` 為 true 時，需填 `mixer_freq`（MHz）；否則可留空。留空不會關閉外部 LO。要解 QICK words，見[頻率 word 解碼](../README.md#頻率-word-解碼)。
 
-- `PulseReadout` 在 module 起點送 ADC config，以 `trig_offset` 觸發，在 `pre_delay` 開始 generator 播放。Timeline 結尾包含 generator waveform 和 post-delay，不等 ADC window；該窗口由實體 ADC 記帳，shot 收尾另處理。`adc_name(prog)` 與 [`nominal_duration_us`](readout.py) 分別查當支 Program 的 ADC template 和未量化播放估值。即使名稱相同，module 的 runtime pulse 和 ADC templates 各自有獨立名字，不共用可變設定。
+- `PulseReadout` 在 module 起點送 ADC config，以 `trig_offset` 觸發，在 `pre_delay` 開始 generator 播放。Timeline 結尾包含 generator waveform 和 post-delay，不等 ADC window；該窗口由實體 ADC 記帳，shot 收尾另處理。`adc_name(prog)` 查當支 Program 的 ADC template。即使名稱相同，module 的 runtime pulse 和 ADC templates 各自有獨立名字，不共用可變設定。
 - `MuxReadout` 宣告固定 mixmux8 tones 和 static PFBv4 outputs，發一個含所選 tones 的 const mask 並觸發 outputs，不在 runtime 切 ADC config。`collect_iq(prog, acquired)` 讀一個平均 read，按 cfg tone 順序；`collect_raw_iq(prog)` 讀最後完成輪的配對 shots，除各 ADC 積分長度、不扣 offset。兩者要求同一 module 在該 Program 的編譯產物，軸及錯誤見 [`MuxReadout`](readout.py)。要保留每一輪，在 hook 收集。物理模擬能否使用還取決於[編譯事件和環境路由](../simulation/README.md#compiled-request-builder)，不是單靠能建 module 就能用。
 - `Pulse` 另可用 runtime `ro_ch` 做 QICK 頻率對齊，不把它寫進 cfg。`PulseRegistry` 的硬體定義含此配對。Envelope 另依 generator、waveform 類型及取樣定義共用；const 不存 envelope，flat-top 共用 ramp 而非平台長度。
 

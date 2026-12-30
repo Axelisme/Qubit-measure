@@ -2,6 +2,8 @@
 
 # Labber 目標身分與 caller 命名
 
+> 本頁的 `migrations` 指令屬於歷史版本 `c8cde6520`，只在隔離 checkout 對資料副本執行。
+
 日期為 2026-10-27。範圍是 GUI、Notebook run 保存與 workflow Labber export 的 comment，以及 Labber 檔名與單次 native run 目錄名。Container 內容格式、ledger、component record table、workflow 雙側 root 與 raw operation 檔名不變。
 
 ## 改前形狀
@@ -78,7 +80,7 @@ Native 根屬性仍是 zcu.container 3.0，docs/cfg 與 docs/metadata 的形狀�
 
 這次變更不遷移、不重命名舊輸出。2026-12-14 新增的[離線改名工具](2026-12-14-legacy-run-names.md)只處理目錄名為 run_id 的歷史匯入；其他舊輸出仍不改名。
 
-離線遷移不補造歷史 comment 缺少的 snapshot。[遷移的 comment decoder](../../migrations/storage_migration/labber_comment.py)只解讀 `cfg`、`comment` 和 `timestamp`，不映射的 key 留在保全的原始 Labber 檔；Native runtime 不靠此 decoder 讀舊資料。當時新增 snapshot 不需升 wire 或 Container 版本。
+離線遷移不補造歷史 comment 缺少的 snapshot。遷移的 comment decoder（`c8cde6520:migrations/storage_migration/labber_comment.py`）只解讀 `cfg`、`comment` 和 `timestamp`，不映射的 key 留在保全的原始 Labber 檔；Native runtime 不靠此 decoder 讀舊資料。當時新增 snapshot 不需升 wire 或 Container 版本。
 
 離線 storage migration 明確傳原有 experiment 加完整 run_id 的 native stem，因此既有 migration destination 與 resume 驗證不變。新規則只影響這次起由 runtime saver 產生的路徑。
 

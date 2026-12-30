@@ -14,17 +14,12 @@ from zcu_tools.mcp.measure.recipe_api import (
     recipe,
 )
 
-from zcu_lab.recipes.two_qubit_helpers import TwoQubitTarget
 from zcu_lab.v2.two_qubit.conditional_spectroscopy import DipFit, SpectroscopyAnalysis
 
 
 class ConditionalSpectroscopyInputs(RecipeInputs):
     """Scan inputs shared by both variants. Overrides apply after named edits."""
 
-    target: TwoQubitTarget | None = Field(
-        default=None,
-        description="Position bindings for this Reset. Omitted or null positions keep the current aliases.",
-    )
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     gain_scale: float | None | Keep = Field(
@@ -85,7 +80,6 @@ async def two_qubit_conditional_spectroscopy(
     """
     tab = session.open_tab(
         "two_qubit/conditional_spectroscopy",
-        target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
     tab.set("gain_scale", inputs.gain_scale)

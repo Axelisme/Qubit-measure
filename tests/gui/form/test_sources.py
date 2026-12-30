@@ -24,13 +24,13 @@ from zcu_tools.resources.context.library import (
 
 from tests.gui._form_converters import RebuildingForm
 
-from ._module_models import KeyPulseSpec, SyntheticModuleInline, SyntheticModuleInput
+from ._module_models import KeyPulseSpec, SyntheticModuleInput
 
 
 class ModuleForm(RebuildingForm):
     """A generic library reference, unrelated to a particular workflow role."""
 
-    branch_models = {("drive",): (ModuleRef, SyntheticModuleInline)}
+    branch_models = {("drive",): (ModuleRef, KeyPulseSpec)}
 
     drive: SyntheticModuleInput = Field(default_factory=lambda: ModuleRef(name="Q1.pi"))
 
@@ -53,8 +53,8 @@ def test_compatible_restore_reports_unmatched_sources_and_keeps_other_leaves(
     saved = FormInput(
         RestoreModuleForm,
         {
-            "drive": {"kind": "ref", "name": name},
-            "readout": {"kind": "ref", "name": name},
+            "drive": {"type": "ref", "name": name},
+            "readout": {"type": "ref", "name": name},
             "averages": 17,
             "delay": "wrong type",
             "removed": 4,
@@ -69,8 +69,8 @@ def test_compatible_restore_reports_unmatched_sources_and_keeps_other_leaves(
 
     expected_names = {"name": name}
     assert state.input.data == {
-        "drive": {"kind": "ref", **expected_names},
-        "readout": {"kind": "ref", **expected_names},
+        "drive": {"type": "ref", **expected_names},
+        "readout": {"type": "ref", **expected_names},
         "averages": 17,
         "delay": "wrong type",
     }
@@ -88,14 +88,14 @@ def test_compatible_restore_keeps_current_reference_for_unmatched_saved_name() -
     state.subscribe(lambda: notifications.append(state.input.data))
 
     dropped = state.restore_input(
-        FormInput(state.input.model, {"drive": {"kind": "ref", "name": "Q1.removed"}}),
+        FormInput(state.input.model, {"drive": {"type": "ref", "name": "Q1.removed"}}),
         env,
     )
 
     assert dropped == ()
     assert state.input.data == {
         **before,
-        "drive": {"kind": "ref", "name": "Q1.removed"},
+        "drive": {"type": "ref", "name": "Q1.removed"},
     }
     assert notifications == [state.input.data]
     errors = state.result(env)
@@ -133,7 +133,7 @@ def library(gain: float = 0.25) -> LibrarySnapshot:
 class NullableModuleForm(RebuildingForm):
     """Keep the public alias metadata inside a nullable field annotation."""
 
-    branch_models = {("drive",): (ModuleRef, SyntheticModuleInline)}
+    branch_models = {("drive",): (ModuleRef, KeyPulseSpec)}
 
     drive: SyntheticModuleInput | None = Field(
         default_factory=lambda: ModuleRef(name="Q1.pi")
@@ -143,7 +143,7 @@ class NullableModuleForm(RebuildingForm):
 @pytest.mark.parametrize("operation", ["defaults", "write", "result"])
 def test_nullable_module_alias_requires_used_library(operation: str) -> None:
     env = FormEnv()
-    reference: dict[str, JsonValue] = {"kind": "ref", "name": "Q1.pi"}
+    reference: dict[str, JsonValue] = {"type": "ref", "name": "Q1.pi"}
     if operation == "defaults":
         with pytest.raises(PydanticCustomError, match="drive.name"):
             NullableModuleForm.default_input(env)
@@ -182,11 +182,11 @@ def test_public_module_alias_projects_reference_choices() -> None:
             return {("drive", "name"): ("Q1.pi",)}
 
     env = FormEnv(library=library())
-    valid: dict[str, JsonValue] = {"drive": {"kind": "ref", "name": "Q1.pi"}}
+    valid: dict[str, JsonValue] = {"drive": {"type": "ref", "name": "Q1.pi"}}
     assert isinstance(
         FormState(FormInput(ModuleAliasForm, valid)).result(env), ModuleAliasForm
     )
-    invalid: dict[str, JsonValue] = {"drive": {"kind": "ref", "name": "Q1.absent"}}
+    invalid: dict[str, JsonValue] = {"drive": {"type": "ref", "name": "Q1.absent"}}
     errors = FormState(FormInput(ModuleAliasForm, invalid)).result(env)
     assert isinstance(errors, FormErrors)
     assert ("drive", "name") in errors.messages
@@ -198,24 +198,20 @@ def test_same_batch_explicit_inline_content_follows_branch_selection() -> None:
     state.write(
         {
             ("drive",): {
-                "kind": "inline",
-                "module": {
-                    "gain": 0.9,
-                    "waveform": "Q1.not_materialized",
-                    "type": "pulse",
-                    "ch": 0,
-                    "nqz": 1,
-                    "freq": 100.0,
-                },
+                "gain": 0.9,
+                "waveform": "Q1.not_materialized",
+                "type": "pulse",
+                "ch": 0,
+                "nqz": 1,
+                "freq": 100.0,
             },
         },
         env,
     )
     result = state.result(env)
     assert isinstance(result, ModuleForm)
-    assert isinstance(result.drive, SyntheticModuleInline)
-    assert isinstance(result.drive.module, KeyPulseSpec)
-    assert result.drive.module.gain == 0.9
+    assert isinstance(result.drive, KeyPulseSpec)
+    assert result.drive.gain == 0.9
 
 
 @pytest.mark.parametrize("source", [None, "missing_key", "wrong_family"])
@@ -228,7 +224,7 @@ def test_used_reference_source_failure_keeps_its_consuming_path(
         "wrong_family": "Q1.envelope",
     }[source]
     env = FormEnv(library=None if source is None else library())
-    state = FormState(FormInput(ModuleForm, {"drive": {"kind": "ref", "name": name}}))
+    state = FormState(FormInput(ModuleForm, {"drive": {"type": "ref", "name": name}}))
     result = state.result(env)
     assert isinstance(result, FormErrors)
     assert any(path[:1] == ("drive",) for path in result.messages)

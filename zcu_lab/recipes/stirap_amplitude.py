@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -29,7 +28,6 @@ class StirapAmplitudeInputs(RecipeInputs):
     Omitted optional fields retain Form values; null is passed to the owner.
     """
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     pump_freq_mhz: float = Field(
@@ -123,7 +121,6 @@ async def stirap_amplitude(
     """
     tab = session.open_tab(
         "twotone/stirap/amplitude",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("readout", inputs.readout_ref)

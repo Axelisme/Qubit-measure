@@ -105,7 +105,7 @@ _ADMISSION_REQUESTS = [
     ("tab.load_data", {"data_path": "missing.h5"}),
     ("tab.analyze", {"updates": {}, "run_operation_id": 999}),
     ("tab.post_analyze", {"updates": {}, "operation_id": 999}),
-    ("tab.writeback_write", {"subtab_id": "analysis", "write": [{"id": "param-1"}]}),
+    ("tab.writeback_apply", {}),
 ]
 
 

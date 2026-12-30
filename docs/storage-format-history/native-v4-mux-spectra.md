@@ -15,7 +15,7 @@
 
 ## 歷史 Load
 
-[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。舊 One-tone 將訊號和兩軸放在 `data`；舊 Two-tone 用 `coordinates` 和 `signals`；舊 flux map 用 `flux_values`、`frequencies` 和 `signals`。Native 4 的 cfg 不相容時仍可讀有效的 Result；不從目前表單補 cfg。One-tone 的重新擬合仍需要可讀的原 cfg。舊檔保留原樣，不批次轉檔。既有 [Labber 離線匯入](../../migrations/README.md#legacy-resultdatabase--native-storage)仍用歷史 mapping。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。舊 One-tone 將訊號和兩軸放在 `data`；舊 Two-tone 用 `coordinates` 和 `signals`；舊 flux map 用 `flux_values`、`frequencies` 和 `signals`。Native 4 的 cfg 不相容時仍可讀有效的 Result；不從目前表單補 cfg。One-tone 的重新擬合仍需要可讀的原 cfg。舊檔保留原樣，不批次轉檔。
 
 ## Labber 衍生輸出
 

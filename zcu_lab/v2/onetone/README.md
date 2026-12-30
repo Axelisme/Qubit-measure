@@ -41,7 +41,7 @@ GUI 的 [`freq.gui._analyze_options`](freq/gui.py) 從 `$resonator.ext.edelay` �
 
 ## `freq` 的 Python 分析選項
 
-**規則。** 呼叫 `FreqExp.analyze` 時，用 `FreqExp.Options(model_type="hm", fit_bg_amp_slope=True)` 這類實驗選項，不直接傳 `ResonanceOptions`；`FreqExp.Options` 的模型、背景與 delay 欄位與 `ResonanceOptions` 同名，預設值也相同。Pole 數是實驗自己的選擇，不屬於共用擬合器的設定。[`zcu_lab.v2.onetone.freq.core`](freq/core.py) 的 `FreqExp.Options` 和 `analyze_mean_spectrum` docstring 說明 `fit_mode`、必要資料和不接受其他選項型別時的錯誤。只有舊平均 IQ 時，見[窄掃頻譜離線重分析](../../../migrations/README.md#窄掃頻譜離線重分析)。
+**規則。** 呼叫 `FreqExp.analyze` 時，用 `FreqExp.Options(model_type="hm", fit_bg_amp_slope=True)` 這類實驗選項，不直接傳 `ResonanceOptions`；`FreqExp.Options` 的模型、背景與 delay 欄位與 `ResonanceOptions` 同名，預設值也相同。Pole 數是實驗自己的選擇，不屬於共用擬合器的設定。[`zcu_lab.v2.onetone.freq.core`](freq/core.py) 的 `FreqExp.Options` 和 `analyze_mean_spectrum` docstring 說明 `fit_mode`、必要資料和不接受其他選項型別時的錯誤。只有舊平均 IQ 時，見[窄掃頻譜離線重分析](../../../migrations/README.md#reanalyze-mean-spectra-offline)。
 
 **依據。** 使用者 2026-12-04 裁定。見[為何不讓實驗和共用擬合器共享選項型別](../../../docs/discussions/2026-12-04-onetone-freq-analysis-options.md)。
 
@@ -49,7 +49,7 @@ GUI 的 [`freq.gui._analyze_options`](freq/gui.py) 從 `$resonator.ext.edelay` �
 
 兩種採樣都從每發積分值扣掉 QICK 的 IQ offset，再用 [product_sums](../../../lib/zcu_tools/program/README.md#reduced-acquisition) 累加完成輪。[`FreqResult`](freq/core.py) 的 `freqs` 是硬體取整後的 MHz。讀 `result.stats.iq.mean` 取平均，將 `result.stats.sums` 交給 [iq_mean_covariance](../../../lib/zcu_tools/analysis/README.md#逐點-shot-sem) 取逐點平均的協方差。廣掃 `range_find` 仍用 `signals`。
 
-Native major 4 保存 `Frequency`（Hz）、`IQ sums` 和標示特徵欄序的 `IQ sums.Moment`，不另存平均。Save 和 Load 接受升掃或降掃，拒絕中途折返。線性掃描硬體取整後相鄰點可能相同，仍可保存；擬合要求內部點嚴格單調。Labber 的 `data` 是從總和推導的平均曲線，不能用來還原散布。舊窄掃只有平均時，請用[離線入口](../../../migrations/README.md#窄掃頻譜離線重分析)，不走 GUI 或 Notebook 的一般 Load。
+Native major 4 保存 `Frequency`（Hz）、`IQ sums` 和標示特徵欄序的 `IQ sums.Moment`，不另存平均。Save 和 Load 接受升掃或降掃，拒絕中途折返。線性掃描硬體取整後相鄰點可能相同，仍可保存；擬合要求內部點嚴格單調。Labber 的 `data` 是從總和推導的平均曲線，不能用來還原散布。舊窄掃只有平均時，請用[離線入口](../../../migrations/README.md#reanalyze-mean-spectra-offline)，不走 GUI 或 Notebook 的一般 Load。
 
 ## freq 的分析與寫回
 

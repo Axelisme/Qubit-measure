@@ -16,7 +16,6 @@ from pydantic import (
     TypeAdapter,
     field_validator,
     model_serializer,
-    model_validator,
 )
 from pydantic_core import (
     PydanticUndefined,
@@ -79,16 +78,9 @@ def validate_component_name(name: str, *, source: Path | None = None) -> None:
         )
 
 
-def _ignore_legacy_identity(value: object) -> object:
-    if isinstance(value, Mapping):
-        return {key: item for key, item in value.items() if key != "entry_id"}
-    return value
-
-
 class ParameterGeneral(BaseModel):
     """General fields shared by global and point parameter documents.
 
-    Legacy entry_id is ignored and omitted from explicit writes.
     created_at is renewed on creation, as an ISO-8601 UTC timestamp.
     description is optional human-readable text; None means no description.
     ext is a YAML mapping, empty by default, with no unit conversion.
@@ -101,12 +93,6 @@ class ParameterGeneral(BaseModel):
     created_at: str
     description: str | None = None
     ext: YamlMap = Field(default_factory=dict)
-
-    @model_validator(mode="before")
-    @classmethod
-    def ignore_legacy_identity(cls, value: object) -> object:
-        """Discard obsolete entry identity without interpreting its value."""
-        return _ignore_legacy_identity(value)
 
     @field_validator("created_at")
     @classmethod
@@ -290,6 +276,13 @@ def _parameter_field_error(
     return ProjectionPathError(segment)
 
 
+def _captured_general(value: YamlValue) -> YamlValue:
+    # Historical snapshots predate path-based identity. Keep their raw fields intact.
+    if isinstance(value, dict):
+        value.pop("entry_id", None)
+    return value
+
+
 class ParameterContent(RootModel[YamlValue]):
     """Detached working-unit parameter content, decoded only when requested.
 
@@ -320,17 +313,12 @@ class ParameterContent(RootModel[YamlValue]):
 
     @model_serializer
     def serialized_content(self) -> YamlValue:
-        """Copy recorded content for output, omitting only legacy general.entry_id.
+        """Copy recorded content for output.
 
         Unused and unknown values remain opaque, including general extensions.
         Serialization does not validate sections or mutate the captured source.
         """
-        document = deepcopy(self.root)
-        if isinstance(document, dict):
-            general = document.get("general")
-            if isinstance(general, dict):
-                general.pop("entry_id", None)
-        return document
+        return deepcopy(self.root)
 
     def section(self, name: str) -> YamlValue:
         """Copy a recorded section; missing sections raise AttributeError."""
@@ -366,7 +354,7 @@ class ParameterContent(RootModel[YamlValue]):
     def captured(self) -> Self:
         """Detach raw content with already consumed defaults recorded as values.
 
-        Legacy general.entry_id is omitted. Other unused fields stay opaque and
+        Unused fields stay opaque and
         no new defaults or validators run. Reusing this serialized content
         therefore cannot regenerate a consumed factory.
         """
@@ -396,7 +384,10 @@ class ParameterContent(RootModel[YamlValue]):
         malformed components/general and model invariants raise owner errors.
         No file is read and no missing identity or timestamp is synthesized.
         """
-        return ParameterDocument.model_validate(self.captured().root)
+        document = self.captured().root
+        if isinstance(document, dict) and "general" in document:
+            document["general"] = _captured_general(document["general"])
+        return ParameterDocument.model_validate(document)
 
     def projection(self, segments: ProjectionPath) -> object:
         """Project one native document subtree, validating only that selection.
@@ -570,7 +561,7 @@ class ParameterContent(RootModel[YamlValue]):
         """Decode captured general metadata, or None when absent."""
         if isinstance(self.root, dict) and "general" not in self.root:
             return None
-        value = self.section("general")
+        value = _captured_general(self.section("general"))
         return None if value is None else ParameterGeneral.model_validate(value)
 
     @property

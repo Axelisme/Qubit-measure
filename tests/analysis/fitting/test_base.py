@@ -2,12 +2,10 @@ import numpy as np
 import pytest
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting.base import (
-    asym_lorfunc,
     cosfunc,
     decaycos,
     dual_expfunc,
     expfunc,
-    fit_asym_lor,
     fit_dualexp,
     fit_gauss,
     fitcos,
@@ -143,15 +141,6 @@ def test_fitlor_recovers_parameters():
     pOpt, _ = fitlor(x, y)
     assert abs(pOpt[3] - true[3]) < 1e-3
     assert abs(pOpt[4] - true[4]) < 5e-2
-
-
-def test_fit_asym_lor_symmetric_case():
-    x = np.linspace(-5, 5, 400)
-    true = (0.1, 0.0, 1.0, 0.5, 0.6, 0.0)
-    y = asym_lorfunc(x, *true)
-    pOpt, _ = fit_asym_lor(x, y)
-    y_fit = asym_lorfunc(x, *pOpt)
-    assert np.max(np.abs(y_fit - y)) < 1e-3
 
 
 def test_fitsinc_recovers_parameters():

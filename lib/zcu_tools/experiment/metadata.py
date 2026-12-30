@@ -365,20 +365,6 @@ def validate_cfg_snapshot(cfg: CfgSnapshot) -> None:
         raise ValueError("/cfg: cfg_type must not be empty")
 
 
-def validate_workflow_run_id(run_id: str) -> None:
-    """Validate a workflow root before admission or acquisition.
-
-    run_id must fully match [0-9a-f]{32}, for example uuid4().hex. This root
-    excludes the iteration and attempt suffix used by operation metadata.
-    Return None without changing valid strings. Invalid strings raise ValueError
-    naming the required format; nonstrings raise TypeError.
-    """
-    if re.fullmatch(_WORKFLOW_RUN_ID_PATTERN, run_id) is None:
-        raise ValueError(
-            "run_id must be 32 lowercase hexadecimal characters ([0-9a-f]{32})"
-        )
-
-
 def validate_run_id(run_id: str) -> None:
     """Accept exactly one of the experiment or workflow operation ID grammars.
 

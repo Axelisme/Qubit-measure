@@ -19,4 +19,4 @@ Heralded 版的脈衝順序也變了。舊檔先準備再讀 herald，herald 的
 
 現行 Load 因軸數不同拒絕舊檔，錯誤含 `/vars/sums: wrong number of axes`。不轉檔，也不改原檔。用 `6f32e1ece` 離線讀取。
 
-[離線 Storage migration](../../migrations/storage_migration/README.md#native-歷史證據) 的 fluxonium 與 transmon mapping revision 分別升到 `1.42`、`1.43`。不續跑舊版 mapping 的 manifest。
+[離線 Storage migration](../storage-migration.md#historical-native-evidence) 的 fluxonium 與 transmon mapping revision 分別升到 `1.42`、`1.43`。不續跑舊版 mapping 的 manifest。

@@ -14,7 +14,7 @@ Calibrate both qubits at the same operating point. For each single-qubit form, b
 
 ### Rebind an old point
 
-There is no automatic migration for the CZ slots. If opening the entry reports library 2.x, first [upgrade its library keys](../../../migrations/README.md#library-條目拿掉分組). Back up the old point's aliases, parameters, and library, then make these changes in that point. The component name `coupler` below is an example. Substitute the component actually bound to `$coupler`.
+There is no automatic migration for the CZ slots. If opening the entry reports library 2.x, use the historical checkout to [upgrade its library keys on a copy](../../../migrations/README.md#ungroup-library-entries). Back up the old point's aliases, parameters, and library, then make these changes in that point. The component name `coupler` below is an example. Substitute the component actually bound to `$coupler`.
 
 1. Check that `qubit1` and `qubit2` are bound to the original first and second qubits. If you still use the `f1` and `f2` aliases, rename them to `qubit1` and `qubit2` without swapping components.
 2. In the Library, create `coupler.cz` with type `gate/cz`. In `qubit1` and `qubit2`, enter the **actual component names** of the first and second qubits. Find the pulses referenced by the old `$coupler.module.cz_qubit1` and `$coupler.module.cz_qubit2` slots. Copy their full contents into `pulse_qubit1` and `pulse_qubit2`, respectively. The earlier slot names were `cz_f1` and `cz_f2`. The child pulses must be inline, not pulse keys. Their waveforms can still reference the original waveform key or arb asset. Check that both lines have the same frequency, envelope length, and pre-delay.

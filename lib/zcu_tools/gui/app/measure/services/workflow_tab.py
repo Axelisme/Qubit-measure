@@ -2,15 +2,14 @@
 
 from collections.abc import Callable, Sequence
 from typing import Literal, Protocol
+from uuid import uuid4
 
 from pydantic import JsonValue
-from pydantic_core import PydanticCustomError
 from qick import QickConfig
 
 from zcu_tools.core.script_protocol import Answer
 from zcu_tools.experiment.acquisition import capture_software_provenance
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.metadata import RunSnapshot, validate_workflow_run_id
 from zcu_tools.experiment.scope import Scope
 from zcu_tools.experiment.stop_signal import CancelResult
 from zcu_tools.experiment.workflows import (
@@ -25,15 +24,23 @@ from zcu_tools.experiment.workflows import (
     WorkflowPlots,
 )
 from zcu_tools.experiment.workflows.clock import UtcClock
-from zcu_tools.gui.form import FormEnv, FormErrors, FormModel, FormState
-from zcu_tools.gui.form_adapter import DraftOp, logical_paths, prepare_ops
+from zcu_tools.gui.form import FormEnv, FormErrors, FormInput, FormModel, FormState
+from zcu_tools.gui.form_adapter import DraftOp, shown_errors
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.services.build import SessionServices
 from zcu_tools.gui.session.state import SessionState
+from zcu_tools.gui.session.types import DocumentSetCapture, SocHandle
 from zcu_tools.plotting.plots import NonPresentingHost, PlotHost
 from zcu_tools.progress_bar.backend.tqdm import TQDMProgressBar
 from zcu_tools.resources.entry.save_layout import workflow_roots
 
+from .guard import (
+    AdmissionDecision,
+    GuardError,
+    capture_run_source,
+    require_active_context,
+)
+from .operation_gate import OperationKind
 from .workflow_attachment import Attachment
 from .workflow_devices import SessionDevices
 from .workflow_run import PendingQuestion, QuestionExchange, WorkflowController
@@ -95,14 +102,13 @@ class WorkflowTabPort(Protocol):
     def reset_forms(self) -> None: ...
     def discard_tunables(self) -> None: ...
     def set_plot_host(self, host: PlotHost) -> None: ...
+    def start_admission(self) -> AdmissionDecision: ...
     def start(
         self,
-        run_id: str,
         *,
-        plan_batch: Sequence[DraftOp] | None = None,
-        tunables_batch: Sequence[DraftOp] | None = None,
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
+        before_submit: Callable[[], None] | None = None,
     ) -> int | FormErrors: ...
     def records(self, run_id: str, since: int) -> tuple[CommittedRecord, ...]: ...
     def tunables(self, run_id: str) -> TunablesSnapshot: ...
@@ -110,7 +116,7 @@ class WorkflowTabPort(Protocol):
 
 
 class WorkflowTab[C]:
-    """Own a tab's form drafts, fixed Start capture, run and retained Plots.
+    """Own a tab's form drafts, their fixed sources, run and retained Plots.
 
     Construct with an attachment from the caller's catalog and the exact shared
     session/state pair. changed notifies owner-thread observers after delivery.
@@ -137,9 +143,7 @@ class WorkflowTab[C]:
             services.runner, tab_id, on_finished=self._finished
         )
         self._env = (
-            self._capture(require_context=False)
-            if state.session_env.parameters is not None
-            else FormEnv()
+            self._capture() if state.session_env.parameters is not None else FormEnv()
         )
         self._plan = FormState(attachment.plan_model.default_input(self._env))
         self._tunables = FormState(attachment.knobs_model.default_input(self._env))
@@ -162,9 +166,9 @@ class WorkflowTab[C]:
                 action, "running" if status is None else status.lifecycle
             )
 
-    def _capture(self, *, require_context: bool) -> FormEnv:
+    def _capture(self) -> FormEnv:
         parameters = None
-        if require_context or self._state.session_env.parameters is not None:
+        if self._state.session_env.parameters is not None:
             context = self._services.context
             parameters = context.read_context(point=context.current_point_label())
         return FormEnv(
@@ -187,10 +191,9 @@ class WorkflowTab[C]:
         )
 
     def form_env(self, form: FormKind) -> FormEnv:
-        """Return draft's fixed capture, including terminal run tunables."""
+        """Return the fixed sources of both drafts, which their run also uses."""
         self.form_state(form)
-        binding = self.run.binding
-        return self._env if binding is None or not self._forms_from_run else binding.env
+        return self._env
 
     def discard_tunables(self) -> None:
         """Restore latest accepted tunables, or captured defaults before Start.
@@ -207,7 +210,7 @@ class WorkflowTab[C]:
     def _read_form_sources(self, action: str) -> FormEnv:
         self._ensure_idle(action)
         self._services.device.read_connected_devices()
-        return self._capture(require_context=False)
+        return self._capture()
 
     def prepare_forms(self) -> None:
         """Read devices and refresh idle sources without replacing authored input.
@@ -243,83 +246,92 @@ class WorkflowTab[C]:
         self._ensure_idle("set plot host")
         self._host = host
 
-    def _prepare(
-        self,
-        form: FormKind,
-        batch: Sequence[DraftOp] | None,
-        env: FormEnv,
-        errors: FormErrors | None,
-    ) -> tuple[FormModel, FormState[FormModel]] | FormErrors:
-        if batch is None:
-            if errors is not None and errors.messages:
-                return errors
-            draft = FormState(self.form_state(form).input)
-        else:
-            model = (
-                self._attachment.plan_model
-                if form == "plan"
-                else self._attachment.knobs_model
-            )
-            try:
-                defaults = model.default_input(env)
-            except PydanticCustomError as error:
-                if error.type != "form_field" or error.context is None:
-                    raise
-                return FormErrors({error.context["path"]: error.context["message"]})
-            except ValueError as error:
-                return FormErrors({(): str(error)})
-            draft = FormState(prepare_ops(defaults, batch, env).input)
-        value = draft.result(env)
+    def _lower(
+        self, form: FormKind, errors: FormErrors | None
+    ) -> tuple[FormModel, FormInput[FormModel]] | FormErrors:
+        """Return a draft's validated form with its input, or its logical errors."""
+        if errors is not None and errors.messages:
+            return errors
+        state = self.form_state(form)
+        value = state.result(self._env)
         if isinstance(value, FormErrors):
-            return FormErrors(logical_paths(draft.input, value.messages, env))
-        return value, draft
+            return shown_errors(state.input, value)
+        return value, state.input
+
+    def _start_sources(self) -> DocumentSetCapture:
+        """Return the captured entry Start saves under, or raise GuardError."""
+        require_active_context(self._state.session_env, "start a workflow")
+        if self._env.parameters is None:
+            raise GuardError(
+                "This workflow tab was opened without an entry; Refresh it first",
+                reason_code="no_context",
+            )
+        return self._env.parameters
+
+    def _start_board(self) -> tuple[SocHandle, QickConfig]:
+        """Return the connected board, or raise GuardError."""
+        session = self._state.session_env
+        if session.soc is None or not isinstance(session.soccfg, QickConfig):
+            raise GuardError(
+                "Workflow Start requires connected SoC and native QickConfig",
+                reason_code="no_soc",
+            )
+        return session.soc, session.soccfg
+
+    def start_admission(self) -> AdmissionDecision:
+        """Read the first blocker of Start; see WorkflowControlFacet.start_admission."""
+        try:
+            self._start_sources()
+            self._start_board()
+        except GuardError as exc:
+            return AdmissionDecision(False, exc.reason_code, str(exc))
+        if self.busy:
+            return AdmissionDecision(False, "tab_busy", "This workflow is running")
+        return AdmissionDecision(True, None, "")
 
     def start(
         self,
-        run_id: str,
         *,
-        plan_batch: Sequence[DraftOp] | None = None,
-        tunables_batch: Sequence[DraftOp] | None = None,
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
+        before_submit: Callable[[], None] | None = None,
     ) -> int | FormErrors:
-        """Capture sources and lower forms once, then submit under its workflow exclusion lease.
+        """Lower both current drafts, then submit under its workflow exclusion lease.
 
-        run_id must be 32 lowercase hexadecimal characters. Invalid IDs raise
-        ValueError before source capture, operation admission or hardware access.
-        None batches use parsed drafts and optional renderer-local errors. Explicit
-        batches apply ordered logical ops to fresh captured defaults. Invalid
-        models return FormErrors; structural op refusals identify the failed op.
-        Source, SoC and admission failures propagate. No draft is accepted on
-        rejection. The operation token is not native acceptance.
+        Like an experiment Run, this evaluates the drafts and picks the save
+        location with the sources the tab already holds. Only Refresh and
+        Defaults replace them. A fresh run ID is generated and readable from run
+        once the token returns. plan_errors and tunables_errors are renderer-local
+        errors that block submission. Blockers are reported in Run's order: a
+        missing entry as GuardError, invalid drafts as returned FormErrors, a
+        missing SoC as GuardError. InvalidRunState reports a busy tab first.
+        before_submit runs once all of these pass, and its failure prevents the
+        run. Then gate conflicts propagate. A rejection accepts no draft and keeps
+        the last run with its edited tunables; a gate conflict also keeps its
+        figures. The operation token is not native acceptance.
         """
-        validate_workflow_run_id(run_id)
         self._ensure_idle("start")
-        env = self._capture(require_context=True)
-        parameters = env.parameters
-        if parameters is None:
-            raise ValueError("Workflow Start requires captured parameters")
-        storage = self._services.context.capture_storage(parameters)
-        alias_names = parameters.alias_names()
-        plan = self._prepare("plan", plan_batch, env, plan_errors)
-        knobs = self._prepare("tunables", tunables_batch, env, tunables_errors)
+        env = self._env
+        storage, snapshot = capture_run_source(self._start_sources())
+        plan = self._lower("plan", plan_errors)
+        knobs = self._lower("tunables", tunables_errors)
         if isinstance(plan, FormErrors):
             return plan
         if isinstance(knobs, FormErrors):
             return knobs
-        snapshot = RunSnapshot(
-            entry_name=storage.entry_name, point=storage.point, roles=alias_names
-        )
+        plan_form, plan_input = plan
+        knobs_form, knobs_input = knobs
         prepared = self._attachment.prepare(
-            plan[0], knobs[0], knobs[1].input, env, snapshot
+            plan_form, knobs_form, knobs_input, env, snapshot
         )
         if isinstance(prepared, FormErrors):
             return prepared
-        session = self._state.session_env
-        if session.soc is None or not isinstance(session.soccfg, QickConfig):
-            raise ValueError(
-                "Workflow Start requires connected SoC and native QickConfig"
-            )
+        soc, soccfg = self._start_board()
+        if before_submit is not None:
+            before_submit()
+        # Refuse a busy board while the last run's figures are still held.
+        self._services.runner.ensure_can_start(OperationKind.WORKFLOW)
+        run_id = uuid4().hex
         roots = workflow_roots(
             result_path=storage.result_path,
             database_path=storage.database_path,
@@ -328,8 +340,8 @@ class WorkflowTab[C]:
         )
         plots = WorkflowPlots(self._host)
         context = RunContext(
-            session.soc,
-            session.soccfg,
+            soc,
+            soccfg,
             plots,
             self._services.device.get_connected_devices(),
             Scope("run"),
@@ -345,8 +357,8 @@ class WorkflowTab[C]:
             progress=TQDMProgressBar,
             clock=UtcClock(),
             context=prepared.context,
-            soc=session.soc,
-            soccfg=session.soccfg,
+            soc=soc,
+            soccfg=soccfg,
             devices=SessionDevices(self._services.device),
         )
         self.release()
@@ -365,10 +377,9 @@ class WorkflowTab[C]:
             plots.release()
             self.plots = None
             raise
-        self._env = env
         self._forms_from_run = True
-        self._plan.reset(plan[1].input)
-        self._tunables.reset(knobs[1].input)
+        self._plan.reset(plan_input)
+        self._tunables.reset(knobs_input)
         self._changed()
         return token
 

@@ -41,7 +41,7 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 | IQ 直方圖或 raw-IQ Rabi | [單發 IQ](#單發-iq) |
 | 峰位置、線寬或複數共振 | [Peak candidates](#peak-candidates)、[電延遲與共振背景](#電延遲與共振背景) |
 
-`SharedFitResult` 用同一 global order 保存值、協方差與 optimizer 診斷。固定參數的 covariance row/column 為零，代表沒估計，不代表已知物理誤差為零。Least-squares 協方差用 reduced χ² 縮放。若 backend 診斷無效，不把回傳物件的存在當收斂。`fit_ge_decay(..., share_t1=True)` 用同一個 `t1`，從 global covariance 投影其誤差，不分別從兩條 trace 推值。
+`SharedFitResult` 用同一 global order 保存值、協方差與 optimizer 診斷。固定參數的 covariance row/column 為零，代表沒估計，不代表已知物理誤差為零。Least-squares 協方差用 reduced χ² 縮放。若 backend 診斷無效，不把回傳物件的存在當收斂。
 
 [`excited_population_decay_times`](multi_decay.py) 按純 e 準備、觀察 e 布居時的絕對模振幅命名 `t1` 與 `t1_b`（µs）；振幅相同時主模取較長的時間。模式不等於兩能階的 pair lifetime，見 [ADR-0071〈Pair lifetime 與 manifold model T1〉](../../../../docs/adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1)。三態結果的 `decay_times` 依這個順序排列。`fit_quality` 用同一次 fit 的資料、曲線與 covariance 計算，不以繪圖取樣替代觀測。
 

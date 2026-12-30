@@ -53,7 +53,7 @@ Native 單檔依自己的線、明示指定 coil、唯一 coil 選主要儀器�
 報告列來源與原校準候選 offset，提醒重校。候選不同可能來自 flux jump，不視為腐敗。
 
 缺名 local／coil 分別用 `unnamed_device`／`unnamed_coil`。
-長期 upgrade CLI 與 `migrate_storage` 都逐實際目的位置提醒改名，不把缺名列為手動處理失敗。
+長期 upgrade CLI 與歷史版本 `c8cde6520` 的 `migrate_storage` 都逐實際目的位置提醒改名，不把缺名列為手動處理失敗。
 Native 自己的線可用佔位指名主要儀器。分批遷移舊資料時，明示來源、offset 重算及 point 繼承的覆寫見 [Flux 升級指南〈Storage 匯入的來源與覆寫〉](../flux-migration.md#storage-匯入的來源與覆寫)。
 
 ## 操作與未改範圍

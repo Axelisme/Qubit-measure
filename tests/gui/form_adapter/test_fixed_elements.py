@@ -34,15 +34,15 @@ def test_native_model_list_generates_indexed_modules_sweeps_and_lowers():
     except TypeError as exc:
         pytest.fail(f"Native model-list seeds must generate editable inputs: {exc}")
     assert element(state.input.data, 0)["drive"] == {
-        "kind": "ref",
+        "type": "ref",
         "name": "Q.drive",
     }
     sweep = state.describe(("tones", 1, "sweep"), env)
-    assert sweep.target is not None and sweep.target.commands
+    assert sweep.target is not None and sweep.target.options
     sibling = element(state.input.data, 0)
     state.run_command(("tones", 1, "drive"), "to_inline", env)
-    state.write({("tones", 1, "drive", "module", "gain"): {"expr": "3 / 10"}}, env)
-    state.run_command(("tones", 1, "sweep"), "to_center", env)
+    state.write({("tones", 1, "drive", "gain"): {"expr": "3 / 10"}}, env)
+    state.select(("tones", 1, "sweep"), {"kind": "center"}, env)
     assert element(state.input.data, 0) == sibling
     result = state.result(env)
     assert not isinstance(result, core.FormErrors), result
@@ -63,7 +63,7 @@ def test_native_model_list_defaults_are_projected_without_losing_values():
     raw = element(state.input.data, 0)
     assert raw["sweep"] == {"kind": "linrange", "start": 3.0, "stop": 7.0, "n": 3}
     drive = raw["drive"]
-    assert isinstance(drive, dict) and drive["kind"] == "inline"
+    assert isinstance(drive, dict) and drive["type"] == "pulse"
     result = state.result(env)
     assert not isinstance(result, core.FormErrors), result
     cfg = definition.to_cfg(result, env)
@@ -183,10 +183,8 @@ def test_hidden_module_list_keeps_values_and_sources_per_position():
     )
     state = core.FormState(definition.default_input(env))
     for index in (0, 1):
-        for suffix in (("freq",), ("waveform", "module", "length")):
-            target = state.describe(
-                ("tones", index, "drive", "module", *suffix), env
-            ).target
+        for suffix in (("freq",), ("waveform", "length")):
+            target = state.describe(("tones", index, "drive", *suffix), env).target
             assert target is not None and target.hidden
     result = state.result(env)
     assert not isinstance(result, core.FormErrors), result
@@ -244,9 +242,7 @@ def test_nullable_module_list_keeps_hidden_policy_with_explicit_none(inactive_in
     env = core.FormEnv()
     state = core.FormState(definition.default_input(env))
     active_index = 1 - inactive_index
-    target = state.describe(
-        ("tones", active_index, "drive", "module", "freq"), env
-    ).target
+    target = state.describe(("tones", active_index, "drive", "freq"), env).target
     assert target is not None and target.hidden
     result = state.result(env)
     assert not isinstance(result, core.FormErrors), result
@@ -288,7 +284,7 @@ def test_hidden_module_list_rejects_mismatched_paths(second_path):
     assert "tones" in str(caught.value)
 
 
-def test_indexed_module_read_rejects_inactive_ancestry_with_original_path():
+def test_indexed_read_rejects_inactive_ancestry_with_original_path():
     from zcu_tools.cfg_model import PulseCfg
 
     class Section(ConfigBase):
@@ -307,10 +303,7 @@ def test_indexed_module_read_rejects_inactive_ancestry_with_original_path():
     state.write({("tones", 0, "section"): None}, env)
     path = ("tones", 0, "section", "drive")
     with pytest.raises(core.FormPathError) as caught:
-        definition.read_module(state.input, path, env)
-    assert caught.value.path == path
-    with pytest.raises(core.FormPathError) as caught:
-        definition.module_input_kind(state.input, path)
+        adapter.read_field(state.input, path, env)
     assert caught.value.path == path
 
 
@@ -436,7 +429,7 @@ def test_resource_uses_declaring_owner_for_whole_list_and_recipe_edits():
                 adapter.FixedElements(("tones",), "label", ("participants",)),
             ),
         ),
-        capture=lambda _aliases: TabFormSources(core.FormEnv()),
+        capture=lambda: TabFormSources(core.FormEnv()),
         mutation_allowed=lambda: True,
     )
     events = []
@@ -458,18 +451,11 @@ def test_resource_uses_declaring_owner_for_whole_list_and_recipe_edits():
         resource.revoke()
 
 
-@pytest.mark.parametrize("operation", ["command", "converter", "install"])
-def test_owner_checks_complete_command_converter_and_prepared_replacements(operation):
+@pytest.mark.parametrize("operation", ["converter", "install"])
+def test_owner_checks_complete_converter_and_prepared_replacements(operation):
     owner = owner_model()
 
-    def replace(_snapshot, _context):
-        return core.FormCommandResult(None, None, [])
-
-    class Commands(owner):
-        tones: Annotated[
-            list[Element], core.InputCommand("clear", "Clear", (), replace)
-        ]
-
+    class Clearable(owner):
         @classmethod
         def options(
             cls, _env: core.FormEnv
@@ -486,19 +472,17 @@ def test_owner_checks_complete_command_converter_and_prepared_replacements(opera
                 )
             }
 
-    state = core.FormState(Commands.default_input(core.FormEnv()))
+    state = core.FormState(Clearable.default_input(core.FormEnv()))
     before, base = state.input, state.base
     events = []
     state.subscribe(lambda: events.append(state.input))
 
     def mutate() -> None:
-        if operation == "command":
-            state.run_command(("tones",), "clear", core.FormEnv())
-        elif operation == "converter":
+        if operation == "converter":
             state.select(("tones",), [], core.FormEnv())
         else:
             state.install_input(
-                core.FormInput(Commands, {"tones": [], "participants": [1]})
+                core.FormInput(Clearable, {"tones": [], "participants": [1]})
             )
 
     with pytest.raises(core.FormInputRejected, match="identity"):

@@ -367,7 +367,6 @@ class RecipeRuntime:
         self,
         adapter: str,
         *,
-        aliases: Mapping[str, str | None] | None = None,
         reuse: str | None = None,
     ) -> RecipeTab:
         """Create or validate an idle matching tab, then Reset its fixed sources."""
@@ -386,13 +385,7 @@ class RecipeRuntime:
                 )
             if snapshot.interaction.is_running or snapshot.interaction.is_analyzing:
                 raise GuiRpcError("Tab is busy", reason="tab_busy")
-        params: dict[str, object] = {"tab_id": tab}
-        overrides = {
-            key: value for key, value in (aliases or {}).items() if value is not None
-        }
-        if overrides:
-            params["aliases"] = overrides
-        self._tools.send_gui_rpc("tab.reset_cfg", params)
+        self._tools.send_gui_rpc("tab.reset_cfg", {"tab_id": tab})
         return RecipeTab(self, tab, adapter)
 
     def read_parameter(
@@ -739,8 +732,8 @@ class RecipeRuntime:
     ) -> WritebackReceipt:
         """Write IDs from the latest tab proposal using current owner drafts.
 
-        Reject duplicate or unknown IDs. The GUI owner validates edits before
-        writing. The receipt retains the confirmed prefix and captured candidates.
+        Reject duplicate or unknown IDs. The run retains every returned receipt.
+        Errors follow send_writeback.
         """
         run = self._current_runs.get(tab)
         captured = run.candidates if run is not None else ()

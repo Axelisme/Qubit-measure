@@ -38,8 +38,10 @@ class FieldView:
     fold hint, nullable permits null, and active means the model is enabled.
     can_expand is the core's active child capability, controlling fold titles.
     section marks a structured field even when its selected option has no children.
-    expression permits explicit Expr input. options/selected are the core's
-    detached selector list and matching index (None for no list/no match).
+    expression permits explicit Expr input. options/selected are the dropdown's
+    detached option list and matching index (None for no dropdown/no match).
+    menu lists the title menu's options, each with whether it is selected; the
+    Enabled box, not the menu, offers null.
     branch identifies the actual child structure independently of selection.
     selection/selection_present describe the explicit selector override, falling
     back to raw input only when no override exists.
@@ -76,6 +78,7 @@ class FieldView:
     fixed: bool
     group: str | None
     commands: tuple[FormCommandDescription, ...]
+    menu: tuple[tuple[FormOptionDescription, bool], ...] = ()
     elements: tuple[FormElementDescription, ...] | None = None
 
 
@@ -90,7 +93,7 @@ def _control_presentation(
     """
     if field.kind == "elements":
         return "elements", None
-    options = field.options if field.selector else None
+    options = field.options if field.selector == "dropdown" else None
     if (
         (field.fixed or field.readonly)
         and field.kind != "model"
@@ -109,13 +112,26 @@ def _control_presentation(
     return "text", options
 
 
+def _title_menu(
+    field: FormFieldDescription,
+) -> tuple[tuple[FormOptionDescription, bool], ...]:
+    """List options for the title's right-click menu, omitting null."""
+    if field.selector != "menu" or field.options is None:
+        return ()
+    return tuple(
+        (option, index == field.selected)
+        for index, option in enumerate(field.options)
+        if option.value is not None
+    )
+
+
 def present_fields(
     fields: tuple[FormFieldDescription, ...],
 ) -> tuple[FormFieldDescription, ...]:
     """Apply group layout hints to one visible layer, keeping canonical paths.
 
     Sweep members start open. A sole nonnullable expandable Sweep member uses
-    one combined title instead of a group wrapper. Its commands and selector
+    one combined title instead of a group wrapper. Its commands and options
     stay on the same axis path. Other fields retain their presentation hints;
     no field name or descendant schema determines these layout rules.
     """
@@ -192,5 +208,6 @@ def project_field(
         fixed=field.fixed or field.readonly,
         group=field.group,
         commands=field.commands,
+        menu=_title_menu(field),
         elements=field.elements,
     )

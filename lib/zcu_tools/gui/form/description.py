@@ -50,14 +50,10 @@ class FormCommandDescription:
 
     name is the identifier passed to run_command; label is display text.
     Both are nonempty and names are unique within their option or field.
-    For field conversions, target is the replaced model's canonical path and
-    inputs are participating canonical paths. Option actions leave both empty.
     """
 
     name: str
     label: str
-    target: FormWritePath = ()
-    inputs: tuple[FormWritePath, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -92,18 +88,16 @@ class FormElementDescription:
 class FormFieldDescription:
     """Metadata for one model field, deliberately without child-name hints.
 
-    path is its full canonical model-field path, even through a flattened
-    wrapper. name is path's final component. kind selects the input control
-    category; union/unknown leaves retain validation in the model owner.
+    path is its full canonical model-field path. name is path's final
+    component. kind selects the input control category; union/unknown leaves retain validation in the model owner.
     title is the Display label, Field title or humanized field name.
     description/unit/placeholder are optional explanatory text. decimals is
     the declared float display precision, not input rounding. hidden hides a
     row, not its validation. group names a same-level display group or None;
     collapsed is a model's initial fold hint. can_expand means the current
     active structure reaches a model or selected option with fields; expansion
-    may still return no children after hooks, fixed-field omission or wrapper
-    flattening. It is false for whole leaves, disabled nullable models and
-    unmatched/no-fields options. It never runs child hooks. nullable means
+    may still return no children after hooks or fixed-field omission. It is
+    false for whole leaves, disabled nullable models and unmatched/no-fields options. It never runs child hooks. nullable means
     null is allowed.
     expression indicates that an explicit Expr envelope can be evaluated.
     choices is the detached dynamic legal-value list, or None if undeclared;
@@ -119,12 +113,15 @@ class FormFieldDescription:
     this leaf or the complete option value; fixed_value is that detached JSON
     value (meaningful only when fixed, otherwise None). An outer model branch
     can be selection_fixed while inner choices keep fixed False. Both flags
-    may be True. constraints contains finite leaf hints. commands lists explicit
-    field actions with replacement target and participating inputs. selector=False
-    hides the dropdown only, not its options or active structure. branch is the
-    detached option value describing actual child structure, independently of
-    selected; None denotes no matched structural option. A selection-only write
-    changes selected without rebuilding branch or its local child drafts.
+    may be True. constraints contains finite leaf hints. commands lists the
+    field's own display actions; data actions belong to options. selector says
+    how an editor offers options: "dropdown" beside the title, "menu" in the
+    title's right-click menu, or "text" for a suggestion field in text mode,
+    which lists none until switched back. All three keep options and active
+    structure. branch is the detached option value describing actual child
+    structure, independently of selected; None denotes no matched structural
+    option. A selection-only write changes selected without rebuilding branch
+    or its local child drafts.
     A list[Model] field has kind "elements", can_expand and its element models
     as children; elements lists current indices and display labels. A child
     element path ends in its index. elements is None for every other field.
@@ -156,7 +153,7 @@ class FormFieldDescription:
     fixed_value: JsonValue
     constraints: FormConstraints
     commands: tuple[FormCommandDescription, ...] = ()
-    selector: bool = True
+    selector: Literal["dropdown", "menu", "text"] = "dropdown"
     readonly: bool = False
     branch: JsonValue = None
     elements: tuple[FormElementDescription, ...] | None = None
@@ -169,8 +166,6 @@ class FormDescription:
     path is the requested canonical model-field tuple; () means root. target
     is None only at root, otherwise the requested field metadata. children
     contains metadata only, in declaration order, with full canonical paths.
-    A selected option with just one nonnullable, non-selector model wrapper
-    lists that wrapper's fields instead; the wrapper path remains queryable.
     Leaves, disabled nullable models, refs and unmatched selectors have no
     children. This is input description, not validation or evaluated values.
     """

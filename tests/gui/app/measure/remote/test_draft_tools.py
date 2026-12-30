@@ -46,7 +46,6 @@ def test_draft_read_defaults_to_root_and_reports_absolute_subtree_paths(
     assert sweep["input"] == root["input"]["sweep"]
     assert {"path": ["sweep", "start"], "value": 5.0} in sweep["values"]
     assert all(row["path"][:1] == ["sweep"] for row in sweep["values"])
-    assert sweep["diagnostics"] == root["diagnostics"]
 
 
 def _module_form(ctx: FormContext) -> Form[ModuleRpcCfg]:
@@ -153,7 +152,7 @@ def test_draft_describe_combines_one_layer_with_captured_source_observation(
     }
 
 
-def test_draft_edit_orders_mixed_ops_and_keeps_invalid_values_without_partial_commits(
+def test_draft_edit_runs_mixed_ops_in_order_until_one_is_refused(
     module_draft,
 ) -> None:
     _, rpc, target = module_draft
@@ -172,11 +171,7 @@ def test_draft_edit_orders_mixed_ops_and_keeps_invalid_values_without_partial_co
     assert failure["error"]["reason"] == "form_path"
     assert "ops[3]" in failure["error"]["message"]
     assert failure["error"]["data"]["form_path"] == missing
-    assert _result(rpc, "draft.read", target=target) == initial
-
-    accepted = _result(rpc, "draft.edit", target=target, ops=ops)
     root = _result(rpc, "draft.read", target=target)
-    assert accepted == {"changed": True, "errors": root["errors"]}
     pulse = root["input"]["pulse"]
     assert pulse["type"] == "pulse"
     assert pulse["gain"] == {"expr": "1 / 0"}
@@ -206,7 +201,7 @@ def test_draft_edit_can_replace_a_complete_sweep_with_another_branch(form_rpc) -
     assert {"path": ["sweep", "center"], "value": 10.0} in observed["values"]
 
 
-def test_draft_edit_rejects_value_at_branch_before_following_tab(module_draft) -> None:
+def test_draft_edit_follows_the_tab_only_when_its_draft_changed(module_draft) -> None:
     fixture, rpc, target = module_draft
     view = fixture.view
     assert view is not None
@@ -218,7 +213,8 @@ def test_draft_edit_rejects_value_at_branch_before_following_tab(module_draft) -
     assert error["code"] == "invalid_params" and error["data"]["path"] == path
     assert "ops[0]" in error["message"] and "select or command" in error["message"]
     view.select_tab_pane.assert_not_called()
-    _result(rpc, "draft.edit", target=target, ops=[{"path": path, "select": None}])
+    refused = [{"path": path, "select": None}, {"path": ["missing"], "value": 1}]
+    assert not rpc.call("draft.edit", {"target": target, "ops": refused})["ok"]
     view.select_tab_pane.assert_called_once_with(target["tab_id"], "run")
 
 
@@ -289,15 +285,15 @@ class _DraftTone(ConfigBase):
         return value
 
 
-class _DiagnosticCfg(SampleCfg):
+class _ToneCfg(SampleCfg):
     tones: Annotated[list[_DraftTone], FieldMeta(element_label="name")]
     mapping: dict[str, list[int]] = Field(default_factory=dict)
 
 
-def _diagnostic_form(ctx: FormContext) -> Form[_DiagnosticCfg]:
+def _tone_form(ctx: FormContext) -> Form[_ToneCfg]:
     del ctx
     return Form(
-        _DiagnosticCfg,
+        _ToneCfg,
         {
             "sweep": Range(1.0, 2.0, expts=3),
             "tones": [
@@ -309,30 +305,30 @@ def _diagnostic_form(ctx: FormContext) -> Form[_DiagnosticCfg]:
 
 
 @pytest.fixture
-def diagnostic_draft(
+def tone_draft(
     form_rpc: tuple[Fixture, str, FormRpc],
 ) -> Iterator[tuple[FormRpc, dict[str, str]]]:
     fixture, _, rpc = form_rpc
     fixture.registry.register(
-        "draft-diagnostics",
+        "draft-tones",
         Adapter(
-            spec=replace(SampleAdapter.spec, cfg_type=_DiagnosticCfg),
+            spec=replace(SampleAdapter.spec, cfg_type=_ToneCfg),
             run=SampleAdapter.run,
-            make_form=_diagnostic_form,
+            make_form=_tone_form,
             guide=None,
         ),
     )
-    tab = fixture.ctrl.tab_control.new_tab("draft-diagnostics")
+    tab = fixture.ctrl.tab_control.new_tab("draft-tones")
     try:
         yield rpc, {"kind": "tab", "tab_id": tab}
     finally:
         fixture.ctrl.tab_control.close_tab(tab)
 
 
-def test_draft_read_keeps_all_tone_diagnostics_and_reports_lowered_cfg_errors(
-    diagnostic_draft,
+def test_draft_names_elements_and_reports_lowered_cfg_errors(
+    tone_draft,
 ) -> None:
-    rpc, target = diagnostic_draft
+    rpc, target = tone_draft
     description = _result(rpc, "draft.describe", target=target, path=["tones"])
     assert description["target"]["elements"] == [
         {"index": 0, "name": "A", "path": ["tones", 0]},
@@ -347,21 +343,12 @@ def test_draft_read_keeps_all_tone_diagnostics_and_reports_lowered_cfg_errors(
     assert last["errors"] == edited["errors"] and len(last["errors"]) == 1
     assert last["errors"][0]["path"] == path
     assert "frequency must be positive" in last["errors"][0]["message"]
-    first = next(
-        row for row in last["diagnostics"] if row["path"] == ["tones", 0, "freq"]
-    )
-    assert (
-        first["index"],
-        first["name"],
-        first["seed_source"],
-        first["seed_status"],
-    ) == (0, "A", "50 + 50", "available")
 
 
 def test_draft_whole_leaf_error_path_indexes_authored_input_but_is_not_an_address(
-    diagnostic_draft,
+    tone_draft,
 ) -> None:
-    rpc, target = diagnostic_draft
+    rpc, target = tone_draft
     leaf = ["mapping"]
     _result(
         rpc,

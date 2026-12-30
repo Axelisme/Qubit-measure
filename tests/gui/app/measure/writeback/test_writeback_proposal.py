@@ -3,11 +3,13 @@
 import pytest
 from zcu_tools.cfg_model import Centroid3Classifier, CircleClassifier, PulseReadoutSpec
 from zcu_tools.gui.app.measure import writeback
-from zcu_tools.gui.app.measure.writeback import WritebackSelection
+from zcu_tools.gui.app.measure.writeback import PaneWrite
 from zcu_tools.program.v2.modules import ModuleCfgFactory
 
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._record_support import require_target
+
+from ._submit import apply_items
 
 WAVEFORM = "Q1.flat"
 
@@ -63,7 +65,7 @@ def test_calibration_proposal_preserves_library_children_and_ignores_replaced_fi
     draft = service.create_draft(
         [item], parameters=captured, experiment_name="synthetic"
     )
-    draft.apply()
+    apply_items(service, draft)
     actual = capture_focus(control).library.module_spec("Q1.main")
     assert isinstance(actual, PulseReadoutSpec)
     assert actual.waveform == WAVEFORM
@@ -187,12 +189,16 @@ def test_complete_classifier_replacements_follow_apply_order(
         for calibration in (primary, post)
     ]
     if mode == "batch":
-        service.accept_drafts(
-            tuple(WritebackSelection(draft, ("ml-1",)) for draft in drafts)
+        result = service.submit(
+            [
+                (drafts[0], PaneWrite("analysis")),
+                (drafts[1], PaneWrite("post_analysis")),
+            ]
         )
+        assert result.error is None
     else:
         for index in (0, 1) if mode == "primary-post" else (1, 0):
-            drafts[index].apply()
+            apply_items(service, drafts[index])
     actual = capture_focus(control).library.module_spec("Q1.main")
     assert isinstance(actual, PulseReadoutSpec)
     assert actual.classifier == (primary if mode == "post-primary" else post)

@@ -23,7 +23,11 @@ from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.pane_commit import commit_post_analysis
 from zcu_tools.gui.app.measure.state import PostAnalysisPaneState, State
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
-from zcu_tools.gui.app.measure.writeback import ParameterWriteback, WritebackValues
+from zcu_tools.gui.app.measure.writeback import (
+    PaneWrite,
+    ParameterWriteback,
+    WritebackValues,
+)
 from zcu_tools.gui.app.measure.writeback.widget import WritebackWidget
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import ExpectedError
@@ -548,7 +552,7 @@ def test_module_save_keeps_captured_expression_and_waveform_key(
     assert spec.gain == pytest.approx(0.2)
     assert spec.waveform == MODULE_PROPOSAL_WAVEFORM
     widget.apply_requested.connect(
-        lambda: ctrl.writeback_control.apply_writeback_for_pane(tab_id, pane)
+        lambda: ctrl.writeback_control.submit_writeback(tab_id, [PaneWrite(pane)])
     )
     driver.click("Apply Selected")
     driver.screenshot(evidence / "08-applied.png")
@@ -799,7 +803,7 @@ def test_host_apply_presents_expected_busy_error_without_losing_draft(module_hos
 def test_controller_apply_propagates_unexpected_storage_error(module_host):
     ctrl, _window, _widget, tab_id, pane, presenter = module_host
     context = ctrl.context_control
-    storage = context.capture_storage(capture_focus(context))
+    storage = capture_focus(context).capture_storage()
     ledger = storage.result_path / "records" / "ledger.jsonl"
     backup = ledger.with_suffix(".saved")
     if ledger.exists():
@@ -808,7 +812,7 @@ def test_controller_apply_propagates_unexpected_storage_error(module_host):
     try:
         # The application propagates storage failures; the Qt host presents them.
         with pytest.raises(DIRECTORY_OPEN_ERROR):
-            ctrl.writeback_control.apply_writeback_for_pane(tab_id, pane)
+            ctrl.writeback_control.submit_writeback(tab_id, [PaneWrite(pane)])
         assert presenter.calls == []
         assert (
             MODULE_PROPOSAL_TARGET not in capture_focus(context).library.module_keys()

@@ -194,7 +194,7 @@ def test_a_valid_waveform_key_selects_its_own_option_label_and_value(
     assert Option(dropdown.currentText(), dropdown.currentData()).matches(current)
     assert items(dropdown) == schema_items(state, env, "waveform")
     assert not any(text.endswith("(missing)") for text, _ in items(dropdown))
-    assert state.input.data["waveform"] == {"kind": "ref", "name": KEY}
+    assert state.input.data["waveform"] == {"style": "ref", "name": KEY}
 
 
 def test_choosing_an_option_selects_its_value_once_and_draws_its_fields(
@@ -225,24 +225,23 @@ def test_choosing_an_option_selects_its_value_once_and_draws_its_fields(
     QApplication.processEvents()
     ComponentDriver(editor).click(object_name="form.fold.waveform")
 
-    gauss: JsonValue = {"kind": "inline", "module": {"style": "gauss"}}
+    gauss: JsonValue = {"style": "gauss"}
     assert selections == [(("waveform",), gauss)]
     assert batches == []
     assert Option("Inline: gauss", gauss).matches(state.input.data["waveform"])
     dropdown = child(editor, QComboBox, "form.input.waveform")
     assert dropdown.currentText() == "Inline: gauss"
     assert dropdown.currentData() == gauss
-    for path in ("waveform.module.length", "waveform.module.sigma"):
+    for path in ("waveform.length", "waveform.sigma"):
         assert editor.findChild(QWidget, f"form.input.{path}") is not None, path
-    # The option decides the tags: no kind or style row is drawn.
-    for path in ("waveform.kind", "waveform.module", "waveform.module.style"):
-        assert editor.findChild(QWidget, f"form.input.{path}") is None, path
+    # The option decides the tag: no style row is drawn.
+    assert editor.findChild(QWidget, "form.input.waveform.style") is None
 
     choose(dropdown, KEY)
 
-    assert selections[-1] == (("waveform",), {"kind": "ref", "name": KEY})
-    assert state.input.data["waveform"] == {"kind": "ref", "name": KEY}
-    assert editor.findChild(QWidget, "form.input.waveform.module.length") is None
+    assert selections[-1] == (("waveform",), {"style": "ref", "name": KEY})
+    assert state.input.data["waveform"] == {"style": "ref", "name": KEY}
+    assert editor.findChild(QWidget, "form.input.waveform.length") is None
 
 
 def test_unmatched_input_shows_the_current_value_as_missing_and_keeps_state(
@@ -256,7 +255,7 @@ def test_unmatched_input_shows_the_current_value_as_missing_and_keeps_state(
     dropdown = child(editor, QComboBox, "form.input.waveform")
     assert items(dropdown)[:-1] == schema_items(state, env, "waveform")
     assert items(dropdown)[-1] == (
-        '{"kind": "ref", "name": "Q.gone"} (missing)',
+        '{"style": "ref", "name": "Q.gone"} (missing)',
         current,
     )
     assert dropdown.currentIndex() == dropdown.count() - 1
@@ -264,7 +263,7 @@ def test_unmatched_input_shows_the_current_value_as_missing_and_keeps_state(
 
     choose(dropdown, KEY)
 
-    assert state.input.data["waveform"] == {"kind": "ref", "name": KEY}
+    assert state.input.data["waveform"] == {"style": "ref", "name": KEY}
     shown = items(child(editor, QComboBox, "form.input.waveform"))
     assert shown == schema_items(state, env, "waveform")
 
@@ -292,7 +291,7 @@ def test_dangling_module_blocks_unrelated_text_write_without_qt_slot_exception(
     state.restore_input(
         FormInput(
             form.model,
-            {"pulse": {"kind": "ref", "name": "Q1.gone"}, "note": "original"},
+            {"pulse": {"type": "ref", "name": "Q1.gone"}, "note": "original"},
         ),
         env,
     )
@@ -358,16 +357,16 @@ def test_nullable_modules_offer_none_keys_and_inline_kinds_without_enabled(
 
     selected = state.input.data["reset"]
     assert isinstance(selected, dict)
-    two_pulse: JsonValue = {"kind": "inline", "module": {"type": "reset/two_pulse"}}
+    two_pulse: JsonValue = {"type": "reset/two_pulse"}
     assert Option("Inline: reset/two_pulse", two_pulse).matches(selected)
-    assert field_error(editor, "reset.module.pulse1_cfg")
-    assert editor.findChild(QWidget, "form.input.reset.module.type") is None
+    assert field_error(editor, "reset.pulse1_cfg")
+    assert editor.findChild(QWidget, "form.input.reset.type") is None
     assert editor.findChild(QCheckBox, "form.enabled.reset") is None
 
     choose(child(editor, QComboBox, "form.input.reset"), "None")
 
     assert state.input.data["reset"] is None
-    assert editor.findChild(QWidget, "form.input.reset.module.pulse1_cfg") is None
+    assert editor.findChild(QWidget, "form.input.reset.pulse1_cfg") is None
 
 
 def test_default_none_module_selection_via_component_events(
@@ -666,15 +665,12 @@ def test_a_key_option_lists_its_commands_and_runs_them_on_the_state(
     QApplication.processEvents()
     ComponentDriver(editor).click(object_name="form.fold.waveform")
 
-    assert state.input.data["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "const", "length": 0.1},
-    }
+    assert state.input.data["waveform"] == {"style": "const", "length": 0.1}
     dropdown = child(editor, QComboBox, "form.input.waveform")
     assert dropdown.currentText() == "Inline: const"
     # The inline option declares no command.
     assert commands(dropdown) == []
-    assert child(editor, QWidget, "form.input.waveform.module.length") is not None
+    assert child(editor, QWidget, "form.input.waveform.length") is not None
 
 
 def test_host_command_route_receives_the_command_and_its_rejection_shows(
@@ -837,7 +833,7 @@ def test_generated_nested_copy_and_fresh_selection_via_component_events(
         FormInput(
             form.model,
             {
-                "pulse": {"kind": "ref", "name": "Q1.pi"},
+                "pulse": {"type": "ref", "name": "Q1.pi"},
                 "note": "$literal-name",
             },
         )
@@ -856,49 +852,28 @@ def test_generated_nested_copy_and_fresh_selection_via_component_events(
     driver.click(object_name="form.fold.pulse")
     driver.screenshot(tmp_path / "02-outer-inline.png")
     assert driver.observe(object_name="form.input.pulse").text == "Inline"
-    assert driver.observe(object_name="form.input.pulse.module.freq").text == "100.0"
-    assert (
-        driver.observe(object_name="form.input.pulse.module.waveform").text == "Q1.wave"
-    )
+    assert driver.observe(object_name="form.input.pulse.freq").text == "100.0"
+    assert driver.observe(object_name="form.input.pulse.waveform").text == "Q1.wave"
     driver.invoke_context_action(
-        object_name="form.input.pulse.module.waveform", action="Convert to inline"
+        object_name="form.input.pulse.waveform", action="Convert to inline"
     )
-    driver.click(object_name="form.fold.pulse.module.waveform")
+    driver.click(object_name="form.fold.pulse.waveform")
     driver.screenshot(tmp_path / "03-child-inline.png")
     assert (
-        driver.observe(object_name="form.input.pulse.module.waveform").text
-        == "Inline: const"
+        driver.observe(object_name="form.input.pulse.waveform").text == "Inline: const"
     )
-    assert (
-        driver.observe(
-            object_name="form.input.pulse.module.waveform.module.length"
-        ).text
-        == "0.1"
-    )
-    driver.enter_text(
-        object_name="form.input.pulse.module.waveform.module.length", value="0.25"
-    )
+    assert driver.observe(object_name="form.input.pulse.waveform.length").text == "0.1"
+    driver.enter_text(object_name="form.input.pulse.waveform.length", value="0.25")
     driver.screenshot(tmp_path / "04-edited-length.png")
-    assert (
-        driver.observe(
-            object_name="form.input.pulse.module.waveform.module.length"
-        ).text
-        == "0.25"
-    )
+    assert driver.observe(object_name="form.input.pulse.waveform.length").text == "0.25"
     driver.choose_option(
-        object_name="form.input.pulse.module.waveform", value="Inline: cosine"
+        object_name="form.input.pulse.waveform", value="Inline: cosine"
     )
     driver.screenshot(tmp_path / "05-inherited-kind.png")
     assert (
-        driver.observe(object_name="form.input.pulse.module.waveform").text
-        == "Inline: cosine"
+        driver.observe(object_name="form.input.pulse.waveform").text == "Inline: cosine"
     )
-    assert (
-        driver.observe(
-            object_name="form.input.pulse.module.waveform.module.length"
-        ).text
-        == "0.25"
-    )
+    assert driver.observe(object_name="form.input.pulse.waveform.length").text == "0.25"
     driver.enter_text(object_name="form.input.note", value="$still-literal")
     driver.screenshot(tmp_path / "06-literal-text.png")
     assert driver.observe(object_name="form.input.note").text == "$still-literal"

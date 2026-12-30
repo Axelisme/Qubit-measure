@@ -108,13 +108,9 @@ def test_workflow_start_uses_existing_session_operation_mapping(tmp_path):
 
     client = make_client(tmp_path, respond)
     try:
-        args = {
-            "tab_id": "workflow-1",
-            "run_id": "native",
-            "plan": [{"path": ["drive"], "select": "Q1.pi"}],
-            "tunables": None,
-        }
+        args = {"tab_id": "workflow-1"}
         started = client.call("workflow_start", args)
+        assert started["run_id"] == "native"
         assert ("workflow.start", args) in client.transport.sent
         assert "operation_id" not in started
         assert (
@@ -141,7 +137,7 @@ def test_workflow_errors_preserve_owner_envelope_without_retry(tmp_path):
     client = make_client(tmp_path, respond)
     try:
         with pytest.raises(GuiRpcError) as error:
-            client.call("workflow_start", {"tab_id": "workflow-1", "run_id": "native"})
+            client.call("workflow_start", {"tab_id": "workflow-1"})
         assert error.value.code == "busy"
         assert error.value.reason == "occupied"
         assert error.value.data == {"tab_id": "other"}

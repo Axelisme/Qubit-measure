@@ -203,7 +203,7 @@ def test_run_blocker_counts_resource_errors_with_component_driver(
 
     resource = TabFormResource(
         lambda _ctx: Form(TwoFields, {}),
-        capture=lambda _aliases: TabFormSources(FormEnv()),
+        capture=lambda: TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
     )
     view = open_tab(resource=resource)
@@ -236,7 +236,7 @@ def test_run_shows_domain_decision_before_hardware_gate(
 
     resource = TabFormResource(
         lambda _ctx: Form(RequiredValue, {}),
-        capture=lambda _aliases: TabFormSources(FormEnv()),
+        capture=lambda: TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
     )
     view = open_tab(resource=resource)
@@ -454,7 +454,7 @@ def test_refresh_capture_failure_is_presented_and_keeps_visible_input(
 ) -> None:
     failed = False
 
-    def capture(_aliases: object) -> TabFormSources:
+    def capture() -> TabFormSources:
         if failed:
             raise OSError("Source capture unavailable")
         return TabFormSources(FormEnv())
@@ -482,7 +482,7 @@ def test_refresh_capture_failure_is_presented_and_keeps_visible_input(
 def test_defaults_presents_correctable_source_error_with_a_form(open_tab, qtbot):
     failed = False
 
-    def capture(_aliases: object) -> TabFormSources:
+    def capture() -> TabFormSources:
         if failed:
             raise InvalidInputError(
                 "Choose another source", reason_code="alias_invalid"
@@ -758,7 +758,7 @@ class ModuleCore(ConfigBase):
     pulse: PulseCfg | None = None
 
 
-def module_sources(_aliases: object) -> TabFormSources:
+def module_sources() -> TabFormSources:
     """Capture one library pulse module, Q1.pi, at Open and Reset."""
     pulse = PulseSpec(
         ch=0, nqz=1, freq=100.0, gain=0.2, waveform=ConstWaveformCfg(length=0.1)
@@ -781,7 +781,7 @@ def test_option_command_runs_through_the_resource_and_locks_while_busy(
         capture=module_sources,
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
+    resource.write({("pulse",): {"type": "ref", "name": "Q1.pi"}})
     view = open_tab(resource=resource)
     published: list[str] = []
     resource.subscribe(lambda: published.append("changed"))
@@ -793,7 +793,7 @@ def test_option_command_runs_through_the_resource_and_locks_while_busy(
 
     assert not convert.isEnabled()
     convert.trigger()
-    assert resource.read_module_kind(("pulse",)) == "ref"
+    assert resource.read_recipe_field(("pulse", "freq")).readonly
     assert published == []
 
     view.tab.update_interaction_state(snapshot())
@@ -801,5 +801,5 @@ def test_option_command_runs_through_the_resource_and_locks_while_busy(
 
     # The resource publishes once, so the command used its guarded entry.
     assert published == ["changed"]
-    assert resource.read_module_kind(("pulse",)) == "inline"
-    assert resource.read_module(("pulse",)).value["freq"] == 100.0
+    copied = resource.read_recipe_field(("pulse", "freq"))
+    assert not copied.readonly and copied.value == 100.0

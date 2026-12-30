@@ -24,7 +24,7 @@ basis:
 
 ## 為什麼在現場取樣
 
-正式批次發生 segfault 後，最小同序案例發現 load dialog fixture 只呼叫 `deleteLater()`，沒關閉仍可見且持有焦點的 dialog。`d9595779b` 改成在 [load dialog fixture](../../tests/gui/app/fluxdep/ui/test_load_dialog.py) 裡先 `close()`。正式批沒有 worker 執行順序，不能由此認定不同位置的崩潰同因。AST 掃描在當時 integration 找到 115 個 teardown 用 `deleteLater()` 的 fixture，其中 63 個未先 close，31 個在 fixture 內顯示視窗。清單是審查線索，不是 63 筆已證實的洩漏。
+正式批次發生 segfault 後，最小同序案例發現 load dialog fixture 只呼叫 `deleteLater()`，沒關閉仍可見且持有焦點的 dialog。`d9595779b` 改成在 load dialog fixture 裡先 `close()`（`basis` commit 當時位於 `tests/gui/app/fluxdep/ui/test_load_dialog.py`，該檔已刪除）。正式批沒有 worker 執行順序，不能由此認定不同位置的崩潰同因。AST 掃描在當時 integration 找到 115 個 teardown 用 `deleteLater()` 的 fixture，其中 63 個未先 close，31 個在 fixture 內顯示視窗。清單是審查線索，不是 63 筆已證實的洩漏。
 
 使用者選擇審查這 63 個：該關的先關，不需要的逐項說明，再補修 guard 找到的清單外案例。只處理顯示視窗的 31 個與 `preview_dialog` 而不加 guard，或只登待辦、繼續正式批次，均未採用。關 guard、改 marker 或 skip／deselect 也不修生命週期，且不保留原驗收。
 

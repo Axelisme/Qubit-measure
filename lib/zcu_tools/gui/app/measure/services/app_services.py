@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,6 +17,7 @@ from zcu_tools.gui.app.measure.startup_context import (
     StartupSetup,
     StartupSoc,
     StartupTabs,
+    StartupWorkflows,
 )
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
@@ -27,7 +28,6 @@ from zcu_tools.gui.session.operation_runner import (
 )
 from zcu_tools.gui.session.services.build import SessionServices, build_session_services
 from zcu_tools.gui.session.services.progress import ProgressService
-from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from ..writeback import WritebackControlFacet, WritebackService
@@ -127,7 +127,6 @@ def build_app_services(  # noqa: PLR0913
     bus: EventBus,
     registry: Registry,
     progress_transport: ProgressTransport,
-    resource_versions: Callable[[], Mapping[str, int]],
     render_host: Callable[[], RunAnalyzeRenderHost | None],
     owner_scheduler: OwnerScheduler,
     project_root: str,
@@ -171,17 +170,12 @@ def build_app_services(  # noqa: PLR0913
     device = session.device
     arb_waveform = session.arb_waveform
 
-    def captured_parameters(
-        aliases: Mapping[str, str] | None,
-    ) -> DocumentSetCapture | None:
-        if state.session_env.parameters is None and not aliases:
-            return None
-        return context.read_context(
-            point=context.current_point_label(), aliases=aliases
+    def form_sources() -> TabFormSources:
+        parameters = (
+            None
+            if state.session_env.parameters is None
+            else context.read_context(point=context.current_point_label())
         )
-
-    def form_sources(aliases: Mapping[str, str] | None) -> TabFormSources:
-        parameters = captured_parameters(aliases)
         return TabFormSources(
             env=FormEnv(
                 parameters=parameters,
@@ -264,7 +258,6 @@ def build_app_services(  # noqa: PLR0913
         state=state,
         guard=guard,
         writeback=writeback,
-        resource_versions=resource_versions,
         bus=bus,
     )
     reload_service = ExperimentReloadService(
@@ -277,12 +270,14 @@ def build_app_services(  # noqa: PLR0913
     )
     startup = StartupService(runner, bus, state)
     calls = OwnerCalls(owner_scheduler, bus)
+    workflow = WorkflowControlFacet(state, session)
     startup_context = StartupContext(
         soc=StartupSoc(calls, session.soc_connection, handles),
         devices=StartupDevices(calls, device, handles),
         setup=StartupSetup(calls, session.entry_control),
         context=StartupParameters(calls, session.context_control),
         tabs=StartupTabs(calls, tab_control),
+        workflows=StartupWorkflows(calls, workflow),
         calls=calls,
         register_close=startup.on_close,
         report_progress=startup.progress,
@@ -294,7 +289,7 @@ def build_app_services(  # noqa: PLR0913
             Path(project_root), background, owner_scheduler
         ),
         session=session,
-        workflow=WorkflowControlFacet(state, session),
+        workflow=workflow,
         startup=startup,
         startup_context=startup_context,
         experiment_access=access,

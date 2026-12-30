@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, TypedDict
+from typing import TypedDict
 
 from zcu_tools.gui.form import FormInputRejected, FormPathError, StructureError
 from zcu_tools.gui.form_adapter import LogicalEditError, LogicalSourceError
@@ -15,9 +15,6 @@ from zcu_tools.gui.remote.errors import (
 )
 
 from ..services.form_contracts import CfgPreconditionError
-
-if TYPE_CHECKING:
-    from .form_observation import EditPathHints
 
 
 class FormError(TypedDict):
@@ -40,22 +37,15 @@ def cfg_error_to_remote(exc: CfgPreconditionError) -> RemoteError:
     )
 
 
-def input_rejected_to_remote(
-    exc: FormInputRejected, *, path_hints: EditPathHints | None = None
-) -> RemoteError:
-    """Preserve refusal details and optionally include active cfg path hints.
+def input_rejected_to_remote(exc: FormInputRejected) -> RemoteError:
+    """Preserve refusal details in the wire error.
 
     Keep the existing form_input_rejected taxonomy. Readonly current is raw JSON,
     including null; ordinary owner refusals retain only form_path in data.
-    path_hints comes from edit_path_hints for the rejected tab's current Form;
-    when supplied, add its canonical editable_paths and selection_paths to data.
-    Omitting hints preserves the error data of commands and recipe operations.
     """
     data: dict[str, object] = {"form_path": list(exc.path)}
     if exc.reason == "readonly":
         data.update(reason="readonly", current=exc.current)
-    if path_hints is not None:
-        data.update(path_hints)
     return RemoteError(
         ErrorCode.INVALID_PARAMS,
         str(exc),
@@ -104,8 +94,6 @@ def recipe_form_errors() -> Generator[None]:
             data["edit_index"] = exc.edit_index
         if exc.selector_path is not None:
             data["selector_path"] = list(exc.selector_path)
-        if exc.available_keys is not None:
-            data["available_keys"] = list(exc.available_keys)
         raise RemoteError(
             ErrorCode.INVALID_PARAMS,
             str(exc),

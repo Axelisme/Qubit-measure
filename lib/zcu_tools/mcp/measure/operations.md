@@ -147,23 +147,22 @@ Raw RPC 不做 MCP 的結果聚合或 PNG 解碼。裝置 setup 的接續流程�
 
 固定工具 `draft_read`、`draft_describe`、`draft_edit` 接受 `target={"kind":"tab","tab_id":"t3"}`。每次原樣轉送一個 GUI RPC，不補參數、不重試。其他目標見 [Workflow tools](#workflow-tools) 與[分析與寫回](#分析與寫回)。完整輸入形狀、回覆欄位、錯誤路徑與 draft admission 見 [Measure RPC〈草稿讀寫〉](../../gui/app/measure/remote/README.md#草稿讀寫)。
 
-- `draft_read(target, path=[])` 讀指定部位的輸入、普通葉值和驗證錯誤。省略路徑讀根；Run 前用根回覆核對整表 readiness，diagnostics 始終涵蓋整表。
+- `draft_read(target, path=[])` 讀指定部位的輸入、普通葉值和驗證錯誤。省略路徑讀根；Run 前用根回覆核對整表 readiness。
 - 先用 `draft_describe(target, [])` 讀根，再用回覆的子欄位路徑逐層查詢。描述 model-list 欄位時，`target.elements` 列原始索引與名稱，不受參與清單影響。
-- `draft_edit(target, ops)` 按序執行 `{path,value}`、`{path,select}` 或 `{path,command}`。例如先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。結構或來源錯誤不安裝任何前綴；一般無效值可留在草稿。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
+- `draft_edit(target, ops)` 按序執行 `{path,value}`、`{path,select}` 或 `{path,command}`。例如先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。遇到第一筆結構或來源錯誤就停，前面的操作留在草稿，後面的不執行；訊息指出 `ops[i]` 與前後筆數，修正後只重送未生效的部分。一般無效值可留在草稿。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
 
-`select` 接受精確選項標籤或捕捉的 library key；可清空的 selector 可傳 null。
+`select` 接受精確選項標籤或捕捉的 library key；可清空的 selector 可傳 null。Sweep 的填法用 `Center / Span / Expts` 這類標籤切換，算不出的欄位留空，換完用 `draft_read` 核對。
 `command` 執行欄位列出的命令；`to_inline` 複製固定 library 來源，之後才能編輯原本唯讀的後代。
 普通字串是 literal，表達式用 `{"expr": "text"}`，complex 用可逆 `__complex__` tag。部分更新 range 時只寫要改的葉欄位。
 
-整表 diagnostics 取自 GUI 已接受的草稿，不含 Qt 還沒接受的文字。Seed 診斷的欄位與 `uncalibrated` 的 true／null 投影見 [Measure RPC〈Form commands〉](../../gui/app/measure/remote/README.md#form-commands)。補值不改寫初值來源，缺值也不代表未校準。
-Refresh 和 Reset 依 GUI 規則先同步讀取已連線儀器。先結束正在占用硬體的操作；讀取失敗時，先處理訊息指名的儀器再重試。錯誤的 `reason`、覆寫、無包裝 input 及 logical values／errors 見 [Measure RPC〈Source refresh〉](../../gui/app/measure/remote/README.md#source-refresh)。
+草稿取自 GUI 已接受的內容，不含 Qt 還沒接受的文字。
+Refresh 和 Reset 依 GUI 規則先同步讀取已連線儀器。先結束正在占用硬體的操作；讀取失敗時，先處理訊息指名的儀器再重試。錯誤的 `reason` 和回覆的 input、values、errors 見 [Measure RPC〈Source refresh〉](../../gui/app/measure/remote/README.md#source-refresh)。
 
 Open 與明確 Reset 各捕捉來源一次；Open 不做同步讀取。Recipe 建立或重用 tab 後都先 Reset 再編輯，Reset 失敗就不進到編輯。
-Reset 的 aliases 是單次來源覆寫，不改全域 aliases 或保存 input。
 Parameter read、cfg、edit 與 Run 沿用 capture，直到下一次明確 Refresh／Reset。
-`tab.parameter_read` 與草稿工具不收 aliases。
-`tab.run_start` 在焦點或 operation 效果前拒絕非空 aliases；
-None 或 {} 使用目前顯示值。Run 只接受目前合法 Form values。
+要換 qubit，先依 [Point 檔案讀寫](#point-檔案讀寫) 改作用中的 `aliases.yaml` 並呼叫 `context.reload`，再 Refresh、Reset 或執行 recipe。
+改動會留著，之後開的 tab 都用新的 qubit；要換回來就再改一次。
+Run 使用目前顯示值，只接受合法 Form values。
 Load 只恢復 results 與分析來源，不回填 Form input；歷史 native cfg 另讀結果。
 
 Recipe 的欄位操作見[讀寫草稿](recipe-authoring.md#讀寫草稿)，傳入 overrides 見[共用輸入與自訂步驟](execution.md#共用輸入與自訂步驟)。
@@ -172,14 +171,14 @@ Recipe 的欄位操作見[讀寫草稿](recipe-authoring.md#讀寫草稿)，傳�
 
 [Workflow 工具](tools_workflow.py)在同一 measure MCP session，透過 `workflow_answer` 回答 workflow 的問題。
 所有命令都不以 GUI toggle 或目前選中的 tab 作為 target，沒有 workflow 模式切換 RPC。
-名稱必須明填，不預選實驗室 workflow。GUI 掛載新開的 owner 時會選中新 tab，並切到 Workflow 模式。
+名稱必須明填，不預選實驗室 workflow。GUI 掛載新開的 owner 時會選中新 tab，並切到 Workflow 模式。改草稿、Start、`workflow.tunables`、`workflow.refresh_sources` 和 `workflow.reset_cfg` 也會切畫面，規則見 [Measure RPC〈草稿讀寫〉](../../gui/app/measure/remote/README.md#草稿讀寫)與[〈Workflow namespace〉](../../gui/app/measure/remote/README.md#workflow-namespace)。
 
 | 工具 | 輸入與結果 |
 | --- | --- |
 | `workflow_open` | `name`，回新 tab，內容和 `workflow_status` 列的 tab 相同，可同名多開。 |
 | `workflow_close` | `tab_id`，回 `tab_id/closed`。Busy 回 false，不替 caller Stop。 |
 | `workflow_status` | 可選 `run_id`。明填回 native status 與 tab 識別，省略/null 回 names 與全部 opened tabs。 |
-| `workflow_start` | `tab_id/run_id`，可選 `plan/tunables` batches。`run_id` 為 32 個小寫十六進位字元。回 pending `handle`，不是 native run 已放行的證明；用 `wait(op=handle)` 觀察終局。 |
+| `workflow_start` | `tab_id`，執行目前兩份草稿。回這次產生的 `run_id` 和 pending `handle`，不是 native run 已放行的證明；用 `wait(op=handle)` 觀察終局。沒收到回覆時不要重送，用 `workflow_status` 查該 tab 的 `run_id`。 |
 | `workflow_stop` | 明填 native `run_id`。Stop 取消整條 workflow，等 terminal delivery。 |
 | `cancel` | 明填 `run_id`，可選 scope 與 expected，經 `workflow.cancel` 核對 native scope，不另建 workflow execution。 |
 | `draft_read` | Workflow target 加可選 logical `path`；省略讀根，回 authored input、普通葉值與 Form 錯誤。 |
@@ -192,17 +191,18 @@ Recipe 的欄位操作見[讀寫草稿](recipe-authoring.md#讀寫草稿)，傳�
 | `workflow_answer` | `run_id/request_id/answer`，request_id 必須是原題 `pending_question.request_id`，answer 符合其 answer_schema。回 Start 的同一 pending handle，不宣稱已完成。 |
 
 Workflow target 是 `{"kind":"workflow","tab_id":"workflow-1","form":"plan"}`，
-`form` 也可選 `"tunables"`。Start、Apply 與 `draft_edit` 使用同一套 ops。
+`form` 也可選 `"tunables"`。Apply 與 `draft_edit` 使用同一套 ops。
 每筆是 `{path, value}`、`{path, select}` 或 `{path, command}`。
-路徑是欄位名與原始清單索引，不含生成的包裝層。
+路徑是欄位名與原始清單索引。
 例如先用 `{"path":["readout"],"command":"to_inline"}` 複製固定來源的引用，
 再用 `{"path":["readout","freq"],"value":6000}` 修改 inline 欄位。
 MCP 不計算 defaults，也不另建 Engine、run registry 或 holder 規則。
 生成表單的顯示單位與群組提示見 [form adapter 的 `Display` 投影](../../gui/form_adapter/README.md#依賴方向)。
 
-Start 的 `plan` 與 `tunables` 各自判定。省略或傳 null 使用當前 GUI 草稿。
-明填 batch（含 `[]`）則套用到 owner 當次捕捉來源後產生的預設值。
-Tunables Apply 的 ops 套用到當前草稿，`[]` 直接提交當前草稿。
+Start 用分頁已固定的來源執行當前草稿，和 Run 相同。改過 point、alias 或校準後，先經 `rpc_call` 呼叫
+`workflow.refresh_sources` 保留草稿並更換來源，或 `workflow.reset_cfg` 連草稿一起換成新的預設值。
+兩者等同畫面的 Refresh 與 Defaults，回兩份草稿的 input、values 與 errors；執行中會被拒。
+Tunables Apply 的 ops 套用到當前草稿，`[]` 直接提交當前草稿。有一筆被拒時，前面的留在草稿，不提交。
 執行中不能改 plan，但仍可編輯 tunables；要更新 native revision，另呼叫 `workflow_tunables`。
 
 工具表是固定手寫，沿 live catalog 的 timeout、權限及 session operation mapping。
@@ -245,29 +245,27 @@ MCP 保留同一份 owner-native summary，不重算 fit_quality、不套 recipe
 缺值與明確 null 不互相替代，artifact 保存失敗也不抹掉已知分析結果。
 Recipe 的 typed T 驗證不會補資料或更改這份 owner summary。
 
-`apply_writeback(tab, items=None, stage=None)` 按當前 preview 的穩定 target_name 選項目。
-`stage="primary"` 或 `"post"` 只讀寫該 stage，另一 stage 列為 skipped。
-省略或 null 讀寫兩個 stage。同 target 跨 stage 時仍回 ambiguous，訊息列出可選 stage。
+`apply_writeback(tab, items=None, stage=None)` 按當前草稿的 target_name 選項目，在一次呼叫裡寫完。
+`stage="primary"` 或 `"post"` 只寫該 stage，省略或 null 寫兩個 stage。
+`items` 省略或 null 寫範圍內全部項目，`[]` 寫零項。它不看 GUI 勾選，也不回答 recipe。
+名稱未知、重複，或兩個 stage 同名時回錯誤並一筆不寫；同名就指定 stage。
 Arb 資產提案的 kind 是 `arb_asset`；以資產 key 選取，不能改 key 或樣本。
-Preview 只送 `sample_count`、`duration_us`、`peak_abs` 摘要，收據的 `after` 回提交狀態、樣本數與微秒長度。
+Preview 只送 `sample_count`、`duration_us`、`peak_abs` 摘要，寫入後該列的 `value` 回提交狀態、樣本數與微秒長度。
 
 **Arb 引用。** Apply 不檢查 module 引用的 arb key，也不要求同批選資產。使用前要先有該資產；key 在解析波形時才檢查。理由見 [ADR-0008〈Arb 引用只在解析波形時檢查〉](../../../../docs/adr/0008-cfg-editor-session.md#arb-引用只在解析波形時檢查)。
 
-Record proposal 的 kind 是 `record`，ID 是 `record-<n>`，逐目的地清單使用 `written.records`。
+Record proposal 的 kind 是 `record`，ID 是 `record-<n>`。
 Record JSON 由 adapter 組裝，框架只補 provenance 信封。
-items 省略或 null 寫所選 stage 的全部項目，[] 寫零項，不看 GUI 勾選，也不回答 recipe。
-工具先讀所選 stage 的結果與 preview，再拒絕未知、重複或所選範圍內的同名，
-全部通過後才以當前 session ID 寫入。
-Primary 先於 Post，首錯停止，不 retry 或 rollback。
-收據只列 GUI-confirmed completed，保留 skipped、failed stage、
-not_started 與失敗 stage 的不確定性。
-每個實際提交的 pane 都先向 owner 取得一次性 ID。`submissions` 以 primary／post 對應 ID，
-`submission_id` 是最後嘗試的 pane，`recovery` 帶 `tab.writeback_receipt` 與精確 query params。
-寫入逾時時 status 是 unknown，保留 `failed_stage_may_have_partial_writes`，
-並要求先查狀態，再決定是否重送。不能把 handler 逾時當成寫入失敗。
-查詢回完成列的 item ID、實際值、concrete target 與固定 entry_name／point。
-Receipt 只保留在 GUI 生命週期內，查詢不重新讀取當前 draft 或目的地。
-Recipe `accept_writeback` 的 receipt 也保留 submission_id／recovery，逾時回 unknown。
+
+回覆是 `{status, items, error}`，Recipe 的 `accept_writeback` 用同一種收據：
+
+| 結果 | 看到什麼 | 寫了嗎 |
+| --- | --- | --- |
+| 全部寫成 | `status="completed"` | `items` 逐項列出實際寫入的值和位置 |
+| 寫到一半失敗 | `status="failed"`，`error` 是原因 | 只有 `items` 列出的項目。Primary 先於 Post，首錯停止，不 retry 或 rollback |
+| 寫入前被拒 | 工具錯誤，例如 `invalid_params` 與欄位路徑 | 沒有 |
+| 逾時或斷線 | 工具錯誤，例如 `timeout` | 不確定。用 `tab.writeback_preview` 比對 `current` 和 `proposed`，再決定是否重送 |
+
 Recipe 的提交時機、`items` 和 `WritebackDestination` 見[寫回決定](recipe-authoring.md#寫回決定)。
 
 原生 preview 和 receipt 的位置欄位見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)。未開 entry 仍可預覽合法 draft，此時 current 為 null。Apply 重新選當下作用中文件組，未開 entry 的非空寫入以 no_context 拒絕。缺歷史來源不擋不依賴該來源的提案，見 [ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
@@ -285,9 +283,9 @@ Standalone 分析的當次回覆可附記憶體中的 MCP image content。Standa
 用 `draft_read`、`draft_describe` 或 `draft_edit` 讀寫尚未提交的候選。指定
 `target={"kind":"writeback","tab_id":"t3","pane":"analysis","id":"ml-1"}`。
 Pane 可為 `analysis` 或 `post_analysis`，ID 取自該 pane 的 preview。
-Module 用不含表單包裝層的 Spec 路徑，例如 `["waveform","length"]`。
+Module 用 Spec 路徑，例如 `["waveform","length"]`。
 參數的唯一路徑是 `[]`，只接收 `value`。Record 與 arb 資產只能讀。
-同次提交候選和覆寫時，`tab.writeback_write` 與 `tab.writeback_accept` 的 module `edits` 也接收 `draft_edit` 的 `{path,value}`、`{path,select}` 或 `{path,command}` 操作。目的地參照不變。
+同次提交候選和覆寫時，`tab.writeback_apply` 的 module `edits` 也接收 `draft_edit` 的 `{path,value}`、`{path,select}` 或 `{path,command}` 操作。目的地參照不變。
 參數、Library 與 aliases 的日常操作依上方「Point 檔案讀寫」直接讀檔、編輯並 reload。
 `value.list`／`value.read` 仍可經 `rpc_call` 查詢已註冊的值來源，不開 Inspect、不切頁，也不改既有 Form／Run 的 capture。
 GUI 在每次 dispatch 檢查 holder、source 與 readiness，preview 不取代這些檢查。

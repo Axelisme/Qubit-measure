@@ -25,10 +25,6 @@ from .library import (
 
 _ENTRY_SPEC = TypeAdapter[object](LibrarySpec)
 _ENTRY_YAML = TypeAdapter(YamlValue)
-_UPGRADE_HINT = (
-    "library 2.x requires upgrade: python -m migrations.upgrade_library <entry> "
-    "(preview); add --apply to back up and replace"
-)
 
 
 class _LibraryContainer(BaseModel):
@@ -133,8 +129,8 @@ def open_library_store(
     """Open library.yaml without modifying it.
 
     Invalid disk Specs are omitted from the snapshot and recorded by key in
-    invalid_entries. Header/container errors propagate; opening a 2.x file raises
-    ValueError naming the offline upgrade command. Strict refresh rejects
+    invalid_entries. Header/container errors propagate; an unsupported major raises
+    VersionError with an offline migration note. Strict refresh rejects
     invalid Specs instead of omitting them. Draft operations remain strict.
     allow_absent supplies an empty snapshot with revision None for a missing
     file. Nonempty edits then create it. No references materialize and reads
@@ -157,7 +153,9 @@ def open_library_store(
                 else None
             ),
         )
-    except VersionError as exc:
-        if isinstance(exc.actual, str) and exc.actual.startswith("2."):
-            raise ValueError(f"{path}: {_UPGRADE_HINT}") from exc
+    except VersionError as error:
+        error.add_note(
+            "For older library formats, see migrations/README.md. "
+            "Use historical converters only on a copy in an isolated checkout."
+        )
         raise

@@ -213,7 +213,7 @@ class Fixture:
         cfg = self.ctrl.cfg_resources.create(
             tab_id,
             lambda _ctx: form,
-            capture=lambda aliases: form_sources(self.state, aliases),
+            capture=lambda: form_sources(self.state),
         )
         self.state.add_tab(
             tab_id, Session(adapter_name=adapter_name, adapter=adapter, cfg=cfg)

@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from zcu_tools.cfg_model import FieldMeta, Hidden, Range, Slot, Template
+from zcu_tools.cfg_model import Hidden, Range, Slot, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.singleshot.reset_check.core import ResetCheckCfg
@@ -38,13 +38,4 @@ def make_form(ctx: FormContext) -> Form[ResetCheckCfg]:
             "reps": 1000,
             "rounds": 10,
         },
-    ).with_seed_metadata(
-        {
-            ("gain", "stop"): FieldMeta(
-                description=(
-                    "Open/Reset derives the normalized gain stop from captured "
-                    "$qubit.module.x180.gain."
-                )
-            )
-        }
     )

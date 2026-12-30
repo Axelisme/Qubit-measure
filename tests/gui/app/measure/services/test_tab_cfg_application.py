@@ -308,7 +308,6 @@ def global_sources(
             bus=EventBus(),
             registry=registry,
             progress_transport=MagicMock(),
-            resource_versions=state.version.snapshot,
             render_host=lambda: None,
             owner_scheduler=QtOwnerScheduler(),
             project_root=str(tmp_path),
@@ -357,24 +356,19 @@ def test_authored_missing_module_expression_blocks_run(
     assert caught.value.reason_code == "not_valid"
 
 
-def test_reset_aliases_capture_once_for_run(
+def test_run_uses_aliases_from_reset_and_a_restored_tab_the_current_ones(
     global_sources: tuple[AppServices, State],
 ) -> None:
     services, state = global_sources
     tab_id = services.tab.new_tab("global-source")
     cfg = state.get_tab(tab_id).cfg
-    rows = services.session.context.get_aliases(
-        point=services.session.context.current_point_label()
-    )
+    context = services.session.context
+    point = context.current_point_label()
     assert cfg.accept().values["gain"] == 10.0
-    cfg.reset(aliases={"qubit": "Q2"})
+    context.apply_aliases({"qubit": "Q2", "custom": "Q2"}, point=point)
+    cfg.reset()
+    context.apply_aliases({"qubit": "Q1", "custom": "Q2"}, point=point)
     assert cfg.accept().values["gain"] == 20.0
-    assert (
-        services.session.context.get_aliases(
-            point=services.session.context.current_point_label()
-        )
-        == rows
-    )
     admitted = services.guard.capture_run_inputs(tab_id)
     assert admitted.snapshot is not None
     assert admitted.snapshot.roles == {"qubit": "Q2", "custom": "Q2"}
@@ -383,7 +377,7 @@ def test_reset_aliases_capture_once_for_run(
     assert services.workspace.apply_session(persisted).restored_tabs == 1
     reopened = state.get_tab(state.list_tab_ids()[0]).cfg
     assert reopened.input.data["gain"] == {"expr": "$qubit.gain"}
-    # Reset alias overrides are not persisted; restored Expr uses the new capture.
+    # Captures are not persisted; the restored Expr uses the new one.
     assert reopened.accept().values["gain"] == 10.0
 
 
@@ -435,21 +429,19 @@ def test_dollar_defaults_keep_text_and_use_fixed_alias_capture_until_reset(
     assert cfg.input.data["gain"] == {"expr": "$qubit.gain"}
 
 
-@pytest.mark.parametrize("target,qubit", [(None, "Q1"), ("Q2", "Q2")])
-def test_reset_target_capture_delivers_displayed_values_to_execution(
+def test_reset_capture_delivers_displayed_values_to_execution(
     global_sources: tuple[AppServices, State],
     monkeypatch: pytest.MonkeyPatch,
-    target: str | None,
-    qubit: str,
 ) -> None:
     services, state = global_sources
     tab_id = services.tab.new_tab("global-source")
     cfg = state.get_tab(tab_id).cfg
-    cfg.reset(aliases=None if target is None else {"qubit": target})
-    original = cfg.input.data
-    rows = services.session.context.get_aliases(
-        point=services.session.context.current_point_label()
+    services.session.context.apply_aliases(
+        {"qubit": "Q2", "custom": "Q2"},
+        point=services.session.context.current_point_label(),
     )
+    cfg.reset()
+    original = cfg.input.data
     admitted: list[RunInputs] = []
 
     def receive_run(
@@ -461,17 +453,11 @@ def test_reset_target_capture_delivers_displayed_values_to_execution(
     monkeypatch.setattr(RunService, "start_run", receive_run)
     assert services.run_analyze_control.start_run(tab_id) == 99
     assert admitted[0].snapshot is not None
-    assert admitted[0].snapshot.roles == {"qubit": qubit, "custom": "Q2"}
-    assert admitted[0].accepted_cfg.values["gain"] == (10.0 if target is None else 20.0)
+    assert admitted[0].snapshot.roles == {"qubit": "Q2", "custom": "Q2"}
+    assert admitted[0].accepted_cfg.values["gain"] == 20.0
     assert cfg.input.data == original
-    assert (
-        services.session.context.get_aliases(
-            point=services.session.context.current_point_label()
-        )
-        == rows
-    )
     cfg.write({("gain",): 15.0})
-    assert admitted[0].accepted_cfg.values["gain"] == (10.0 if target is None else 20.0)
+    assert admitted[0].accepted_cfg.values["gain"] == 20.0
 
 
 def test_unbound_alias_reports_named_invalid_input(

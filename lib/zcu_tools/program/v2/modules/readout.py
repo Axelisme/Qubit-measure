@@ -86,21 +86,6 @@ class PulseReadoutCfg(AbsReadoutCfg):
         """Capture this cfg as a named readout ending at generator plus post-delay."""
         return PulseReadout(name, self)
 
-    def nominal_duration_us(self) -> float:
-        """Return scalar readout completion time in us without clock rounding.
-
-        pre_delay, post_delay and waveform length are finite nonnegative scalar us.
-        Return pre-delay + generator waveform length + post-delay once.
-        ADC trigger and integration do not extend this duration. No program or
-        hardware is needed, and this cfg is unchanged. This nominal estimate
-        does not quantize playback or the final duration to hardware clocks.
-        Non-scalar timing raises TypeError during float conversion; waveform
-        length lookup errors (for example an unreadable arb asset) propagate.
-        """
-        return (
-            float(self.pre_delay) + float(self.waveform.length) + float(self.post_delay)
-        )
-
     def to_pulse_cfg(self) -> PulseCfg:
         """Return a fresh outer PulseCfg containing only generator settings.
 

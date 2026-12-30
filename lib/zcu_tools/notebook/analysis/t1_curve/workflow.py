@@ -51,7 +51,6 @@ from .models import (
     T1ChannelAnalysis,
     T1ChannelCurves,
     T1CombinedFit,
-    T1CurveAnalysisConfig,
     T1CurveAnalysisResult,
     T1CurveContext,
     T1CurveData,
@@ -455,117 +454,6 @@ def write_t1_curve_fit(combined_fit: T1CombinedFit) -> None:
     )
 
 
-def run_t1_curve_analysis(
-    config: T1CurveAnalysisConfig,
-) -> T1CurveAnalysisResult:
-    context = load_t1_curve_context(
-        result_dir=config.result_dir,
-        fluxs=config.fluxs,
-        samples_filename=config.samples_filename,
-        image_dir=config.image_dir,
-    )
-    calibration = calibrate_t1_flux(context)
-    data = prepare_t1_curve_data(
-        calibration,
-        analysis_flux_range=config.analysis_flux_range,
-        max_rel_t1_err=config.max_rel_t1_err,
-        use_weighted_points_only=config.use_weighted_points_only,
-    )
-    cap_probe = (
-        analyze_t1_capacitive_limit(
-            data,
-            Temp=config.Temp,
-            purcell=config.purcell,
-            Temp_bounds=config.probe_Temp_bounds,
-        )
-        if "capacitive" in config.active_mechanisms
-        else None
-    )
-    qp_probe = (
-        analyze_t1_quasiparticle_limit(
-            data,
-            Temp=config.Temp,
-            purcell=config.purcell,
-            Temp_bounds=config.probe_Temp_bounds,
-        )
-        if "quasiparticle" in config.active_mechanisms
-        else None
-    )
-    ind_probe = (
-        analyze_t1_inductive_limit(
-            data,
-            Temp=config.Temp,
-            purcell=config.purcell,
-            Temp_bounds=config.probe_Temp_bounds,
-        )
-        if "inductive" in config.active_mechanisms
-        else None
-    )
-    fit_init = make_t1_fit_init(
-        active_mechanisms=config.active_mechanisms,
-        Temp=config.fit_Temp_override or config.Temp,
-        cap_probe=cap_probe,
-        qp_probe=qp_probe,
-        ind_probe=ind_probe,
-        Q_cap=config.fit_Q_cap_override,
-        x_qp=config.fit_x_qp_override,
-        Q_ind=config.fit_Q_ind_override,
-    )
-    combined_fit = fit_t1_curve(
-        data,
-        init=fit_init,
-        bounds=config.fit_bounds or make_t1_fit_bounds(fit_init),
-        fixed=mechanisms_to_fixed_params(config.fixed_mechanisms),
-        T1_error_policy=config.T1_error_policy,
-        flux_weighting=config.flux_weighting,
-        residual_mode=config.residual_mode,
-        loss=config.loss,
-        max_nfev=config.max_nfev,
-        purcell=config.purcell,
-        progress=config.progress,
-        secondary_threshold=config.secondary_threshold,
-    )
-    channel_analysis = build_t1_channel_curves(
-        combined_fit,
-        t_flux_count=config.t_flux_count,
-        flux_range=config.analysis_flux_range,
-        purcell=config.purcell,
-    )
-    figure_paths: dict[str, str] = {}
-    if config.save_figures:
-        for name, fig_name, figure in [
-            (
-                "flux_calibration",
-                "flux_calibration.png",
-                plot_t1_flux_calibration(data)[0],
-            ),
-            ("samples", "T1s.png", plot_t1_curve_data(data)[0]),
-            (
-                "channel_overlay",
-                "T1s_fit_eff.png",
-                plot_t1_channel_analysis(channel_analysis)[0],
-            ),
-        ]:
-            figure_paths[name] = save_t1_curve_figure(
-                figure,
-                context,
-                fig_name,
-                show=config.show_figures,
-                bbox_inches="tight" if name == "channel_overlay" else None,
-            )
-    return collect_t1_curve_result(
-        context=context,
-        calibration=calibration,
-        data=data,
-        cap_probe=cap_probe,
-        qp_probe=qp_probe,
-        ind_probe=ind_probe,
-        combined_fit=combined_fit,
-        channel_analysis=channel_analysis,
-        figure_paths=figure_paths,
-    )
-
-
 def _purcell_rate_fn(
     data: T1PreparedData,
     purcell: PurcellEffectParams,
@@ -738,7 +626,6 @@ __all__ = [
     "T1ChannelAnalysis",
     "T1ChannelCurves",
     "T1CombinedFit",
-    "T1CurveAnalysisConfig",
     "T1CurveAnalysisResult",
     "T1CurveContext",
     "T1CurveData",
@@ -770,7 +657,6 @@ __all__ = [
     "plot_t1_mechanism_probe",
     "plot_purcell_Temp_upper_bound",
     "prepare_t1_curve_data",
-    "run_t1_curve_analysis",
     "save_t1_curve_figure",
     "subtract_relaxation_limit",
     "t1_noise_channels_from_params",

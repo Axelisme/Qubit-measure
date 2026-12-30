@@ -11,7 +11,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeTab,
     ReuseTabId,
-    SingleTarget,
     report_number,
 )
 from zcu_tools.mcp.measure.recipe_contracts import (
@@ -32,7 +31,6 @@ class MuxFluxInputs(RecipeInputs):
     """Omitted Form inputs retain values; null clears them; overrides apply last."""
 
     # Keep these first in the schema when concrete flux recipes declare them.
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     participants: list[StrictInt] | None | Keep = Field(
         default=KEEP,

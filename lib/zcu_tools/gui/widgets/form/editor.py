@@ -205,7 +205,12 @@ class FormEditor[F: FormModel](QWidget):
     Fields the description marks hidden (Display(hidden=True), or a one-value
     structural tag outside a union) have no controls. Their input is kept,
     and their errors appear in form.error.summary.
-    A dropdown requires options and description.selector. A fixed or read-only
+    A dropdown requires options and description.selector "dropdown". With "menu",
+    the title's right-click menu lists the options instead, as checkable QActions
+    form.option.<path>.<index> with the current one checked; picking one selects
+    it like a dropdown, and Enabled, not the menu, offers None. Text under the
+    field that the draft has not accepted is dropped by the switch. "text" lists
+    no options. A fixed or read-only
     scalar without option commands does not need a dropdown. When shown, the
     dropdown uses the options' labels and values in declaration order. The core's selected index reflects an explicit
     selection override, or raw input when there is no override. An unmatched
@@ -809,7 +814,7 @@ class FormEditor[F: FormModel](QWidget):
             self._publish()
 
     def _select(self, path: FormWritePath, selection: JsonValue) -> None:
-        """Dispatch dropdown selection through the same owner guard as value writes."""
+        """Dispatch a picked option through the same owner guard as value writes."""
         state = self._require_state()
         publication = self._publication_count
         self._local.pop(path, None)
@@ -831,38 +836,12 @@ class FormEditor[F: FormModel](QWidget):
             self._publish()
 
     def _run_command(self, path: FormWritePath, name: str) -> None:
-        """Dispatch owner commands, guarding only declared participating local text."""
+        """Run an option's action or a display action through the owner's guard."""
         if not self._editing_enabled:
             return
-        state = self._require_state()
-        field = state.describe(path, self._require_env()).target
-        command = (
-            next((item for item in field.commands if item.name == name), None)
-            if field
-            else None
-        )
-        if command is not None and any(key in self._local for key in command.inputs):
-            return
-        self._dispatch_command(
-            path, name, command.inputs if command is not None else None
-        )
-
-    def _dispatch_command(
-        self,
-        path: FormWritePath,
-        name: str,
-        inputs: tuple[FormWritePath, ...] | None,
-    ) -> None:
-        """Keep local drafts across a guarded command and its state publication.
-
-        inputs names participating paths for a field command; None denotes an
-        option action, whose row-local error is cleared before dispatch.
-        """
-        saved = dict(self._local) if inputs is not None else {}
         publication = self._publication_count
         reports_rejection = self._feedback is not None
-        if inputs is None:
-            self._local.pop(path, None)
+        self._local.pop(path, None)
         try:
             if self._commands is None:
                 self._require_state().run_command(path, name, self._require_env())
@@ -873,18 +852,11 @@ class FormEditor[F: FormModel](QWidget):
             self._reject(path, message)
             return
         except FormCommandError as exc:
-            if reports_rejection:
-                self._reject(path, str(exc))
-                return
-            if inputs is None:
+            if not reports_rejection:
                 raise
-            # A field command did not install any changes or alter local text.
-        else:
-            if not self._scope.closed and inputs is not None:
-                self._local.update(
-                    {key: local for key, local in saved.items() if key not in inputs}
-                )
-        if not self._scope.closed and (self._publication_count == publication or saved):
+            self._reject(path, str(exc))
+            return
+        if not self._scope.closed and self._publication_count == publication:
             self._publish()
 
     def _reject(

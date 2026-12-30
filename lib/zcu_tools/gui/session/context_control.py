@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from zcu_tools.resources.entry.aliases import AliasValue
     from zcu_tools.resources.entry.ledger_models import JsonObject
     from zcu_tools.resources.entry.schema import ParameterDocument
-    from zcu_tools.resources.entry.storage import StorageBinding
     from zcu_tools.resources.entry.writeback import (
         WritebackEvidence,
         WritebackItem,
@@ -68,9 +67,7 @@ class ContextControlPort(Protocol):
         """
         ...
 
-    def read_context(
-        self, *, aliases: Mapping[str, str] | None = None, point: str | None = None
-    ) -> DocumentSetCapture:
+    def read_context(self, *, point: str | None = None) -> DocumentSetCapture:
         """Capture installed documents/storage and all alias rows without I/O.
 
         point=None captures global documents. A label must equal the focused
@@ -78,24 +75,13 @@ class ContextControlPort(Protocol):
         reading sources. Captures use installed handles, never disk candidates,
         and do not change selection or bypass pending.
 
-        aliases maps temporary component/device names to authored rows for this
-        capture only, retaining dependent links. Names need not exist in catalogs.
-        Overrides do not change global rows, versions or selection; invalid names
-        raise InvalidInputError(alias_invalid). $alias returns a name string and
+        $alias returns a name string and
         $alias.path resolves lazily without kind checks or concrete-name fallback.
         Missing/unbound aliases raise RoleResolutionError by name. Bare paths are
         independent. Reads do not perform I/O or follow later source/alias edits.
         Alias-file faults remain fixed and affect only alias reads/projections.
         EMPTY raises FailedPreconditionError(no_context). Necessary source faults
         raise ContextSourceUnavailableError, never returning old values.
-        """
-        ...
-
-    def capture_storage(self, parameters: DocumentSetCapture) -> StorageBinding:
-        """Return historical storage on the owner thread without I/O.
-
-        Source faults propagate. Unbound captures raise
-        FailedPreconditionError(storage_unavailable); current selection is ignored.
         """
         ...
 

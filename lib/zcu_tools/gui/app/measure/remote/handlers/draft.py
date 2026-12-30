@@ -16,21 +16,16 @@ from zcu_tools.gui.form import (
     FormErrors,
     FormModel,
     FormPathError,
+    FormPreview,
     FormState,
     FormWritePath,
 )
-from zcu_tools.gui.form_adapter import (
-    DraftOp,
-    authored_view,
-    logical_errors,
-    logical_paths,
-    read_logical_field,
-)
+from zcu_tools.gui.form_adapter import DraftOp, read_field, view
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.library_entry import ModuleEntryForm
 
 from ..draft_types import DRAFT_TARGET
-from ..form_description import DraftDescription
+from ..form_description import DraftDescription, draft_description_wire
 from ..form_errors import FormError, recipe_form_errors
 from ..form_observation import (
     DraftObservation,
@@ -38,9 +33,8 @@ from ..form_observation import (
     draft_read_wire,
     form_error_rows,
     observe_draft,
-    project_draft_description,
 )
-from ._common import follow_tab
+from ._common import follow_tab, follow_workflow
 from ._draft_ops import decode_draft_ops, decode_draft_path
 from ._wire_values import context_wire_value
 
@@ -63,7 +57,6 @@ type _DraftView = (
 class _DraftAccess:
     read: Callable[[], _DraftView]
     edit: Callable[[Sequence[DraftOp]], tuple[bool, FormErrors | None]]
-    follow_after_change: Callable[[], None] | None = None
 
 
 # ADR-0068 (draft tools): resolve a shared address without changing owner guards.
@@ -86,7 +79,13 @@ def _resolve_target(adapter: RemoteControlAdapter, raw: object) -> _DraftAccess:
             )
 
         def edit_workflow(ops: Sequence[DraftOp]) -> tuple[bool, FormErrors | None]:
-            result = control.edit_draft(tab_id, form, ops)
+            before = control.form_state(tab_id, form).input
+            try:
+                result = control.edit_draft(tab_id, form, ops)
+            finally:
+                # A refused op leaves the ops before it, so check the draft itself.
+                if not control.form_state(tab_id, form).input.same_as(before):
+                    follow_workflow(adapter, tab_id, form)
             return result.changed, result.errors
 
         return _DraftAccess(read_workflow, edit_workflow)
@@ -106,14 +105,16 @@ def _resolve_target(adapter: RemoteControlAdapter, raw: object) -> _DraftAccess:
 
     def edit_tab(ops: Sequence[DraftOp]) -> tuple[bool, FormErrors | None]:
         resource = adapter.cfg_lookup(tab_id)
-        changed = resource.apply_draft_ops(ops)
-        return changed, resource.recipe_ready_errors()
+        before = resource.input
+        try:
+            changed = resource.apply_draft_ops(ops)
+        finally:
+            # A refused op leaves the ops before it, so check the draft itself.
+            if not resource.input.same_as(before):
+                follow_tab(adapter, tab_id, "run")
+        return changed, resource.view().errors
 
-    return _DraftAccess(
-        partial(adapter.cfg_lookup, tab_id),
-        edit_tab,
-        partial(follow_tab, adapter, tab_id, "run"),
-    )
+    return _DraftAccess(partial(adapter.cfg_lookup, tab_id), edit_tab)
 
 
 def _open_view(access: _DraftAccess, path: FormWritePath) -> _DraftView:
@@ -129,15 +130,13 @@ def _read_form(
     state, env = draft.state, draft.env
     input = state.input
     if path:
-        read_logical_field(input, path, env)
+        read_field(input, path, env)
     preview = state.preview(env)
-    result = draft.result() if isinstance(draft, ModuleEntryForm) else preview.errors
-    return draft_read_wire(
-        path,
-        authored_view(input, env),
-        logical_paths(input, preview.values, env, omit_wrapper_tags=True),
-        logical_errors(input, result if isinstance(result, FormErrors) else None, env),
-    )
+    if isinstance(draft, ModuleEntryForm):
+        result = draft.result()
+        errors = result if isinstance(result, FormErrors) else None
+        preview = FormPreview(preview.values, errors)
+    return draft_read_wire(path, view(input, preview))
 
 
 def h_draft_read(
@@ -147,7 +146,7 @@ def h_draft_read(
 
     params supplies the target address and a path array. Invalid addresses and
     paths are invalid_params; existing owner and source errors retain their
-    wire codes. Only tab drafts have diagnostics.
+    wire codes.
     """
     access = _resolve_target(adapter, params["target"])
     path = decode_draft_path(params["path"])
@@ -196,9 +195,7 @@ def h_draft_describe(
                 "source": None,
                 "readonly": draft.readonly,
             }
-        input, env = draft.state.input, draft.env
-        field = read_logical_field(input, path, env)
-        return project_draft_description(field, authored_view(input, env))
+        return draft_description_wire(read_field(draft.state.input, path, draft.env))
 
 
 class DraftEditResult(TypedDict):
@@ -214,16 +211,16 @@ def h_draft_edit(
     """Apply ordered ops to the addressed draft under holder and owner guards.
 
     params supplies target and ops. Each operation names a logical path and one
-    value/select/command action. A structural refusal preserves the draft and
-    identifies the failing op. Ordinary invalid values install and appear in
-    the readiness errors. Only a changed experiment tab follows its Run pane.
+    value/select/command action. The first refused op stops the list: the
+    error identifies it and the ops before it stay in the draft. Ordinary
+    invalid values install and appear in the readiness errors. A changed
+    experiment tab shows its Run pane, and a changed workflow tab shows the
+    edited form. Writeback drafts do not move the view.
     """
     access = _resolve_target(adapter, params["target"])
     ops = decode_draft_ops(params["ops"])
     with recipe_form_errors():
         changed, errors = access.edit(ops)
-    if changed and access.follow_after_change is not None:
-        access.follow_after_change()
     return {
         "changed": changed,
         "errors": form_error_rows(errors.messages) if errors else [],

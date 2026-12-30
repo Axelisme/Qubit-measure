@@ -22,9 +22,6 @@ from zcu_tools.program.v2 import PulseReadoutCfg, ResetCfg, SweepCfg
 
 from zcu_lab.v2.onetone._form_shared import initial_spectrum_tree
 from zcu_lab.v2.onetone.freq.core import HomophasalSamplingCfg
-from zcu_lab.v2.support.measure.seed_metadata import (
-    pulse_readout_seed_metadata,
-)
 
 
 class LinearInput(FormModel):
@@ -180,4 +177,4 @@ def make_form(ctx: FormContext) -> Form[FreqInput]:
             "relax_delay",
         ),
         tree=initial_spectrum_tree(ctx),
-    ).with_seed_metadata(pulse_readout_seed_metadata(gain=0.05))
+    )

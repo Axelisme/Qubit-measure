@@ -11,7 +11,6 @@ from migrations.run_values import (
     RunValueAxis,
     RunValueSpec,
     decode_run_values,
-    encode_detune,
 )
 
 SCALAR = RunValueSpec(
@@ -29,18 +28,15 @@ VECTOR = RunValueSpec(
 SIGNALS = {"signals": Variable(np.zeros(2), (Axis("Tone", "", np.array([2, 5])),), "V")}
 
 
-def test_detune_encoding_keeps_tone_order_units_and_unknown() -> None:
-    doc = encode_detune(SIGNALS, (VECTOR,), np.array([np.nan, -0.5]))
-    assert doc == {
+def test_detune_keeps_tone_order_units_and_unknown() -> None:
+    document: JsonObject = {
         "version": 1,
         "values": {"applied_offsets": {"unit": "Hz", "value": [None, -500000.0]}},
     }
-    restored = decode_run_values({"run_values": doc}, (VECTOR,), SIGNALS)
+    restored = decode_run_values({"run_values": document}, (VECTOR,), SIGNALS)
     np.testing.assert_array_equal(
         restored.vector("offsets", dtype=np.float64), [np.nan, -0.5]
     )
-    unknown = encode_detune({}, (SCALAR,), None)
-    assert unknown == {"version": 1, "values": {"start": {"unit": "s", "value": None}}}
 
 
 @pytest.mark.parametrize("document", [None, {"version": 1, "values": {}}])

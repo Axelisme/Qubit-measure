@@ -8,7 +8,6 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.experiment.scope import Scope
 from zcu_tools.experiment.workflows import Failed
-from zcu_tools.program import shot_time_s
 
 from zcu_lab.v2.twotone.time_domain.t2ramsey.core import T2RamseyCfg, T2RamseyExp
 from zcu_lab.workflows.coherence_fluxdep.acquire import run_t2ramsey
@@ -88,39 +87,6 @@ def _cfg(
         readout=readout,
         delay=sweep,
     ), tuple(gain_clamped)
-
-
-def estimate_ramsey_time_s(
-    pulses: CalibratedPulses, settings: T2RamseyTunables, *, points: int, guess: T2Guess
-) -> float:
-    """Return nominal pi/2 → delay → pi/2 → readout shot seconds.
-
-    pulses supplies scalar pi2 and readout modules, with timing in us; pi2 is
-    required and pi is unused. settings supplies averaging and auto/fixed
-    sweep/relax rules. points is the delay count, at least two.
-    guess.lifetime_us sets the auto sweep end capped by max_length_us;
-    guess.t1_us sets automatic relax with its factor/floor. Both estimates must
-    be positive finite us, supplied by the caller, not read from history.
-    Fixed modes use explicit us values. Detuning changes phase, not timing.
-    Count full rounds without retries, early stop, frequency widening or multiple
-    candidates. Exclude overhead/flux ramp and clock rounding; inputs unchanged.
-    Invalid cfg, guesses, missing pi2 or timing raise ValueError; non-scalar
-    module timing raises TypeError. The caller decides whether this stage runs.
-    """
-    cfg, _ = _cfg(pulses, settings, points=points, guess=guess)
-    pi2 = cfg.pi2_pulse
-    pulse_us = 2 * (
-        float(pi2.pre_delay) + float(pi2.waveform.length) + float(pi2.post_delay)
-    )
-    ro = pulses.readout
-    readout_us = ro.nominal_duration_us()
-    delays_us = np.linspace(cfg.delay.start, cfg.delay.stop, cfg.delay.expts)
-    return shot_time_s(
-        rounds=cfg.rounds,
-        reps=cfg.reps,
-        shot_lengths_us=delays_us + pulse_us + readout_us,
-        relax_delay_us=cfg.relax_delay,
-    )
 
 
 async def measure_ramsey(

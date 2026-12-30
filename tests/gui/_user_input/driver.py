@@ -5,7 +5,6 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 
 from PyQt6.QtCore import QPoint, QSize, Qt
-from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
     QAbstractScrollArea,
     QApplication,
@@ -20,7 +19,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QMenu,
     QSplitter,
     QStyle,
     QStyleOptionButton,
@@ -587,6 +585,20 @@ class ComponentDriver:
             return
         menus.invoke_context_action(target, point, action, evidence)
 
+    def context_actions(
+        self, *, object_name: str, evidence: Path | None = None
+    ) -> tuple[MenuActionObservation, ...]:
+        """Open a control's context menu, snapshot its visible entries, then close it.
+
+        object_name is an exact objectName. evidence captures the open popup.
+        Unavailable controls return no entries; a control without a menu raises
+        LookupError. Uses the same event delivery as invoke_context_action.
+        """
+        widget = self._field_control(None, object_name)
+        if not can_interact(widget):
+            return ()
+        return menus.context_actions(widget, widget.rect().center(), evidence)
+
     def select_menu(self, opener: str, path: tuple[str, ...]) -> None:
         """Click opener and select exact captions in its blocking QMenu.
 
@@ -610,28 +622,17 @@ class ComponentDriver:
         openers return no entries. evidence captures the window and popup while
         expanded. Missing openers or popups raise LookupError.
         """
-        entries: list[MenuActionObservation] = []
+        entries: tuple[MenuActionObservation, ...] = ()
 
         def observe() -> None:
-            menu = QApplication.activePopupWidget()
-            if not isinstance(menu, QMenu):
-                raise LookupError("No visible popup menu")
-            entries.extend(
-                MenuActionObservation(
-                    a.text(),
-                    a.isEnabled(),
-                    a.objectName(),
-                    a.shortcut().toString(QKeySequence.SequenceFormat.NativeText),
-                )
-                for a in menu.actions()
-                if a.isVisible() and not menu.actionGeometry(a).isEmpty()
-            )
+            nonlocal entries
+            entries = menus.popup_actions()
             if evidence is not None:
                 self.screenshot(evidence)
             menus.dismiss_menus()
 
         self._visit_menu(opener, observe)
-        return tuple(entries)
+        return entries
 
     def _visit_menu(self, opener: str, visit: Callable[[], None]) -> None:
         button = self._find(opener, None)

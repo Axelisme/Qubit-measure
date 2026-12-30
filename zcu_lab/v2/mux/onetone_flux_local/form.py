@@ -1,7 +1,7 @@
 """Captured mux onetone and local DC form defaults."""
 
 from pydantic import JsonValue
-from zcu_tools.cfg_model import FieldMeta, FormNode, Range, Slot
+from zcu_tools.cfg_model import FormNode, Range, Slot
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import FixedElements, Form, FormContext
 
@@ -15,10 +15,8 @@ from zcu_lab.v2.support.measure.mux_forms import (
     captured_mux_names,
     captured_mux_participants,
     mux_readout_initial,
-    mux_readout_seed_metadata,
     mux_tone_initials,
 )
-from zcu_lab.v2.support.measure.seed_metadata import seed_metadata
 
 from .core import OnetoneFluxLocalCfg
 
@@ -38,30 +36,6 @@ def make_form(ctx: FormContext) -> Form[OnetoneFluxLocalCfg]:
     tones: list[dict[str, FormNode]] = [
         {"name": name, "flux": {"start": None, "stop": None}} for name in names
     ]
-    metadata = mux_readout_seed_metadata(readout)
-    metadata[("readout",)] = FieldMeta(
-        description="Captured readout slot with ringup timing, or group-wired blank mux candidate"
-    )
-    for field, description in (
-        ("reps", "Fixed 1000 repetitions per round candidate"),
-        ("rounds", "Fixed 10 software rounds candidate"),
-        ("relax_delay", "Fixed 1.0 µs recovery delay candidate"),
-        ("settle", "Fixed 0.1 s DC settling candidate; confirm for each driver"),
-        ("flux_expts", "Shared 101-point zipped local DC scan candidate"),
-    ):
-        metadata[(field,)] = seed_metadata(description, fallback=True)
-    for endpoint in ("start", "stop", "n"):
-        metadata[("df", endpoint)] = seed_metadata(
-            "Nominal common offset candidate -1..1 MHz, 101 points", fallback=True
-        )
-    for index, name in enumerate(names):
-        metadata[("tones", index, "flux_dev")] = FieldMeta(
-            description=f"Device name captured from {name}.flux_dev"
-        )
-        for endpoint in ("start", "stop"):
-            metadata[("tones", index, "flux", endpoint)] = seed_metadata(
-                f"Actual half/integer from captured {name}.flux on its flux_dev, accounting for other device biases; native device unit"
-            )
 
     def initial_values(
         env: FormEnv, defaults: dict[str, JsonValue]
@@ -106,4 +80,4 @@ def make_form(ctx: FormContext) -> Form[OnetoneFluxLocalCfg]:
             FixedElements(("tones",), "name", ("participants",)),
             READOUT_ELEMENTS,
         ),
-    ).with_seed_metadata(metadata)
+    )

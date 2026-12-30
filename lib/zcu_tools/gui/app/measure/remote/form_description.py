@@ -7,12 +7,9 @@ from pydantic import JsonValue
 from zcu_tools.gui.form import (
     FormDescription,
     FormFieldDescription,
-    FormWritePath,
-    preview_tree,
 )
 from zcu_tools.gui.form_adapter import LogicalFieldObservation
 
-from ..services.tab_form import TabFormResource
 from .form_errors import FormError
 from .handlers._wire_values import context_wire_value
 
@@ -38,13 +35,6 @@ class FormCommandWire(TypedDict):
 
     name: str
     label: str
-
-
-class FormInputCommandWire(FormCommandWire):
-    """target is the replaced model path; inputs are participating field paths."""
-
-    target: list[str | int]
-    inputs: list[list[str | int]]
 
 
 class FormOptionWire(TypedDict):
@@ -87,9 +77,10 @@ class FormFieldWire(TypedDict):
     a branch, even while disabled. It carries no value and ignores dynamic
     menu size. fixed
     constrains the complete value, fixed_value is meaningful only when fixed.
-    Both flags may be true. constraints are hints. commands lists field actions
-    with target and participating inputs. selector=False hides the dropdown,
-    retaining options and active structure.
+    Both flags may be true. constraints are hints. commands lists the field's
+    display actions. selector tells where the GUI offers options: "dropdown" or
+    "menu" (the title's right-click menu). "text" is GUI display state that a
+    draft description never reports. Both modes accept select with an option label.
     """
 
     path: list[str | int]
@@ -128,8 +119,8 @@ class FormFieldWire(TypedDict):
     readonly: bool
     fixed_value: JsonValue
     constraints: FormConstraintsWire
-    commands: list[FormInputCommandWire]
-    selector: bool
+    commands: list[FormCommandWire]
+    selector: Literal["dropdown", "menu", "text"]
     elements: list[FormElementWire] | None
 
 
@@ -137,30 +128,13 @@ class FormDescriptionWire(TypedDict):
     """path is the requested model-field path, [] for root.
 
     target is field metadata, None only at root. children contains only direct
-    metadata in declaration order, with canonical paths through flattened
-    wrappers. Leaves, refs, disabled models and unmatched selectors have none.
+    metadata in declaration order, with full paths. Leaves, references, disabled
+    models and unmatched selectors have none.
     """
 
     path: list[str | int]
     target: FormFieldWire | None
     children: list[FormFieldWire]
-
-
-class FormFieldObservation(TypedDict):
-    """Atomic current field read from the tab's fixed capture.
-
-    description is single-layer metadata. input_present distinguishes missing
-    input from explicit null; input retains authored expression/complex tags.
-    value is an ordinary leaf or subtree, None for null/unavailable, never proof
-    of validity. errors contains absolute root and target/descendant errors.
-    All JSON containers are detached. No read grants mutation authority.
-    """
-
-    description: FormDescriptionWire
-    input_present: bool
-    input: JsonValue
-    value: JsonValue
-    errors: list[FormError]
 
 
 def description_wire(description: FormDescription) -> FormDescriptionWire:
@@ -222,13 +196,7 @@ def _field_wire(field: FormFieldDescription) -> FormFieldWire:
         "readonly": field.readonly,
         "fixed_value": field.fixed_value,
         "commands": [
-            {
-                "name": item.name,
-                "label": item.label,
-                "target": list(item.target),
-                "inputs": [list(path) for path in item.inputs],
-            }
-            for item in field.commands
+            {"name": item.name, "label": item.label} for item in field.commands
         ],
         "constraints": {
             "ge": hints.ge,
@@ -239,55 +207,6 @@ def _field_wire(field: FormFieldDescription) -> FormFieldWire:
             "max_length": hints.max_length,
             "pattern": hints.pattern,
         },
-    }
-
-
-def describe_form(
-    resource: TabFormResource, path: FormWritePath
-) -> FormFieldObservation:
-    """Read description and local values in this owner turn using fixed sources.
-
-    resource must be live; path is canonical model-field names and FixedList
-    indexes, () for root.
-    Unknown/inactive/whole-leaf descendants raise FormPathError from core;
-    other declaration failures retain their exception types. Revoked resources
-    raise RESOURCE_GONE. Busy/notification/observer reads are allowed.
-    Only Form preview root/descendant errors are returned; use draft.read or Run
-    admission for lowered cfg errors. No defaults, capture, library
-    materialization or publication occurs.
-    """
-    description = resource.describe(path)
-    preview = resource.preview()
-    raw: JsonValue = resource.input.data
-    present = True
-    for part in path:
-        if isinstance(raw, dict) and isinstance(part, str) and part in raw:
-            child = raw.get(part)
-        elif isinstance(raw, list) and isinstance(part, int) and 0 <= part < len(raw):
-            child = raw[part]
-        else:
-            present, raw = False, None
-            break
-        raw = child
-    value = preview_tree(
-        {
-            leaf[len(path) :]: value
-            for leaf, value in preview.values.items()
-            if leaf[: len(path)] == path
-        }
-    )
-    return {
-        "description": description_wire(description),
-        "input_present": present,
-        "input": raw,
-        "value": value,
-        "errors": [
-            {"path": list(error_path), "message": message}
-            for error_path, message in (
-                preview.errors.messages.items() if preview.errors is not None else ()
-            )
-            if not error_path or error_path[: len(path)] == path
-        ],
     }
 
 
@@ -321,8 +240,8 @@ class RecipeSourceWire(TypedDict):
 class DraftDescription(FormDescriptionWire):
     """One active logical layer plus same-turn draft observations.
 
-    input_present distinguishes missing input from null; input omits generated
-    wrappers. value is the ordinary observation, with value_status reporting
+    input_present distinguishes missing input from null; input shows a library
+    reference as its key. value is the ordinary observation, with value_status reporting
     whether it is available, missing or unavailable. errors are local Form
     errors. selector describes the target, source the nearest captured ref;
     either is None if absent. readonly includes refs and declaration locks.
@@ -338,12 +257,9 @@ class DraftDescription(FormDescriptionWire):
     readonly: bool
 
 
-def draft_description_wire(
-    observation: LogicalFieldObservation, input: JsonValue
-) -> DraftDescription:
-    """Serialize a logical observation and its projected authored input.
+def draft_description_wire(observation: LogicalFieldObservation) -> DraftDescription:
+    """Serialize one field observation.
 
-    input is the value at the requested path with generated wrappers removed.
     This does not resolve sources or evaluate input. Ordinary values use the
     existing JSON/complex codec and containers are detached.
     """
@@ -353,7 +269,7 @@ def draft_description_wire(
     return {
         **description_wire(observation.description),
         "input_present": observation.input_present,
-        "input": input,
+        "input": observation.input,
         "value": context_wire_value(observation.value),
         "errors": [
             {"path": list(path), "message": message}

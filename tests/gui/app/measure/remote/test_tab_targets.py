@@ -163,15 +163,10 @@ def test_named_aliases_apply_to_parameter_and_library_queries_without_mutating_s
 ) -> None:
     context = application.controller.context_control
     context.apply_aliases(
-        {"other": "Q1", "driver": "Q1", "sense": "$driver.sense"},
+        {"other": "Q1", "driver": "QL", "sense": "R2"},
         point=context.current_point_label(),
     )
     tab_id = application.controller.tab_control.new_tab("targeted")
-    rows = context.get_aliases(point=context.current_point_label())
-    h_tab_reset_cfg(
-        application.remote,
-        {"tab_id": tab_id, "aliases": {"driver": "QL", "sense": "R2"}},
-    )
     versions = application.state.version.snapshot()
     publication = h_draft_read(
         application.remote, {"target": {"kind": "tab", "tab_id": tab_id}, "path": []}
@@ -188,7 +183,6 @@ def test_named_aliases_apply_to_parameter_and_library_queries_without_mutating_s
         "values": {"$driver.rate": 40.0, "$sense.rate": 30.0, "$other.rate": 10.0},
         "modules": {"$driver.pi": "QL.pi"},
     }
-    assert context.get_aliases(point=context.current_point_label()) == rows
     assert application.state.version.snapshot() == versions
     assert (
         h_draft_read(
@@ -199,7 +193,7 @@ def test_named_aliases_apply_to_parameter_and_library_queries_without_mutating_s
     )
 
 
-def test_parameter_read_uses_current_sources_and_temporary_aliases(
+def test_parameter_read_uses_parameters_and_aliases_current_at_reset(
     application: TargetApplication,
 ) -> None:
     tab_id = h_tab_new(application.remote, {"adapter_name": "targeted"})["tab_id"]
@@ -210,8 +204,8 @@ def test_parameter_read_uses_current_sources_and_temporary_aliases(
         "Q2.rate",
         25.0,
     )
-    original_rows = context.get_aliases(point=context.current_point_label())
-    h_tab_reset_cfg(application.remote, {"tab_id": tab_id, "aliases": {"driver": "Q2"}})
+    context.apply_aliases({"driver": "Q2"}, point=context.current_point_label())
+    h_tab_reset_cfg(application.remote, {"tab_id": tab_id})
     sources = h_tab_parameter_read(
         application.remote,
         {
@@ -224,10 +218,9 @@ def test_parameter_read_uses_current_sources_and_temporary_aliases(
         "values": {"$driver.rate": 25.0, "$driver.energy_a": None},
         "modules": {},
     }
-    assert context.get_aliases(point=context.current_point_label()) == original_rows
 
 
-def test_parameter_read_resolves_library_slots_in_current_temporary_source(
+def test_parameter_read_resolves_library_slots_in_the_reset_capture(
     application: TargetApplication,
 ) -> None:
     tab_id = h_tab_new(application.remote, {"adapter_name": "targeted"})["tab_id"]
@@ -248,7 +241,8 @@ def test_parameter_read_resolves_library_slots_in_current_temporary_source(
             waveform=ConstWaveformCfg(length=0.05),
         ),
     )
-    h_tab_reset_cfg(application.remote, {"tab_id": tab_id, "aliases": {"driver": "QL"}})
+    context.apply_aliases({"driver": "QL"}, point=context.current_point_label())
+    h_tab_reset_cfg(application.remote, {"tab_id": tab_id})
     sources = h_tab_parameter_read(
         application.remote,
         {
@@ -311,6 +305,7 @@ def test_target_cfg_uses_fixed_source_until_reset(
         "Q1.rate",
         19.0,
     )
+    context.apply_aliases({"driver": "Q2"}, point=context.current_point_label())
     assert (
         h_draft_read(
             application.remote,
@@ -318,25 +313,11 @@ def test_target_cfg_uses_fixed_source_until_reset(
         )
         == before
     )
-    reset = h_tab_reset_cfg(
-        application.remote, {"tab_id": tab_id, "aliases": {"driver": "Q2"}}
-    )
+    reset = h_tab_reset_cfg(application.remote, {"tab_id": tab_id})
     values = reset["values"]
     if not isinstance(values, list):
         raise TypeError("Expected Form values")
     assert {tuple(item["path"]): item["value"] for item in values}[("rate",)] == 20.0
-
-
-@pytest.mark.parametrize("target", ["", " ", 2, False])
-def test_reset_rejects_malformed_alias_target(
-    application: TargetApplication, target: object
-) -> None:
-    tab_id = application.controller.tab_control.new_tab("targeted")
-    with pytest.raises(RemoteError) as caught:
-        h_tab_reset_cfg(
-            application.remote, {"tab_id": tab_id, "aliases": {"driver": target}}
-        )
-    assert caught.value.reason == "invalid_aliases"
 
 
 @pytest.mark.parametrize("field", ["paths", "module_refs"])

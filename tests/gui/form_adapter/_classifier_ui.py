@@ -110,55 +110,52 @@ def exercise_pulse(app: QApplication, output: Path) -> None:
         driver.click(object_name="form.fold.group.readout.Advanced")
         capture(driver, output, "pulse-03-none")
         assert (
-            driver.observe(object_name="form.input.readout.module.classifier").text
-            == "None"
+            driver.observe(object_name="form.input.readout.classifier").text == "None"
         )
         driver.choose_option(
-            object_name="form.input.readout.module.classifier", value="circle"
+            object_name="form.input.readout.classifier", value="circle"
         )
         capture(driver, output, "pulse-04-circle")
-        driver.click(object_name="form.fold.readout.module.classifier")
+        driver.click(object_name="form.fold.readout.classifier")
         capture(driver, output, "pulse-04b-circle-expanded")
         driver.enter_text(
-            object_name="form.input.readout.module.classifier.g_center", value="1+2j"
+            object_name="form.input.readout.classifier.g_center", value="1+2j"
         )
         capture(driver, output, "pulse-05-ground")
         driver.enter_text(
-            object_name="form.input.readout.module.classifier.e_center", value="3+4j"
+            object_name="form.input.readout.classifier.e_center", value="3+4j"
         )
         capture(driver, output, "pulse-06-excited")
         assert (
-            driver.observe(
-                object_name="form.input.readout.module.classifier.g_center"
-            ).text
+            driver.observe(object_name="form.input.readout.classifier.g_center").text
             == "(1+2j)"
         )
         driver.choose_option(
-            object_name="form.input.readout.module.classifier", value="linear"
+            object_name="form.input.readout.classifier", value="linear"
         )
         capture(driver, output, "pulse-07-linear")
         driver.enter_text(
-            object_name="form.input.readout.module.classifier.angle", value="0.5"
+            object_name="form.input.readout.classifier.angle", value="0.5"
         )
         capture(driver, output, "pulse-08-angle")
         driver.enter_text(
-            object_name="form.input.readout.module.classifier.threshold", value="2"
+            object_name="form.input.readout.classifier.threshold", value="2"
         )
         capture(driver, output, "pulse-09-threshold")
         assert (
             float(
                 driver.observe(
-                    object_name="form.input.readout.module.classifier.threshold"
+                    object_name="form.input.readout.classifier.threshold"
                 ).text
             )
             == 2.0
         )
         driver.choose_option(
-            object_name="form.input.readout.module.classifier", value="circle"
+            object_name="form.input.readout.classifier", value="circle"
         )
         capture(driver, output, "pulse-10-back-to-circle")
         assert driver.observe(
-            object_name="form.input.readout.module.classifier.g_center"
+            object_name="form.input.readout.classifier.g_center"
         ).visible
 
 
@@ -167,63 +164,55 @@ def exercise_mux(app: QApplication, output: Path) -> None:
         capture(driver, output, "mux-01-closed")
         driver.click(object_name="form.fold.readout")
         capture(driver, output, "mux-02-readout")
-        driver.click(object_name="form.fold.readout.module.tones")
+        driver.click(object_name="form.fold.readout.tones")
         capture(driver, output, "mux-03-tones")
-        driver.click(object_name="form.fold.group.readout.module.tones.0.Advanced")
+        driver.click(object_name="form.fold.group.readout.tones.0.Advanced")
         capture(driver, output, "mux-04-none-a")
         driver.choose_option(
-            object_name="form.input.readout.module.tones.0.classifier", value="linear"
+            object_name="form.input.readout.tones.0.classifier", value="linear"
         )
         capture(driver, output, "mux-05-linear-a")
-        driver.click(object_name="form.fold.readout.module.tones.0.classifier")
+        driver.click(object_name="form.fold.readout.tones.0.classifier")
         capture(driver, output, "mux-05b-linear-expanded")
         driver.enter_text(
-            object_name="form.input.readout.module.tones.0.classifier.angle",
+            object_name="form.input.readout.tones.0.classifier.angle",
             value="0.75",
         )
         capture(driver, output, "mux-06-angle-a")
         driver.enter_text(
-            object_name="form.input.readout.module.tones.0.classifier.threshold",
+            object_name="form.input.readout.tones.0.classifier.threshold",
             value="4",
         )
         capture(driver, output, "mux-07-threshold-a")
-        driver.choose_option(
-            object_name="form.picker.readout.module.tones", value="1: B"
-        )
+        driver.choose_option(object_name="form.picker.readout.tones", value="1: B")
         capture(driver, output, "mux-08-tone-b")
-        driver.click(object_name="form.fold.group.readout.module.tones.1.Advanced")
+        driver.click(object_name="form.fold.group.readout.tones.1.Advanced")
         capture(driver, output, "mux-09-none-b")
         assert (
-            driver.observe(
-                object_name="form.input.readout.module.tones.1.classifier"
-            ).text
+            driver.observe(object_name="form.input.readout.tones.1.classifier").text
             == "None"
         )
         driver.choose_option(
-            object_name="form.input.readout.module.tones.1.classifier", value="circle"
+            object_name="form.input.readout.tones.1.classifier", value="circle"
         )
         capture(driver, output, "mux-10-circle-b")
-        driver.click(object_name="form.fold.readout.module.tones.1.classifier")
+        driver.click(object_name="form.fold.readout.tones.1.classifier")
         capture(driver, output, "mux-10b-circle-expanded")
         driver.enter_text(
-            object_name="form.input.readout.module.tones.1.classifier.g_center",
+            object_name="form.input.readout.tones.1.classifier.g_center",
             value="5+6j",
         )
         capture(driver, output, "mux-11-ground-b")
-        driver.choose_option(
-            object_name="form.picker.readout.module.tones", value="0: A"
-        )
+        driver.choose_option(object_name="form.picker.readout.tones", value="0: A")
         capture(driver, output, "mux-12-tone-a-retained")
         assert (
-            driver.observe(
-                object_name="form.input.readout.module.tones.0.classifier"
-            ).text
+            driver.observe(object_name="form.input.readout.tones.0.classifier").text
             == "linear"
         )
         assert (
             float(
                 driver.observe(
-                    object_name="form.input.readout.module.tones.0.classifier.threshold"
+                    object_name="form.input.readout.tones.0.classifier.threshold"
                 ).text
             )
             == 4.0

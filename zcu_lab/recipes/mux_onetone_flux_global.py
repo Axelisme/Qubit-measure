@@ -10,7 +10,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     Overrides,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -32,7 +31,6 @@ class MuxOnetoneFluxGlobalInputs(MuxOnetoneFluxInputs):
     flux_n is the common positive DC point count.
     """
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     flux: ToneRangeInputs | None | Keep = Field(
@@ -62,7 +60,6 @@ async def mux_onetone_flux_global(
     """
     tab = session.open_tab(
         "mux/onetone_flux_global",
-        target={"mux": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.set("participants", inputs.participants)

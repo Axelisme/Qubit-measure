@@ -59,11 +59,11 @@ def test_readout_template_can_bind_with_nullable_tagged_children() -> None:
     )
     env = FormEnv()
     state = FormState(form.default_input(env))
-    state.select(("readout", "module", "classifier"), {"mode": "linear"}, env)
+    state.select(("readout", "classifier"), {"mode": "linear"}, env)
     state.write(
         {
-            ("readout", "module", "classifier", "angle"): 0.5,
-            ("readout", "module", "classifier", "threshold"): 2.0,
+            ("readout", "classifier", "angle"): 0.5,
+            ("readout", "classifier", "threshold"): 2.0,
         },
         env,
     )
@@ -254,10 +254,7 @@ def test_default_none_is_selected_and_circle_can_be_edited() -> None:
             ("freq",): 6000.0,
             ("gain",): 0.2,
             ("ro_length",): 1.0,
-            ("waveform",): {
-                "kind": "inline",
-                "module": {"style": "const", "length": 1.0},
-            },
+            ("waveform",): {"style": "const", "length": 1.0},
         },
         env,
     )

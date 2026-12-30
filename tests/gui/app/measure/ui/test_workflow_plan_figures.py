@@ -47,13 +47,13 @@ class Plan(FormModel):
 
 
 class SweepPlan(FormModel):
-    fluxes: Annotated[SweepInput, Display(label="Fluxes", selector=False)] = Field(
+    fluxes: Annotated[SweepInput, Display(label="Fluxes")] = Field(
         default_factory=lambda: LinRange(start=0, stop=1, n=3)
     )
 
 
 class RequiredSweepPlan(FormModel):
-    fluxes: Annotated[SweepInput, Display(label="Fluxes", selector=False)] = Field(
+    fluxes: Annotated[SweepInput, Display(label="Fluxes")] = Field(
         description="Ordered absolute device setpoints"
     )
 
@@ -216,6 +216,12 @@ def _open(driver: ComponentDriver, root: Path, name: str = "flux-list") -> None:
     _snapshot(driver, root, "02-plan")
 
 
+def _refusal(driver: ComponentDriver) -> tuple[bool, str]:
+    """Read whether Start is enabled and the count shown beside it."""
+    notice = driver.observe(object_name="workflow.cfg_error").text
+    return driver.observe("Start").enabled, notice
+
+
 def _done(driver: ComponentDriver) -> bool:
     return driver.observe(object_name="workflow.status").text == "done" and any(
         w.text == "Start" and w.enabled for w in driver.visible().widgets
@@ -273,9 +279,7 @@ def test_plan_float_list_edit_errors_and_native_lowering(plan_window, tmp_path):
     invalid = driver.observe(object_name="form.input.fluxes")
     assert invalid.text == "[invalid]"
     assert "Invalid JSON" in driver.observe(object_name="form.row.fluxes").tooltip
-    driver.click("Start")
-    _snapshot(driver, tmp_path, "04-start-refused")
-    assert "Invalid JSON" in driver.observe(object_name="workflow.message").text
+    assert _refusal(driver) == (False, "Config invalid: 1 field")
     driver.enter_text(object_name="form.input.fluxes", value="[0.1, 0.2, 0.3]")
     _snapshot(driver, tmp_path, "05-three-values")
     edited = driver.observe(object_name="form.input.fluxes")
@@ -311,12 +315,9 @@ def test_sweep_fluxes_edit_errors_and_lowering_match_experiment(plan_window, tmp
     )
     driver.click(object_name="form.fold.fluxes")
     _snapshot(driver, tmp_path, "06a-collapsed-invalid")
-    driver.click("Start")
-    _snapshot(driver, tmp_path, "07-invalid-start-refused")
-    assert (
-        "greater than or equal to 1"
-        in driver.observe(object_name="workflow.message").text
-    )
+    assert _refusal(driver) == (False, "Config invalid: 1 field")
+    summary = driver.observe(object_name="form.error.summary").text
+    assert "greater than or equal to 1" in summary, "Folding must not hide the reason"
     driver.click(object_name="form.fold.fluxes")
     _snapshot(driver, tmp_path, "07a-reopened-invalid")
     driver.enter_text(object_name="form.input.fluxes.n", value="3")
@@ -435,9 +436,8 @@ def test_required_sweep_without_default_is_editable_like_experiment(
         )
     driver.click(object_name="form.fold.fluxes")
     _snapshot(driver, tmp_path, "required-04b-collapsed-missing-workflow")
-    driver.click("Start")
-    _snapshot(driver, tmp_path, "required-04c-missing-workflow-refused")
-    assert "Field required" in driver.observe(object_name="workflow.message").text
+    assert _refusal(driver) == (False, "Config invalid: 3 fields")
+    assert "Field required" in driver.observe(object_name="form.error.summary").text
     driver.click(object_name="form.fold.fluxes")
     _snapshot(driver, tmp_path, "required-04d-reopened-missing-workflow")
     for field, value in (("start", "0.1"), ("stop", "0.3"), ("n", "3")):

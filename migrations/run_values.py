@@ -1,4 +1,4 @@
-"""Read historical fixed values and project detunes for Labber imports."""
+"""Read the fixed values recorded in Native 3 runs."""
 
 import math
 from collections.abc import Mapping
@@ -104,27 +104,6 @@ class LoadedRunValues:
             raise ValueError(f"undeclared run value Result field {name!r}") from None
 
 
-def encode_detune(
-    variables: Mapping[str, Variable],
-    declarations: tuple[RunValueDeclaration, ...],
-    value: NDArray[np.float64] | None,
-) -> JsonObject:
-    """Encode a missing single detune or one mux detune per tone in MHz.
-
-    Use the historical log's axis, unit and scale. Reject unexpected
-    declarations, shapes and invalid numbers with ValueError.
-    """
-    (spec,) = declarations
-    if not isinstance(spec, RunValueSpec):
-        raise ValueError("expected a numeric detune declaration")
-    path = f"/docs/run_values/values/{spec.wire_name}/value"
-    entry: JsonObject = {
-        "unit": spec.unit,
-        "value": _encode_value(value, spec, variables, path=path),
-    }
-    return {"version": 1, "values": {spec.wire_name: entry}}
-
-
 def decode_run_values(
     docs: Mapping[str, JsonObject],
     declarations: tuple[RunValueDeclaration, ...],
@@ -177,7 +156,7 @@ def _decode_entry(
         raise ValueError(f"{path}/value: missing value")
     value = entry["value"]
     if spec.axis is None:
-        return _scaled_scalar(value, spec, path=f"{path}/value", saving=False)
+        return _scaled_scalar(value, spec, path=f"{path}/value")
     length = _axis_length(spec.axis, variables)
     return _decode_vector(value, spec, length=length, path=f"{path}/value")
 
@@ -205,28 +184,6 @@ def _missing_value(
     return np.full(length, np.nan, dtype=spec.dtype)
 
 
-def _encode_value(
-    value: object, spec: RunValueSpec, variables: Mapping[str, Variable], *, path: str
-) -> JsonValue:
-    if spec.axis is None:
-        return _scaled_scalar(value, spec, path=path, saving=True)
-    length = _axis_length(spec.axis, variables)
-    if not isinstance(value, np.ndarray) or value.shape != (length,):
-        raise ValueError(f"{path}: expected a 1D vector of length {length}")
-    if value.dtype != np.dtype(spec.dtype):
-        raise ValueError(f"{path}: expected memory dtype {np.dtype(spec.dtype)}")
-    encoded: list[JsonValue] = [
-        _scaled_scalar(
-            None if np.isnan(item) else float(item),
-            spec,
-            path=f"{path}/{index}",
-            saving=True,
-        )
-        for index, item in enumerate(value)
-    ]
-    return encoded
-
-
 def _decode_classes(value: JsonValue, *, path: str) -> tuple[ReadoutClasses, ...]:
     if not isinstance(value, list):
         raise ValueError(f"{path}: expected an array")
@@ -250,7 +207,7 @@ def _decode_vector(
     if not isinstance(value, list) or len(value) != length:
         raise ValueError(f"{path}: expected a 1D array of length {length}")
     numbers = [
-        _scaled_scalar(item, spec, path=f"{path}/{index}", saving=False)
+        _scaled_scalar(item, spec, path=f"{path}/{index}")
         for index, item in enumerate(value)
     ]
     wide = np.asarray(
@@ -265,15 +222,13 @@ def _decode_vector(
     return vector
 
 
-def _scaled_scalar(
-    value: object, spec: RunValueSpec, *, path: str, saving: bool
-) -> float | None:
+def _scaled_scalar(value: object, spec: RunValueSpec, *, path: str) -> float | None:
     if value is None and spec.allow_unknown:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{path}: expected a finite number")
     try:
-        scaled = value * spec.scale if saving else value / spec.scale
+        scaled = value / spec.scale
     except OverflowError as error:
         raise ValueError(f"{path}: number exceeds finite float range") from error
     if not math.isfinite(scaled):

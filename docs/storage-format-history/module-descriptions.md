@@ -14,7 +14,7 @@ metadata:
   fidelity: 0.99
 ```
 
-對要保留的舊 Library 先跑[離線預覽](../../migrations/README.md#module-描述--metadata)，再決定是否加 `--apply`。套用時先備份原始 bytes。有 `metadata.desc` 的條目報衝突，不覆寫。
+對要保留的舊 Library 先跑[離線預覽](../../migrations/README.md#module-descriptions-to-metadata)，再決定是否加 `--apply`。套用時先備份原始 bytes。有 `metadata.desc` 的條目報衝突，不覆寫。
 
 ## Run 存檔
 

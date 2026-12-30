@@ -1,7 +1,7 @@
 """Accepted evidence and fixed destinations at the real writeback/owner seam."""
 
 from collections.abc import Generator
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -29,17 +29,13 @@ from zcu_tools.gui.app.measure.writeback import (
     WritebackDraft,
     WritebackEdit,
     WritebackItem,
-    WritebackSelection,
     WritebackService,
-    WritebackWritten,
+    WrittenItem,
 )
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.session.context_control import ContextControlPort
-from zcu_tools.gui.session.context_types import (
-    CommandOrigin,
-    DocumentSetRef,
-)
+from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.expression import evaluate_scalar_expr
 from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.gui.session.parameter_capture import (
@@ -71,6 +67,8 @@ from tests.gui.app.measure._native_save_support import (
 )
 from tests.gui.app.measure._record_support import require_metadata, require_record
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
+
+from ._submit import apply_items, submit
 
 
 def saved_target(parameters: DocumentSetCapture) -> DocumentSetRef:
@@ -145,31 +143,28 @@ def test_acceptance_retains_actual_values_and_fixed_destination_for_confirmed_pr
     draft = session.service.create_draft(
         proposals, parameters=captured, experiment_name="synthetic"
     )
-    ids = tuple(item.session_id for item in draft.items)
     draft.edit("param-1", target_name="Q1.ext.accepted", proposed_value=0.6)
-    result = session.service.accept_drafts((WritebackSelection(draft, ids),))
+    result = submit(session.service, draft)
+    # One refused parameter leaves the whole parameter group unwritten.
     expected = (
-        (
-            {
-                "id": "param-1",
-                "kind": "parameter",
-                "target": "Q1.ext.accepted",
-                "value": 0.6,
-                "destination": {
-                    "entry_name": "entry",
-                    "point": "working",
-                },
-            },
-        ),
+        ()
+        if fails
+        else (
+            WrittenItem(
+                "analysis",
+                "param-1",
+                "parameter",
+                "Q1.ext.accepted",
+                0.6,
+                {"entry_name": "entry", "point": "working"},
+            ),
+        )
     )
-    if fails:
-        expected = ((),)
-    assert asdict(result).get("written") == expected
-    assert result.applied_ids == (((),) if fails else (("param-1",),))
+    assert result.items == expected
     assert (result.error is not None) == fails
     draft.edit("param-1", proposed_value=0.9)
     session.control.set_parameter(saved_target(captured), "Q1.ext.accepted", 0.7)
-    assert asdict(result)["written"] == expected
+    assert result.items == expected
     assert not capture_focus(session.control).lookup("Q1.ext.later").present
 
 
@@ -201,26 +196,20 @@ def test_mixed_submission_receipts_and_applied_flags_follow_committed_indices(
         run_id="run-1",
         device_snapshot={"device": {"value": 0.1, "value_unit": "V"}},
     )
-    ids = tuple(item.session_id for item in draft.items)
-    result = draft.accept(ids)
-    expected_ids = ("param-1", "param-2", "ml-1") + (() if fails else ("record-1",))
-    assert tuple(item.id for item in result.values) == expected_ids
-    assert result.applied_ids == (
-        expected_ids if fails else ("ml-1", "record-1", "param-1", "param-2")
-    )
-    assert result.written == {
-        "parameter": ["Q1.ext.gain", "Q1.ext.rate"],
-        "ml_modules": ["Q1.pi"],
-        "records": ["invalid/component" if fails else "Q1"],
-    }
+    result = submit(session.service, draft)
+    assert [(item.id, item.target) for item in result.items] == [
+        ("param-1", "Q1.ext.gain"),
+        ("param-2", "Q1.ext.rate"),
+        ("ml-1", "Q1.pi"),
+    ] + ([] if fails else [("record-1", "Q1")])
     assert draft.get_all_applied() == {
         "ml-1": True,
         "record-1": not fails,
         "param-1": True,
         "param-2": True,
     }
-    assert [item.value for item in result.values[:2]] == [0.4, 5000.0]
-    assert result.values[2].kind == "module"
+    assert [item.value for item in result.items[:2]] == [0.4, 5000.0]
+    assert result.items[2].kind == "module"
     assert capture_focus(session.control).value("Q1.ext.gain") == 0.4
     assert capture_focus(session.control).value("Q1.ext.rate") == 5000.0
     assert session.entry.ledger.events()[-1].kind == "accepted"
@@ -239,14 +228,13 @@ def test_single_pane_destination_error_retains_all_draft_edits(
         experiment_name="synthetic",
     )
     events = session.entry.ledger.events()
-    with pytest.raises(ValueError, match="nonempty dotted path"):
-        draft.writeback_write(
-            (
-                WritebackEdit(
-                    "param-1", target_name="general..invalid", proposed_value=1
-                ),
-                WritebackEdit("param-2", proposed_value=99.0),
-            )
+    with pytest.raises(InvalidInputError, match="nonempty dot-separated segments"):
+        submit(
+            session.service,
+            draft,
+            ("param-1", "param-2"),
+            WritebackEdit("param-1", target_name="general..invalid", proposed_value=1),
+            WritebackEdit("param-2", proposed_value=99.0),
         )
     assert [
         (item.target_name, item.proposed_value)
@@ -255,36 +243,6 @@ def test_single_pane_destination_error_retains_all_draft_edits(
     ] == [("general..invalid", 1), ("Q1.ext.second", 99.0)]
     assert not capture_focus(session.control).lookup("Q1.ext.second").present
     assert session.entry.ledger.events() == events
-
-
-def test_write_draft_associates_before_and_after_values_after_group_reordering(
-    session: WritebackSession,
-) -> None:
-    session.control.apply_aliases(
-        {"coordinate": "device"}, point=session.control.current_point_label()
-    )
-    draft = session.service.create_draft(
-        [
-            RecordWriteback(
-                "Q1",
-                "Sample",
-                {"freq": 12.0},
-            ),
-            ParameterWriteback("Q1.ext.gain", "Gain", proposed_value=0.4),
-        ],
-        parameters=capture_focus(session.control),
-        experiment_name="synthetic",
-        run_id="run-1",
-        device_snapshot={"device": {"value": 0.1, "value_unit": "V"}},
-    )
-    receipts = draft.writeback_write(
-        tuple(WritebackEdit(item.session_id) for item in draft.items)
-    )
-    assert [item.id for item in receipts] == ["param-1", "record-1"]
-    by_id = {item.id: item for item in receipts}
-    assert by_id["param-1"].after == 0.4
-    assert isinstance(by_id["record-1"].after, dict)
-    assert by_id["record-1"].after["freq"] == 12.0
 
 
 @pytest.mark.parametrize("readback_fails", [False, True])
@@ -306,13 +264,9 @@ def test_acceptance_keeps_per_item_values_without_postcommit_readback(
             raise OSError("fixed-target read unavailable after commit")
 
         monkeypatch.setattr(session.control, "read_target", unavailable)
-    ids = tuple(item.session_id for item in draft.items)
-    result = session.service.accept_drafts((WritebackSelection(draft, ids),))
-    assert result.applied_ids == (ids,)
+    result = submit(session.service, draft)
     assert result.error is None
-    assert [[item.value for item in group] for group in result.written] == [
-        [{"gain": 0.1}, 0.2]
-    ]
+    assert [item.value for item in result.items] == [{"gain": 0.1}, 0.2]
     assert len(session.entry.ledger.events()) == 1
 
 
@@ -362,12 +316,10 @@ def test_apply_uses_current_document_set_and_records_nullable_point(
     session.control.apply_aliases(
         {"qubit": "Q2"}, point=session.control.current_point_label()
     )
-    result = session.service.accept_drafts(
-        (WritebackSelection(draft, ("param-1", "record-1")),)
-    )
+    result = submit(session.service, draft)
     assert result.error is None
     point = None if destination == "global" else "working"
-    assert [item.destination for item in result.written[0]] == [
+    assert [item.destination for item in result.items] == [
         {"entry_name": "entry", "point": point},
         {"entry_name": "entry", "point": point},
     ]
@@ -417,9 +369,9 @@ def test_preview_and_apply_use_current_gui_point_not_analysis_origin(
     session.control.set_parameter(saved_target(selected), "Q1.ext.gain", 0.2)
     values = draft.preview_values()
     assert values["param-1"].current == 0.2
-    result = session.service.accept_drafts((WritebackSelection(draft, ("param-1",)),))
+    result = submit(session.service, draft)
     assert result.error is None
-    assert result.written[0][0].destination == {
+    assert result.items[0].destination == {
         "entry_name": "entry",
         "point": "other",
     }
@@ -482,7 +434,7 @@ def test_accepted_retains_run_identity_with_or_without_save(
                 update={"run_id": "later-run"}
             ).model_dump(mode="json"),
         )
-        draft.apply()
+        apply_items(service, draft)
         event = native.entry.ledger.events()[-1]
         assert event.kind == "accepted"
         assert isinstance(event.payload, AcceptedPayload)
@@ -816,7 +768,7 @@ def test_writeback_evaluates_module_expression_from_creation_capture(
         session.control.set_parameter(
             saved_target(session.control.read_context()), "general.ext.flux_value", 0.9
         )
-    draft.apply()
+    apply_items(session.service, draft)
     current = capture_focus(session.control)
     written = current.library.module_spec("Q1.pi")
     assert isinstance(written, PulseSpec) and written.gain == 0.5
@@ -824,6 +776,23 @@ def test_writeback_evaluates_module_expression_from_creation_capture(
     assert event.kind == "accepted"
     assert isinstance(event.payload, AcceptedPayload)
     assert event.payload.writes[0].path == "Q1.pi"
+
+
+def test_unset_slot_destination_is_invalid_input(
+    saved_session: WritebackSession,
+) -> None:
+    session = saved_session
+    pulse = PulseSpec(
+        ch=0, nqz=1, freq=5000.0, gain=0.2, waveform=ConstWaveformCfg(length=0.1)
+    )
+    draft = session.service.create_draft(
+        [ModuleWriteback("Q1.pi", "Module", pulse)],
+        parameters=capture_focus(session.control),
+        experiment_name="test/writeback",
+    )
+    edit = WritebackEdit("ml-1", target_name="Q1.module.x180")
+    with pytest.raises(InvalidInputError, match="Q1.module.x180"):
+        submit(session.service, draft, ("ml-1",), edit)
 
 
 def test_append_failure_leaves_parameter_untouched(
@@ -842,7 +811,7 @@ def test_append_failure_leaves_parameter_untouched(
 
     monkeypatch.setattr(RecordsLedger, "append", fail_append)
     with pytest.raises(OSError, match="ledger unavailable"):
-        draft.apply()
+        submit(session.service, draft)
     assert not capture_focus(session.control).lookup("general.ext.flux_value").present
     assert session.entry.ledger.events() == ()
 
@@ -904,7 +873,7 @@ def test_complex_writeback_keeps_captured_role_path_but_writes_selected_point(
     ]
     assert [preview[item].proposed for item in ("param-1", "param-2")] == tags
     assert session.entry.ledger.events() == ()
-    draft.apply(origin=CommandOrigin("mcp"))
+    apply_items(session.service, draft)
     current = session.control.read_target(second)
     assert session.control.read_target(first).value("Q1.ext.response.origin") == {
         "__complex__": [0.6, 0.1],
@@ -915,7 +884,6 @@ def test_complex_writeback_keeps_captured_role_path_but_writes_selected_point(
     assert captured.value("$driver.ext.response.origin") == {"__complex__": [0.2, -0.1]}
     assert capture_focus(session.control).target == second
     event = session.entry.ledger.events()[-1]
-    assert event.origin == "mcp"
     assert isinstance(event.payload, AcceptedPayload)
     assert [write.path for write in event.payload.writes] == list(paths)
     assert [write.value for write in event.payload.writes] == tags
@@ -958,10 +926,9 @@ def test_receipt_reads_actual_role_target_after_point_change(
     )
     assert draft.preview_values()["param-1"].current == 0.8
     draft.edit("param-1", selected=False)
-    written = draft.writeback_write(
-        (WritebackEdit("param-1"),), origin=CommandOrigin("mcp")
-    )
-    assert written == [WritebackWritten("param-1", "parameter", "Q1.rate", 0.8, 0.2)]
+    (written,) = submit(session.service, draft, ("param-1",)).items
+    assert (written.target, written.value) == ("Q1.rate", 0.2)
+    assert written.destination == {"entry_name": "entry", "point": "b"}
     assert captured.value("$driver.rate") == 0.1
     assert capture_focus(session.control).target == second
     assert capture_focus(session.control).value("Q1.rate") == 0.2
@@ -969,7 +936,6 @@ def test_receipt_reads_actual_role_target_after_point_change(
     assert not draft.items[0].selected
     assert draft.get_all_applied() == {"param-1": True}
     event = session.entry.ledger.events()[-1]
-    assert event.origin == "mcp"
     target = session.control.read_target(second)
     assert document_meta(target.document(), "Q1.rate") == {"stderr": 0.05}
     assert isinstance(event.payload, AcceptedPayload)
@@ -1002,10 +968,9 @@ def test_library_receipt_reads_actual_raw_entry_and_uses_capture_for_proposal(
     preview = draft.preview_values()[item_id]
     assert isinstance(preview.current, dict) and preview.current[field] == 0.6
     assert isinstance(preview.proposed, dict) and preview.proposed[field] == 0.2
-    receipt = draft.writeback_write((WritebackEdit(item_id),))[0]
+    (receipt,) = submit(session.service, draft).items
     assert receipt.target == item.target_name
-    assert isinstance(receipt.before, dict) and receipt.before[field] == 0.6
-    assert isinstance(receipt.after, dict) and receipt.after[field] == 0.2
+    assert isinstance(receipt.value, dict) and receipt.value[field] == 0.2
     event = session.entry.ledger.events()[-1]
     assert isinstance(event.payload, AcceptedPayload)
     assert event.payload.run_id == draft.run_id == "original-run"
@@ -1032,7 +997,7 @@ def test_each_parameter_write_replaces_metadata_with_its_own_stderr(
         parameters=captured,
         experiment_name="test/writeback",
     )
-    draft.apply()
+    apply_items(session.service, draft)
     document = capture_focus(session.control).document()
     assert [
         document_meta(document, path)
@@ -1058,7 +1023,7 @@ def test_duplicate_concrete_role_destinations_fail_before_accepted(
         experiment_name="test/writeback",
     )
     with pytest.raises(InvalidInputError, match="duplicate writeback destination"):
-        draft.apply()
+        submit(session.service, draft)
     assert session.entry.ledger.events() == ()
     assert capture_focus(session.control).lookup("Q1.rate") == before
 
@@ -1070,8 +1035,7 @@ def test_empty_draft_reads_and_writes_without_context(
         [], parameters=None, experiment_name="test/writeback"
     )
     assert draft.preview_values() == {}
-    assert draft.writeback_write(()) == []
-    assert draft.apply()["applied_ids"] == []
+    assert apply_items(session.service, draft) == []
     assert session.entry.ledger.events() == ()
 
 

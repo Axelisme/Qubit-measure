@@ -1,4 +1,4 @@
-"""Owner-facing edit, preview and submission records, separate from adapter proposals."""
+"""Edit, preview and submission records, separate from adapter proposals."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from zcu_tools.resources.waveform_assets import ArbAssetUpdateStatus
 if TYPE_CHECKING:
     from zcu_tools.gui.form_adapter import DraftOp
 
-    from .service import WritebackDraft
+type WritebackPane = Literal["analysis", "post_analysis"]
 
 # Shared edit default: leave the proposal unchanged; None replaces its value.
 UNCHANGED: Any = object()
@@ -22,8 +22,9 @@ class WritebackEdit:
 
     session_id is the draft-local item ID. target_name, when given, retargets
     the item. proposed_value, when supplied, replaces a parameter proposal.
-    edits, when given, is an ordered atomic batch of value, select or command
-    operations at module Spec paths, without generated Form wrappers.
+    edits, when given, is an ordered list of value, select or command
+    operations at module Spec paths. It stops at the first refused one and
+    keeps those before it in the draft.
     """
 
     session_id: str
@@ -45,23 +46,6 @@ class WritebackValueDraft:
 
 
 type WritebackKind = Literal["parameter", "module", "record", "arb_asset"]
-
-
-@dataclass(frozen=True)
-class WritebackWritten:
-    """Actual destination values around a successful context write.
-
-    id is the draft-local item ID. kind identifies the write owner. target is a
-    concrete destination. before is the preview of that destination before
-    application; for assets it is the sample comparison, not the samples.
-    after is the committed value. Record values are complete JSONL rows.
-    """
-
-    id: str
-    kind: WritebackKind
-    target: str
-    before: object
-    after: object
 
 
 @dataclass(frozen=True)
@@ -102,20 +86,6 @@ class ArbAssetValues(WritebackValues):
     proposed: ArbAssetSummary
 
 
-@dataclass(frozen=True)
-class WritebackSelection:
-    """One captured draft submission, in caller-specified group order.
-
-    draft is an active owner handle. ids lists explicit draft-local IDs,
-    independent of GUI selection. edits updates selected draft items before
-    submission. Submission uses the resulting values and current destinations.
-    """
-
-    draft: WritebackDraft
-    ids: tuple[str, ...]
-    edits: tuple[WritebackEdit, ...] = ()
-
-
 class WritebackDestination(TypedDict):
     """Fixed persisted destination in the current Result root.
 
@@ -128,15 +98,30 @@ class WritebackDestination(TypedDict):
 
 
 @dataclass(frozen=True)
-class WritebackApplied:
-    """One confirmed write captured at submission, never a later preview.
+class PaneWrite:
+    """Items to write from one pane's current draft.
 
-    id is draft-local; kind identifies the write owner. target is the concrete
-    destination. value is the owner's committed value, including asset status.
-    destination identifies the fixed entry name within the current result root
-    and the point that received it.
+    ids are unique draft-local item IDs, written whether or not they are checked;
+    None writes the checked items and () writes nothing. edits change the draft
+    first and may only name items listed in ids, once each.
     """
 
+    pane: WritebackPane
+    ids: tuple[str, ...] | None = None
+    edits: tuple[WritebackEdit, ...] = ()
+
+
+@dataclass(frozen=True)
+class WrittenItem:
+    """One confirmed write, never a later preview.
+
+    subtab_id and id name the draft item, and kind its write owner. target is the
+    concrete path, library key, component or asset key that was written. value is
+    what the owner stored: a full record row, or an asset's status and sizes.
+    destination is the document set that received it.
+    """
+
+    subtab_id: WritebackPane
     id: str
     kind: WritebackKind
     target: str
@@ -145,17 +130,13 @@ class WritebackApplied:
 
 
 @dataclass(frozen=True)
-class WritebackAcceptance:
-    """Receipt for an ordered group submission, without retry or rollback.
+class Submission:
+    """What one submission wrote.
 
-    applied_ids has one tuple per submitted draft, in submission order; only
-    confirmed writes appear. error is None on completion, otherwise the first
-    write failure diagnostic. written has one group per submitted draft, with
-    the actual values and fixed destinations for its confirmed prefix. Invalid
-    IDs raise before writes.
+    items lists the confirmed writes in commit order. error is None when every
+    requested item is there; otherwise it says what stopped the rest. Items
+    written before the failure stay written.
     """
 
-    applied_ids: tuple[tuple[str, ...], ...]
+    items: tuple[WrittenItem, ...]
     error: str | None = None
-    # One group per submitted draft, containing detached actual successful values.
-    written: tuple[tuple[WritebackApplied, ...], ...] = ()

@@ -4,7 +4,6 @@ from zcu_tools.cfg_model import Expr, Hidden, Range, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
-from zcu_lab.v2.support.measure.seed_metadata import pulse_readout_seed_metadata
 
 from .core import RamanGFCfg
 
@@ -35,11 +34,7 @@ def make_form(ctx: FormContext) -> Form[RamanGFCfg]:
             "readout": source(
                 ctx,
                 "$resonator.module.readout",
-                Template(
-                    "readout",
-                    bindings={"resonator": "$resonator"},
-                    seed_metadata=pulse_readout_seed_metadata(gain=0.1),
-                ),
+                Template("readout", bindings={"resonator": "$resonator"}),
             ),
             "shots": 1024,
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),

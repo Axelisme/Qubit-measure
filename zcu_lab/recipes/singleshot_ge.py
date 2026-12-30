@@ -12,7 +12,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -24,7 +23,6 @@ class SingleshotGEInputs(RecipeInputs):
     """Inputs for singleshot ge; all units and null policies are declared per
     field."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -126,7 +124,6 @@ async def singleshot_ge(
     """
     tab = session.open_tab(
         "singleshot/ge",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("reset", inputs.use_reset)

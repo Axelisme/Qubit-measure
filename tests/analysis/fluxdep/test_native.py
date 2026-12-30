@@ -98,6 +98,19 @@ def test_projection_rejects_nonreal_or_mismatched_axes_with_candidates(
         assert candidate in str(caught.value)
 
 
+def test_projection_rejects_an_empty_axis(native_container):
+    arrays = {
+        "frequency": native_container.vars["frequency"],
+        "bias": DataArray(np.array([]), unit="A"),
+        "chosen": DataArray(
+            np.empty((3, 0), dtype=complex), ("frequency", "bias"), "a.u."
+        ),
+    }
+    source = replace(native_container, vars=arrays)
+    with pytest.raises(ValueError, match="empty axis"):
+        project_native_spectrum(source, variable="chosen", device_axis="bias")
+
+
 @pytest.mark.parametrize("invalid", ["variable", "axis", "real", "1d", "unit"])
 def test_invalid_projection_lists_all_variables_and_axis_units(
     native_container, invalid

@@ -18,8 +18,7 @@ from zcu_tools.resources.predictor_file import (
 
 from tests._lab import synthetic_lab
 from tests.gui._qt_waits import qt_until
-from tests.gui._user_input import ComponentDriver
-from tests.gui._user_input.menus import deliver_file_choice
+from tests.gui._user_input import ComponentDriver, deliver_file_choice
 from tests.gui.app.analysis_project._native import native_spectrum_file
 
 

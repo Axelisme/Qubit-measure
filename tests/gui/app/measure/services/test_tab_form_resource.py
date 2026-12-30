@@ -1,6 +1,6 @@
 """Headless form resources fix sources until explicit Reset and guard lifetime."""
 
-from collections.abc import Generator, Mapping
+from collections.abc import Generator
 from inspect import signature
 from typing import Literal
 
@@ -10,7 +10,6 @@ from zcu_tools.cfg_model import (
     ConfigBase,
     ConstWaveformCfg,
     Expr,
-    FieldMeta,
     Hidden,
     PulseCfg,
     PulseSpec,
@@ -66,7 +65,7 @@ def test_run_invalid_reason_counts_remaining_field_errors() -> None:
 
     resource = resource_api.TabFormResource(
         lambda _ctx: Form(TwoFields, {}),
-        capture=lambda _aliases: resource_api.TabFormSources(FormEnv()),
+        capture=lambda: resource_api.TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
     )
     try:
@@ -87,7 +86,7 @@ def test_run_invalid_reason_is_readonly_during_notification() -> None:
 
     resource = resource_api.TabFormResource(
         lambda _ctx: Form(Gain, {}),
-        capture=lambda _aliases: resource_api.TabFormSources(FormEnv()),
+        capture=lambda: resource_api.TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
     )
     observed: list[str | None] = []
@@ -117,12 +116,12 @@ def test_indexed_restore_uses_saved_positions_selections_and_reports_dropped():
 
     resource = resource_api.TabFormResource(
         lambda _ctx: indexed_form(),
-        capture=lambda _aliases: resource_api.TabFormSources(indexed_env()),
+        capture=lambda: resource_api.TabFormSources(indexed_env()),
         mutation_allowed=lambda: True,
     )
     try:
         resource.run_command(("tones", 1, "drive"), "to_inline")
-        resource.write({("tones", 1, "drive", "module", "gain"): {"expr": "2 / 5"}})
+        resource.write({("tones", 1, "drive", "gain"): {"expr": "2 / 5"}})
         saved = resource.input
         raw = saved.data
         retained = element(raw, 1)
@@ -146,7 +145,7 @@ def test_indexed_restore_uses_saved_positions_selections_and_reports_dropped():
         assert resource.input.selections[("tones", 0, "sweep")] == {"kind": "center"}
         sweep = element(resource.input.data, 0)["sweep"]
         assert isinstance(sweep, dict) and sweep["kind"] == "linrange"
-        assert resource.read_module(("tones", 0, "drive")).value["gain"] == 0.4
+        assert resource.read_recipe_field(("tones", 0, "drive", "gain")).value == 0.4
         before = resource.input
         with pytest.raises(ValueError, match="identity"):
             resource.write({("tones", 0, "name"): "A"})
@@ -252,7 +251,7 @@ def test_open_and_reset_factory_replace_shape_and_values_from_current_capture() 
 
     resource = resource_api.TabFormResource(
         make_form=make_form,
-        capture=lambda _aliases: resource_api.TabFormSources(latest),
+        capture=lambda: resource_api.TabFormSources(latest),
         mutation_allowed=lambda: True,
     )
     assert resource.input.data == {"amount": {"expr": "general.ext.amount"}}
@@ -299,10 +298,10 @@ def test_resource_edit_preview_run_use_capture_until_reset() -> None:
     )
     assert hasattr(resource_api, "TabFormSources"), "Missing fixed form sources"
     latest = 2.0
-    captures: list[Mapping[str, str] | None] = []
+    captures: list[float] = []
 
-    def capture(aliases: Mapping[str, str] | None) -> resource_api.TabFormSources:
-        captures.append(aliases)
+    def capture() -> resource_api.TabFormSources:
+        captures.append(latest)
         return resource_api.TabFormSources(env=captured_env(latest))
 
     resource = resource_api.TabFormResource(
@@ -316,149 +315,16 @@ def test_resource_edit_preview_run_use_capture_until_reset() -> None:
     assert resource.preview().values[("amount",)] == 6.0
     assert resource.result() == ScalarCore(amount=6.0)
     assert resource.accept().values == {"amount": 6.0}
-    assert captures == [None]
-    resource.reset(aliases={"selected": "Q2"})
+    assert captures == [2.0]
+    resource.reset()
     assert resource.result() == ScalarCore(amount=10.0)
-    assert captures == [None, {"selected": "Q2"}]
+    assert captures == [2.0, 5.0]
     resource.write({("amount",): {"expr": "unfinished +"}})
     assert isinstance(resource.result(), FormErrors)
     with pytest.raises(CfgPreconditionError) as caught:
         resource.accept()
     assert caught.value.reason is CfgPreconditionReason.NOT_VALID
     assert resource.input.data["amount"] == {"expr": "unfinished +"}
-
-
-def test_refresh_retains_seed_metadata_and_sources_until_reset() -> None:
-    latest = 2.0
-
-    def make_form(ctx: FormContext) -> Form[ScalarCore]:
-        form = Form(ScalarCore, {"amount": Expr("general.ext.amount")})
-        if (
-            ctx.parameters is not None
-            and ctx.parameters.value("general.ext.amount") == 2.0
-        ):
-            return form.with_seed_metadata(
-                {
-                    ("amount",): FieldMeta(
-                        description="synthetic derived seed",
-                        calibration="uncalibrated",
-                    )
-                }
-            )
-        return form
-
-    resource = resource_api.TabFormResource(
-        make_form=make_form,
-        capture=lambda _aliases: resource_api.TabFormSources(captured_env(latest)),
-        mutation_allowed=lambda: True,
-    )
-    original = resource.diagnostics()
-    assert original[0].seed_source == "synthetic derived seed"
-    assert original[0].uncalibrated is True
-    latest = 5.0
-    resource.refresh_sources()
-    assert resource.input.data == {"amount": {"expr": "general.ext.amount"}}
-    assert resource.result() == ScalarCore(amount=5.0)
-    assert resource.diagnostics() == original
-    resource.reset()
-    assert resource.input.data == {"amount": {"expr": "general.ext.amount"}}
-    row = resource.diagnostics()[0]
-    assert row.seed_source == "general.ext.amount"
-    assert row.seed_status == "available"
-    assert row.uncalibrated is None
-
-
-@pytest.mark.usefixtures("factory_component")
-@pytest.mark.parametrize("override", [False, True])
-def test_refresh_retains_adopted_template_metadata_until_reset(override: bool) -> None:
-    class PulseInput(ConfigBase):
-        pulse: PulseCfg
-
-    latest = factory_env(2.0)
-
-    def make_form(ctx: FormContext) -> Form[PulseInput]:
-        if ctx.has("Q1.pi"):
-            node = Slot("Q1.pi", copy=True)
-        else:
-            node = Template(
-                "pulse",
-                seed_metadata={
-                    ("pulse", "module", "gain"): FieldMeta(
-                        description="Template gain", calibration="uncalibrated"
-                    )
-                },
-            )
-        form = Form(PulseInput, {"pulse": node})
-        form.bind_templates(
-            {
-                "pulse": TemplateDef(
-                    PulseSpec,
-                    "Pulse",
-                    {
-                        "ch": 0,
-                        "nqz": 1,
-                        "freq": 100.0,
-                        "gain": 0.1,
-                        "waveform.style": "const",
-                        "waveform.length": 0.1,
-                    },
-                )
-            },
-            adapter="synthetic-refresh",
-        )
-        return (
-            form.with_seed_metadata(
-                {("pulse", "module", "gain"): FieldMeta(description="Explicit source")}
-            )
-            if override
-            else form
-        )
-
-    resource = resource_api.TabFormResource(
-        make_form,
-        capture=lambda _aliases: resource_api.TabFormSources(latest),
-        mutation_allowed=lambda: True,
-    )
-    try:
-        original = resource.diagnostics()
-        gain = next(row for row in original if row.path == ("pulse", "module", "gain"))
-        assert gain.uncalibrated is (None if override else True)
-        latest = factory_env(
-            2.0,
-            library=LibrarySnapshot(
-                ModuleLibraryDocument(
-                    format="zcu.module-library",
-                    format_version="3.0",
-                    components={
-                        "Q1": {
-                            "pi": PulseSpec.model_validate(
-                                {
-                                    "ch": 0,
-                                    "nqz": 1,
-                                    "freq": 200.0,
-                                    "gain": 0.3,
-                                    "waveform": {"style": "const", "length": 0.2},
-                                }
-                            )
-                        }
-                    },
-                )
-            ),
-        )
-        before = resource.input.data
-        resource.refresh_sources()
-        assert resource.input.data == before
-        assert resource.diagnostics() == original
-        resource.reset()
-        gain = next(
-            row
-            for row in resource.diagnostics()
-            if row.path == ("pulse", "module", "gain")
-        )
-        assert gain.uncalibrated is None
-        assert gain.seed_source == ("Explicit source" if override else "Q1.pi")
-    finally:
-        resource.revoke()
 
 
 @pytest.mark.usefixtures("factory_component")
@@ -519,15 +385,11 @@ def test_refresh_explicit_branch_updates_projection_without_reseeding(
 
     resource = resource_api.TabFormResource(
         make_form,
-        capture=lambda _aliases: resource_api.TabFormSources(latest),
+        capture=lambda: resource_api.TabFormSources(latest),
         mutation_allowed=lambda: True,
     )
     try:
         before = resource.input.to_json()
-        provenance = {
-            row.path: (row.seed_source, row.seed_status, row.uncalibrated)
-            for row in resource.diagnostics()
-        }
         if projection == "expression" and not available:
             assert isinstance(resource.result(), FormErrors)
         for has_source in (available, not available, available):
@@ -536,22 +398,16 @@ def test_refresh_explicit_branch_updates_projection_without_reseeding(
             assert resource.input.to_json() == before
             gain = next(
                 field
-                for field in resource.describe(("pulse", "module")).children
+                for field in resource.describe(("pulse",)).children
                 if field.name == "gain"
             )
             assert gain.hidden is (projection == "hidden" and not has_source)
             result = resource.result()
             if projection == "expression" and not available and not has_source:
                 assert isinstance(result, FormErrors)
-                assert result.messages == {
-                    ("pulse", "module", "phase"): "Field required"
-                }
+                assert result.messages == {("pulse", "phase"): "Field required"}
             else:
                 assert not isinstance(result, FormErrors), result
-            assert {
-                row.path: (row.seed_source, row.seed_status, row.uncalibrated)
-                for row in resource.diagnostics()
-            } == provenance
         assert initializations == ["fresh"]
         resource.reset()
         assert initializations == ["fresh", "fresh"]
@@ -581,7 +437,7 @@ def test_initial_values_complete_tree_is_adopted_only_on_open_and_reset() -> Non
             {"amount": Expr("2 * 4"), "declared": 3.0},
             initial_values=initial_values,
         ),
-        capture=lambda _aliases: resource_api.TabFormSources(env),
+        capture=lambda: resource_api.TabFormSources(env),
         mutation_allowed=lambda: True,
     )
     try:
@@ -604,10 +460,10 @@ def test_initial_values_complete_tree_is_adopted_only_on_open_and_reset() -> Non
 
 def test_refresh_preserves_default_and_authored_expressions() -> None:
     latest = 2.0
-    captures: list[Mapping[str, str] | None] = []
+    captures: list[float] = []
 
-    def capture(aliases: Mapping[str, str] | None) -> resource_api.TabFormSources:
-        captures.append(aliases)
+    def capture() -> resource_api.TabFormSources:
+        captures.append(latest)
         return resource_api.TabFormSources(captured_env(latest))
 
     resource = resource_api.TabFormResource(
@@ -621,7 +477,7 @@ def test_refresh_preserves_default_and_authored_expressions() -> None:
     published: list[object] = []
     resource.subscribe(lambda: published.append(resource.preview().values[("amount",)]))
     latest = 5.0
-    resource.refresh_sources(aliases={"selected": "Q2"})
+    resource.refresh_sources()
     assert resource.input.data == {"amount": {"expr": "general.ext.amount * 2"}}
     assert resource.preview().values[("amount",)] == 10.0
     assert resource.result() == ScalarCore(amount=10.0)
@@ -634,11 +490,11 @@ def test_refresh_preserves_default_and_authored_expressions() -> None:
     assert resource.input.to_json() == before
     assert resource.result() == ScalarCore(amount=21.0)
     assert published == [10.0, 15.0, 21.0]
-    assert captures == [None, {"selected": "Q2"}, None]
+    assert captures == [2.0, 5.0, 7.0]
     resource.reset()
     assert resource.input.data == {"amount": {"expr": "general.ext.amount * 2"}}
     assert resource.result() == ScalarCore(amount=14.0)
-    assert captures == [None, {"selected": "Q2"}, None, None]
+    assert captures == [2.0, 5.0, 7.0, 7.0]
 
 
 def test_refresh_retains_explicit_selections_and_reports_missing_library_source() -> (
@@ -649,7 +505,7 @@ def test_refresh_retains_explicit_selections_and_reports_missing_library_source(
     env = indexed_env()
     resource = resource_api.TabFormResource(
         lambda _ctx: explicit_choice_indexed_form(),
-        capture=lambda _aliases: resource_api.TabFormSources(env),
+        capture=lambda: resource_api.TabFormSources(env),
         mutation_allowed=lambda: True,
     )
     try:
@@ -673,11 +529,11 @@ def test_refresh_retains_explicit_selections_and_reports_missing_library_source(
 
 
 def test_describe_keeps_fixed_capture_and_revokes_retained_handle() -> None:
-    captures: list[Mapping[str, str] | None] = []
+    captures: list[float] = []
     current = 2.0
 
-    def capture(aliases: Mapping[str, str] | None) -> resource_api.TabFormSources:
-        captures.append(aliases)
+    def capture() -> resource_api.TabFormSources:
+        captures.append(current)
         return resource_api.TabFormSources(captured_env(current))
 
     resource = resource_api.TabFormResource(
@@ -696,7 +552,7 @@ def test_describe_keeps_fixed_capture_and_revokes_retained_handle() -> None:
     assert description.children == ()
     assert resource.preview().values[("amount",)] == 2.0
     assert resource.input.data == before
-    assert captures == [None]
+    assert captures == [2.0]
     assert notifications == []
     resource.revoke()
     with pytest.raises(CfgPreconditionError) as gone:
@@ -707,7 +563,7 @@ def test_describe_keeps_fixed_capture_and_revokes_retained_handle() -> None:
 def test_rejected_batch_preserves_input_without_publication() -> None:
     resource = resource_api.TabFormResource(
         lambda _ctx: Form(ScalarCore, {}),
-        capture=lambda _aliases: resource_api.TabFormSources(captured_env(2.0)),
+        capture=lambda: resource_api.TabFormSources(captured_env(2.0)),
         mutation_allowed=lambda: True,
     )
     before = resource.input.data
@@ -727,7 +583,7 @@ def test_compatible_restore_preserves_unfinished_input_and_reports_dropped_paths
 ):
     resource = resource_api.TabFormResource(
         lambda _ctx: Form(ScalarCore, {}),
-        capture=lambda _aliases: resource_api.TabFormSources(captured_env(2.0)),
+        capture=lambda: resource_api.TabFormSources(captured_env(2.0)),
         mutation_allowed=lambda: True,
     )
     dropped = resource.restore_input(
@@ -753,7 +609,7 @@ def test_subscriber_failure_keeps_committed_result_and_notifies_other_subscriber
 ) -> None:
     resource = resource_api.TabFormResource(
         lambda _ctx: Form(ScalarCore, {}),
-        capture=lambda _aliases: resource_api.TabFormSources(captured_env(2.0)),
+        capture=lambda: resource_api.TabFormSources(captured_env(2.0)),
         mutation_allowed=lambda: True,
     )
     observed: list[ConfigBase | FormErrors] = []
@@ -788,7 +644,7 @@ def test_pool_guards_peer_notification_busy_commands_and_revoked_handles() -> No
     pool = resource_api.TabFormResources(mutation_allowed=lambda _tab: allowed)
     form = Form(ScalarCore, {})
 
-    def capture(_aliases: Mapping[str, str] | None) -> resource_api.TabFormSources:
+    def capture() -> resource_api.TabFormSources:
         return resource_api.TabFormSources(captured_env(2.0))
 
     first = pool.create("first", lambda _ctx: form, capture=capture)
@@ -846,7 +702,7 @@ def test_pool_reset_capture_failure_keeps_authored_input_and_old_sources(
     fail_capture = False
     captures = 0
 
-    def capture(_aliases: object) -> resource_api.TabFormSources:
+    def capture() -> resource_api.TabFormSources:
         nonlocal captures
         captures += 1
         if fail_capture:
@@ -879,7 +735,7 @@ def test_pool_reset_capture_failure_keeps_authored_input_and_old_sources(
 def test_editor_state_borrows_the_same_input_for_reading_and_subscribing() -> None:
     resource = resource_api.TabFormResource(
         lambda _ctx: Form(ScalarCore, {}),
-        capture=lambda _aliases: resource_api.TabFormSources(captured_env(2.0)),
+        capture=lambda: resource_api.TabFormSources(captured_env(2.0)),
         mutation_allowed=lambda: True,
     )
     state = resource.editor_state
@@ -905,14 +761,14 @@ def test_duplicate_create_does_not_replace_existing_resource() -> None:
     first = pool.create(
         "tab",
         lambda _ctx: Form(ScalarCore, {}),
-        capture=lambda _aliases: resource_api.TabFormSources(captured_env(2.0)),
+        capture=lambda: resource_api.TabFormSources(captured_env(2.0)),
     )
     first.write({("amount",): 4.0})
     with pytest.raises(ValueError, match="already registered"):
         pool.create(
             "tab",
             lambda _ctx: Form(ScalarCore, {"amount": 9.0}),
-            capture=lambda _aliases: resource_api.TabFormSources(captured_env(3.0)),
+            capture=lambda: resource_api.TabFormSources(captured_env(3.0)),
         )
     assert pool.lookup("tab") is first
     assert first.result() == ScalarCore(amount=4.0)
@@ -935,7 +791,7 @@ def test_fixed_elements_open_edit_observe_and_run_admission() -> None:
     )
     resource = resource_api.TabFormResource(
         lambda _ctx: Form(core, {}, fixed_elements=model.fixed_elements),
-        capture=lambda _aliases: resource_api.TabFormSources(env=FormEnv()),
+        capture=lambda: resource_api.TabFormSources(env=FormEnv()),
         mutation_allowed=lambda: True,
     )
     assert resource.accept().values["participants"] == [1]
@@ -962,7 +818,7 @@ def test_failed_creation_does_not_reserve_tab_identity() -> None:
     """A source failure before publication leaves the identity available."""
     pool = resource_api.TabFormResources(mutation_allowed=lambda _tab: True)
 
-    def unavailable(_aliases: Mapping[str, str] | None) -> resource_api.TabFormSources:
+    def unavailable() -> resource_api.TabFormSources:
         raise ValueError("capture unavailable")
 
     with pytest.raises(ValueError, match="capture unavailable"):
@@ -970,7 +826,7 @@ def test_failed_creation_does_not_reserve_tab_identity() -> None:
     resource = pool.create(
         "tab",
         lambda _ctx: Form(ScalarCore, {}),
-        capture=lambda _aliases: resource_api.TabFormSources(captured_env(2.0)),
+        capture=lambda: resource_api.TabFormSources(captured_env(2.0)),
     )
     assert pool.lookup("tab") is resource
     assert resource.result() == ScalarCore(amount=1.0)

@@ -34,7 +34,7 @@ Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)。切 Spec
 | Zoom／Pan | Z／P；左鍵框選或平移，不畫筆刷圓。亦可直接滾輪縮放、中鍵平移、Ctrl＋中鍵框選。 |
 | Reset view、Undo、Redo、Keys | Home、Ctrl+Z、Ctrl+Shift+Z、F1。Keys 在右上角。導覽不進編輯歷史，重算、切頁和 Undo／Redo 保留視野。 |
 
-輸入格內的單鍵不切工具。移入譜圖且沒有編輯中的輸入格時接手焦點，點譜圖也可取回焦點。工具列可拖動。具名控制項見 [`SpectrumToolbar`](interactive/_spectrum_toolbar.py) 和 [`_spectrum_keys.py`](interactive/_spectrum_keys.py)。
+輸入格內的單鍵不切工具。移入譜圖且沒有編輯中的輸入格時接手焦點，點譜圖也可取回焦點。工具列可拖動，也可拖出成浮動視窗；離頁時浮動的工具列會收起，回頁時在原位出現。具名控制項見 [`SpectrumToolbar`](interactive/_spectrum_toolbar.py) 和 [`_spectrum_keys.py`](interactive/_spectrum_keys.py)。
 
 ## Filter 選區工具
 
@@ -55,6 +55,8 @@ Filter 同時疊多張有點的譜。Display 在直方圖下依 Spectra 的順�
 ## Show 結果
 
 `Result` 在 `Display` 下方，列出 GHz 參數、第二名及其相對分數、解釋點數與每條 transition 的點數。0 點的線也列出；列數多時在 `Result` 內捲動，不影響上方控制。沒有第二名，或 fit 來自工作檔時，不列第二名。舊工作檔沒有解釋點數，只列參數。
+
+改過搜尋條件再 Search，Show 的 Transitions 會換成這次搜尋用的；條件沒變就保留使用者在 Show 改的內容。參考線選項兩種情況都保留。
 
 ## 命令、結果與拆除
 

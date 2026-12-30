@@ -17,9 +17,9 @@
 
 保留原檔，不要只改檔頭。需要重新分析時，用當時支援該版面的程式讀取副本。下列離線工具各有自己的輸入限制：
 
-- [只有平均的 One-tone 窄掃](../../migrations/README.md#窄掃頻譜離線重分析)可以重做擬合，不補發數或矩。
+- [有宣告的 major 3 檔](../../migrations/README.md#read-a-native-major-3-run)可以讀回 Result，不另存檔案。
+- [只有平均的 One-tone 窄掃](../../migrations/README.md#reanalyze-mean-spectra-offline)可用歷史版本重做擬合，不補發數或矩。
 - [只有平均的 Gain Amp Rabi](../../migrations/README.md#amp-rabi-mean-only-csv-export)可以另存 CSV，不產生新版 Native。
-- [舊共用 tag 的 ZigZag gain](../../migrations/zigzag-gain.md)符合辨識條件時可另存為 major 4。
-- [整樹匯入](../../migrations/README.md#legacy-resultdatabase--native-storage)保存的歷史 Run 仍是 major 3。離線驗證通過不代表現行 Load 能開啟。
+- 整樹匯入與 [ZigZag gain 轉換](../../migrations/README.md#legacy-zigzag-gain-to-native)已[退役](2026-12-30-migration-baseline.md)。它們產生的 Run 是 major 3，現行 Load 不能開啟。
 
 [回到歷程](INDEX.md)

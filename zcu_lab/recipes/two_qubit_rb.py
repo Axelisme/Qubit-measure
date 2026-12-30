@@ -40,7 +40,6 @@ async def two_qubit_rb(session: RecipeSession, inputs: RBRecipeInputs) -> RBRepo
     """
     tab = session.open_tab(
         "two_qubit/rb",
-        target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
     tab.set("depth", inputs.depths)

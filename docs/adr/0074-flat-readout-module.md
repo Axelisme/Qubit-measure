@@ -54,7 +54,7 @@ status: accepted
 
 **規則。** Form 直接編輯平鋪 Readout，通道必填、不推導。Library 只在容器結構改變時升版，不因 module 或 waveform 欄位形狀改變而升版。舊 nested Readout 與 Direct 條目由作者按 library key 重建，不加相容讀取。實驗 cfg 是否升 major 與宿主 wire 版號及 GUI revision 分開，由各 owner 按自己的契約決定。歷史 Run 的 cfg 不可用時如何保留有效資料，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
-**依據。** 使用者 2026-10-15 裁定：改 module 不等於改容器。Readout 平鋪改了實驗 cfg，沒有改 Library、Parameter、Native 或 ledger 的外層格式。現行容器因拿掉分組改版，見[存檔格式變更歷程](../storage-format-history/2026-12-24-library-names.md)。Form wrapper 與 waveform 引用見 [Form adapter 的生成規則](../../lib/zcu_tools/gui/form_adapter/README.md)。
+**依據。** 使用者 2026-10-15 裁定：改 module 不等於改容器。Readout 平鋪改了實驗 cfg，沒有改 Library、Parameter、Native 或 ledger 的外層格式。現行容器因拿掉分組改版，見[存檔格式變更歷程](../storage-format-history/2026-12-24-library-names.md)。Module 與 waveform 的引用見 [Form adapter 的生成規則](../../lib/zcu_tools/gui/form_adapter/README.md)。
 
 ## Shot sums 與 heralding
 

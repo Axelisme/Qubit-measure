@@ -22,7 +22,6 @@ def native_spectrum_file(
     experiment: str = "synthetic",
     point: str | None = None,
     started_at: str | None = None,
-    device_points: int = 2,
 ) -> Path:
     """Save a 2-D complex native sweep with the given run metadata and snapshot."""
     metadata = RunMetadata(
@@ -46,10 +45,10 @@ def native_spectrum_file(
         path,
         Container(
             vars={
-                "bias": DataArray(0.001 * np.arange(1, device_points + 1), unit="A"),
+                "bias": DataArray([0.001, 0.002], unit="A"),
                 "frequency": DataArray([4000.0, 5000.0, 6000.0], unit="MHz"),
                 "signal": DataArray(
-                    1j * np.arange(1, 3 * device_points + 1).reshape(device_points, 3),
+                    1j * np.arange(1, 7).reshape(2, 3),
                     ("bias", "frequency"),
                     "a.u.",
                 ),

@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -20,7 +19,6 @@ from zcu_lab.v2.chain.x180_t1.core import ReadoutChainX180T1Analysis
 class ReadoutChainX180T1Inputs(RecipeInputs):
     """Set the X180, readout and wait sweep, or keep the Form values."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -76,9 +74,7 @@ async def readout_chain_x180_t1(
     as fractions. Write only confirmed T1 proposals; save sums and counts even
     if Analyze produces no result.
     """
-    tab = session.open_tab(
-        "chain/x180_t1", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
-    )
+    tab = session.open_tab("chain/x180_t1", reuse=inputs.reuse_tab_id)
     tab.select("readout", inputs.readout_ref)
     tab.select("pi_pulse", inputs.pi_ref)
     tab.set("delay.stop", inputs.max_delay_us)

@@ -1,14 +1,18 @@
-"""Synthetic tagged module input for core source and editing contracts.
+"""Synthetic tagged module input for core source and editing contracts."""
 
-The pulse subset keeps an unresolved waveform key, without admitting the
-retired untagged key-or-inline union of the persistent PulseSpec.
-"""
-
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 from zcu_tools.cfg_model import PulseSpec
-from zcu_tools.gui.form_adapter import ModuleInline, ModuleRef
+from zcu_tools.gui.form import FormModel, InputPolicy
+from zcu_tools.gui.form_adapter import ModuleRef
+
+
+class KeyRef(FormModel):
+    """A tagged branch whose name is a literal key, never an expression."""
+
+    kind: Literal["ref"] = "ref"
+    name: Annotated[str, InputPolicy(expression=False)]
 
 
 class KeyPulseSpec(PulseSpec):
@@ -17,12 +21,6 @@ class KeyPulseSpec(PulseSpec):
     waveform: str
 
 
-class SyntheticModuleInline(ModuleInline):
-    """Use the core defaults hook with a supported, key-only pulse subset."""
-
-    module: KeyPulseSpec
-
-
 type SyntheticModuleInput = Annotated[
-    ModuleRef | SyntheticModuleInline, Field(discriminator="kind")
+    ModuleRef | KeyPulseSpec, Field(discriminator="type")
 ]

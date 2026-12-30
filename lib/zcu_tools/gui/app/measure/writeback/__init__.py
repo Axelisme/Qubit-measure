@@ -18,20 +18,16 @@ from .items import (
 
 if TYPE_CHECKING:
     from .contracts import (
-        WritebackAcceptance,
+        PaneWrite,
+        Submission,
         WritebackEdit,
-        WritebackSelection,
-        WritebackValues,
-        WritebackWritten,
-    )
-    from .control import (
-        CapturedWritebackPane,
-        WritebackControlFacet,
-        WritebackControlPort,
         WritebackPane,
+        WritebackValues,
+        WrittenItem,
     )
+    from .control import WritebackControlFacet, WritebackControlPort
     from .proposal import calibrated_module_writeback
-    from .service import WritebackDraft, WritebackDraftApplication, WritebackService
+    from .service import WritebackDraft, WritebackService
     from .widget import WritebackWidget
 
 __all__ = [
@@ -45,14 +41,12 @@ __all__ = [
     "WritebackControlPort",
     "WritebackPane",
     "WritebackDraft",
-    "WritebackDraftApplication",
     "WritebackEdit",
-    "CapturedWritebackPane",
-    "WritebackSelection",
-    "WritebackAcceptance",
+    "PaneWrite",
+    "Submission",
+    "WrittenItem",
     "WritebackService",
     "WritebackValues",
-    "WritebackWritten",
     "WritebackWidget",
     "writeback_kind",
 ]
@@ -61,16 +55,14 @@ _EXPORT_MODULES = {
     "calibrated_module_writeback": ".proposal",
     "WritebackControlFacet": ".control",
     "WritebackControlPort": ".control",
-    "WritebackPane": ".control",
-    "CapturedWritebackPane": ".control",
-    "WritebackSelection": ".contracts",
-    "WritebackAcceptance": ".contracts",
+    "WritebackPane": ".contracts",
+    "PaneWrite": ".contracts",
+    "Submission": ".contracts",
+    "WrittenItem": ".contracts",
     "WritebackDraft": ".service",
-    "WritebackDraftApplication": ".service",
     "WritebackEdit": ".contracts",
     "WritebackService": ".service",
     "WritebackValues": ".contracts",
-    "WritebackWritten": ".contracts",
     "WritebackWidget": ".widget",
 }
 

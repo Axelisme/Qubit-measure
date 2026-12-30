@@ -6,9 +6,6 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_lab.v2.onetone._form_shared import initial_readout_timing
 from zcu_lab.v2.onetone.flux_dep.core import FluxDepCfg
 from zcu_lab.v2.support.measure.flux_defaults import qubit_flux_initial_values
-from zcu_lab.v2.support.measure.seed_metadata import (
-    pulse_readout_seed_metadata,
-)
 
 
 def make_form(ctx: FormContext) -> Form[FluxDepCfg]:
@@ -37,4 +34,4 @@ def make_form(ctx: FormContext) -> Form[FluxDepCfg]:
             "reps": 1000,
             "rounds": 10,
         },
-    ).with_seed_metadata(pulse_readout_seed_metadata(gain=0.05))
+    )

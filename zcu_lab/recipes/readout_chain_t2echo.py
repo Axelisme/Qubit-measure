@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -19,7 +18,6 @@ from zcu_lab.v2.chain.t2echo.core import ReadoutChainT2EchoAnalysis
 class ReadoutChainT2EchoInputs(RecipeInputs):
     """Select π and π/2 pulses, readout and delay sweep, or keep the Form values."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -79,9 +77,7 @@ async def readout_chain_t2echo(
     using the saved phase ramp. Apply only confirmed proposals; save the read-pair
     sums and counts even if Analyze has no result.
     """
-    tab = session.open_tab(
-        "chain/t2echo", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
-    )
+    tab = session.open_tab("chain/t2echo", reuse=inputs.reuse_tab_id)
     tab.select("readout", inputs.readout_ref)
     tab.select("pi_pulse", inputs.pi_ref)
     tab.select("pi2_pulse", inputs.pi2_ref)

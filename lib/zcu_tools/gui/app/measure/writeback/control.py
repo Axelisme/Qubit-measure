@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias
+from collections.abc import Sequence
+from functools import partial
+from typing import TYPE_CHECKING, Any, Protocol
 
 from zcu_tools.gui.app.measure.events.tab import (
     TabInteractionChangedPayload,
@@ -13,10 +13,7 @@ from zcu_tools.gui.app.measure.events.tab import (
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 
 from ..services.guard import TabAction
-from .contracts import WritebackAcceptance, WritebackApplied, WritebackSelection
-from .submissions import WritebackCompleted, WritebackSubmission, WritebackSubmissions
-
-WritebackPane: TypeAlias = Literal["analysis", "post_analysis"]
+from .contracts import PaneWrite, Submission, WritebackPane
 
 if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.state import State
@@ -26,27 +23,8 @@ if TYPE_CHECKING:
     from zcu_tools.gui.session.library_entry import ModuleEntryForm
 
     from ..services.guard import GuardService
-    from .contracts import (
-        WritebackEdit,
-        WritebackValueDraft,
-        WritebackValues,
-        WritebackWritten,
-    )
+    from .contracts import WritebackValueDraft, WritebackValues
     from .service import WritebackDraft, WritebackService
-
-
-@dataclass(frozen=True)
-class CapturedWritebackPane:
-    """One pane's explicit acceptance of its current draft.
-
-    subtab_id is analysis or post_analysis. ids are unique nonempty draft-local
-    item IDs whose current values and destinations will be written. edits updates
-    selected items in that same pane before writing.
-    """
-
-    subtab_id: WritebackPane
-    ids: tuple[str, ...]
-    edits: tuple[WritebackEdit, ...] = ()
 
 
 class WritebackControlPort(Protocol):
@@ -68,7 +46,8 @@ class WritebackControlPort(Protocol):
         Apply ordered ops to the live draft only. Module ops use Spec paths;
         parameters only accept value at []. Record and arb items are read-only.
         A missing or inactive pane draft raises FailedPreconditionError. Tab
-        admission, unknown item IDs and illegal ops reject before mutation.
+        admission and unknown item IDs reject before mutation. The first
+        refused op raises LogicalEditError and keeps the ops before it.
         Return (changed, Spec errors or None); ordinary invalid values stay
         editable. A change marks the item unapplied and notifies observers.
         Nothing is written to the destination.
@@ -93,13 +72,26 @@ class WritebackControlPort(Protocol):
         """Edit one item; changes follow WritebackDraft.edit."""
         ...
 
-    def apply_writeback_for_pane(
-        self,
-        tab_id: str,
-        pane: WritebackPane,
-        *,
-        item_ids: tuple[str, ...] | None = None,
-    ) -> dict[str, Any]: ...
+    def submit_writeback(self, tab_id: str, writes: Sequence[PaneWrite]) -> Submission:
+        """Edit, check and write the chosen items of each pane, once.
+
+        writes names each pane at most once, analysis before post_analysis. A
+        refused tab, a missing draft and everything WritebackService.submit checks
+        raise with nothing written. A failure once writing has begun is returned
+        in Submission.error beside the confirmed items.
+        """
+        ...
+
+    def named_writes(
+        self, tab_id: str, pane: WritebackPane | None, names: Sequence[str] | None
+    ) -> tuple[PaneWrite, ...]:
+        """Choose items by target_name, checked or not, for submit_writeback.
+
+        pane None searches both panes; a pane without a draft has no items. names
+        None chooses every item and [] none. An unknown or repeated name, or a
+        name two searched items share, raises InvalidInputError.
+        """
+        ...
 
     def get_writeback_summaries_for_pane(
         self, tab_id: str, pane: WritebackPane
@@ -120,52 +112,9 @@ class WritebackControlPort(Protocol):
         """
         ...
 
-    def write_writeback_for_pane(
-        self,
-        tab_id: str,
-        pane: WritebackPane,
-        changes: tuple[WritebackEdit, ...],
-        *,
-        submission_id: str | None = None,
-    ) -> list[WritebackWritten]:
-        """Edit/write one pane and optionally retain its reserved submission receipt.
-
-        submission_id must be an unused ID from begin_writeback for this tab.
-        Unknown, reused or foreign-tab IDs raise before editing or writing.
-        None omits retained tracking; write errors retain the confirmed prefix
-        when an ID is supplied, then propagate without retry or rollback.
-        """
-        ...
-
-    def accept_writeback(
-        self,
-        tab_id: str,
-        selections: tuple[CapturedWritebackPane, ...],
-        *,
-        submission_id: str | None = None,
-    ) -> WritebackAcceptance:
-        """Admit and submit all selected panes synchronously, Primary then Post.
-
-        submission_id optionally names an unused reservation for this tab;
-        unknown, reused or foreign-tab IDs raise before writes. Return one
-        applied-ID tuple per selection. Repeated/out-of-order panes
-        or invalid IDs raise before writing. No retry or rollback on failure.
-        """
-        ...
-
-    def begin_writeback(self, tab_id: str) -> WritebackSubmission:
-        """Reserve a queryable ID for an existing tab, without writing."""
-        ...
-
-    def get_writeback_receipt(self, submission_id: str) -> WritebackSubmission:
-        """Read a detached receipt; unknown IDs raise InvalidInputError."""
-        ...
-
-    def get_context_version(self) -> int: ...
-
 
 class WritebackControlFacet:
-    """Composite adapter over writeback guards, draft service, and version reads."""
+    """Composite adapter over writeback guards and the draft service."""
 
     def __init__(
         self,
@@ -173,14 +122,11 @@ class WritebackControlFacet:
         state: State,
         guard: GuardService,
         writeback: WritebackService,
-        resource_versions: Callable[[], Mapping[str, int]],
         bus: EventBus,
     ) -> None:
-        self._submissions = WritebackSubmissions()
         self._state = state
         self._guard = guard
         self._writeback = writeback
-        self._resource_versions = resource_versions
         self._bus = bus
 
     def has_tab(self, tab_id: str) -> bool:
@@ -220,7 +166,8 @@ class WritebackControlFacet:
         Apply ordered ops to the live draft only. Module ops use Spec paths;
         parameters only accept value at []. Record and arb items are read-only.
         A missing or inactive pane draft raises FailedPreconditionError. Tab
-        admission, unknown item IDs and illegal ops reject before mutation.
+        admission and unknown item IDs reject before mutation. The first
+        refused op raises LogicalEditError and keeps the ops before it.
         Return (changed, Spec errors or None); ordinary invalid values stay
         editable. A change marks the item unapplied and notifies observers.
         Nothing is written to the destination.
@@ -228,10 +175,9 @@ class WritebackControlFacet:
         self._guard.require_admission(tab_id, TabAction.WRITEBACK)
         draft = self._draft_for_pane(tab_id, pane)
         draft.validate_selection(self._writeback, ())
-        changed, errors = draft.edit_item_draft(session_id, ops)
-        if changed:
-            self._emit_draft_changed(tab_id)
-        return changed, errors
+        return draft.edit_item_draft(
+            session_id, ops, on_change=partial(self._emit_draft_changed, tab_id)
+        )
 
     def get_writeback_item_form_for_pane(
         self, tab_id: str, pane: WritebackPane, session_id: str
@@ -256,99 +202,56 @@ class WritebackControlFacet:
         draft.edit(session_id, **changes)
         self._emit_draft_changed(tab_id)
 
-    def apply_writeback_for_pane(
-        self,
-        tab_id: str,
-        pane: WritebackPane,
-        *,
-        item_ids: tuple[str, ...] | None = None,
-    ) -> dict[str, Any]:
+    def submit_writeback(self, tab_id: str, writes: Sequence[PaneWrite]) -> Submission:
         self._guard.require_admission(tab_id, TabAction.WRITEBACK)
-        draft = self._draft_for_pane(tab_id, pane)
+        drafts = [(self._draft_for_pane(tab_id, write.pane), write) for write in writes]
+        if [write.pane for write in writes] not in (
+            [],
+            ["analysis"],
+            ["post_analysis"],
+            ["analysis", "post_analysis"],
+        ):
+            raise InvalidInputError(
+                "Writeback panes must be unique, analysis before post_analysis"
+            )
         try:
-            draft.validate_selection(self._writeback, ())
-            return draft.apply(item_ids=item_ids)
+            return self._writeback.submit(drafts)
         finally:
-            # The shared flow may have committed a successful prefix.
+            # A refused or failed submission may still have edited the drafts.
             self._emit_draft_changed(tab_id)
 
-    def write_writeback_for_pane(
-        self,
-        tab_id: str,
-        pane: WritebackPane,
-        changes: tuple[WritebackEdit, ...],
-        *,
-        submission_id: str | None = None,
-    ) -> list[WritebackWritten]:
-        """Write once; a reserved ID retains the confirmed prefix and outcome."""
-        with self._submissions.submit(tab_id, submission_id) as receipt:
-            self._guard.require_admission(tab_id, TabAction.WRITEBACK)
-            draft = self._draft_for_pane(tab_id, pane)
-
-            def retain(values: tuple[WritebackApplied, ...]) -> None:
-                if receipt is not None:
-                    receipt.completed.extend(
-                        WritebackCompleted(pane, item) for item in values
-                    )
-
-            try:
-                draft.validate_selection(self._writeback, ())
-                return draft.writeback_write(changes, on_applied=retain)
-            finally:
-                self._emit_draft_changed(tab_id)
-
-    def accept_writeback(
-        self,
-        tab_id: str,
-        selections: tuple[CapturedWritebackPane, ...],
-        *,
-        submission_id: str | None = None,
-    ) -> WritebackAcceptance:
-        """Validate all captured panes in one admitted owner call, then write.
-
-        See WritebackControlPort.accept_writeback for ordering and receipt rules.
-        Permission, idle and active draft checks apply before any submission.
-        """
-        with self._submissions.submit(tab_id, submission_id) as receipt:
-            self._guard.require_admission(tab_id, TabAction.WRITEBACK)
-            panes = tuple(selection.subtab_id for selection in selections)
-            if panes not in (
-                (),
-                ("analysis",),
-                ("post_analysis",),
-                ("analysis", "post_analysis"),
-            ):
-                raise InvalidInputError(
-                    "Captured writeback panes must be unique, Primary then Post"
-                )
-            groups: list[WritebackSelection] = []
-            for selection in selections:
-                draft = self._draft_for_pane(tab_id, selection.subtab_id)
-                groups.append(WritebackSelection(draft, selection.ids, selection.edits))
-            try:
-                result = self._writeback.accept_drafts(tuple(groups))
-                if receipt is not None:
-                    receipt.error = result.error
-                    for selection, values in zip(
-                        selections, result.written, strict=True
-                    ):
-                        receipt.completed.extend(
-                            WritebackCompleted(selection.subtab_id, item)
-                            for item in values
-                        )
-                return result
-            finally:
-                self._emit_draft_changed(tab_id)
-
-    def begin_writeback(self, tab_id: str) -> WritebackSubmission:
-        """Reserve an ID without admission or writes; unknown tabs raise."""
-        if not self.has_tab(tab_id):
-            raise InvalidInputError(f"unknown tab_id: {tab_id!r}")
-        return self._submissions.begin(tab_id)
-
-    def get_writeback_receipt(self, submission_id: str) -> WritebackSubmission:
-        """Read a detached retained receipt, without refreshing targets or drafts."""
-        return self._submissions.receipt(submission_id)
+    def named_writes(
+        self, tab_id: str, pane: WritebackPane | None, names: Sequence[str] | None
+    ) -> tuple[PaneWrite, ...]:
+        tab = self._state.get_tab(tab_id)
+        drafts: dict[WritebackPane, WritebackDraft | None] = {
+            "analysis": tab.analysis.writeback_draft,
+            "post_analysis": tab.post_analysis.writeback_draft,
+        }
+        found = [
+            (owner, item.target_name, item.session_id)
+            for owner, draft in drafts.items()
+            if draft is not None and pane in (None, owner)
+            for item in draft.items
+        ]
+        known = [name for _, name, _ in found]
+        if shared := sorted({name for name in known if known.count(name) > 1}):
+            raise InvalidInputError(
+                f"Ambiguous writeback item names: {', '.join(shared)}"
+            )
+        chosen = set(known if names is None else names)
+        if names is not None and len(chosen) != len(names):
+            raise InvalidInputError("Repeated writeback item names")
+        if unknown := sorted(chosen - set(known)):
+            raise InvalidInputError(
+                f"Unknown writeback item names: {', '.join(unknown)}"
+            )
+        writes: list[PaneWrite] = []
+        for owner in drafts:
+            ids = tuple(i for p, name, i in found if p == owner and name in chosen)
+            if ids:
+                writes.append(PaneWrite(owner, ids))
+        return tuple(writes)
 
     def get_writeback_values_for_pane(
         self, tab_id: str, pane: WritebackPane, *, session_id: str | None = None
@@ -393,6 +296,3 @@ class WritebackControlFacet:
                 fact=TabInteractionFact.WRITEBACK_DRAFT_CHANGED,
             )
         )
-
-    def get_context_version(self) -> int:
-        return self._resource_versions().get("context", 0)

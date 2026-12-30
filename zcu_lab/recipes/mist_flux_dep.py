@@ -12,7 +12,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 from zcu_tools.mcp.measure.session import GuiRpcError
@@ -23,7 +22,6 @@ from zcu_lab.v2.mist.flux_dep.gui import MistFluxDepAnalysis
 class MistFluxDepInputs(RecipeInputs):
     """Set native bias and probe gain ranges and optional Analyze axes."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     flux_device: DeviceName = Field(
@@ -90,7 +88,6 @@ async def mist_flux_dep(
     """
     tab = session.open_tab(
         "mist/flux_dep",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     unit = session.device_unit(inputs.flux_device)

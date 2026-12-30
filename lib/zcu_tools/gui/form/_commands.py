@@ -1,9 +1,8 @@
 """Prepare and admit complete mounted-field command replacements."""
 
 from collections.abc import Mapping
-from copy import deepcopy
 
-from pydantic import BaseModel, JsonValue, create_model
+from pydantic import BaseModel, JsonValue
 from pydantic.fields import FieldInfo
 
 from ._admission import check_change
@@ -32,34 +31,17 @@ from .model import (
     FormErrors,
     FormInput,
     FormModel,
-    FormPath,
     FormPathError,
     FormValue,
     FormWritePath,
 )
-from .options import Option
 
 
 def _evaluate(target: Field, path: FormWritePath, env: FormEnv) -> FormValue:
     """Evaluate an authored field alone, retaining its constraints/declarations."""
     if target.name not in target.level.data:
         raise FormCommandError(f"Cannot convert: missing participating input {path!r}")
-
-    class LocalField(FormModel):
-        @classmethod
-        def choices(cls, _env: FormEnv, /) -> Mapping[FormPath, tuple[JsonValue, ...]]:
-            return {("value",): target.choices} if target.choices is not None else {}
-
-        @classmethod
-        def options(cls, _env: FormEnv, /) -> Mapping[FormPath, tuple[Option, ...]]:
-            return {("value",): target.options} if target.options is not None else {}
-
-    shell = create_model(
-        "CommandParticipant",
-        __base__=LocalField,
-        value=(target.info.annotation, deepcopy(target.info)),
-    )
-    evaluated = result(shell, {"value": target.level.value(target.name)}, env)
+    evaluated = result(*target.alone(), env)
     if isinstance(evaluated, FormErrors):
         raise FormCommandError(
             f"Cannot convert participating input {path!r}: {evaluated.messages}"
@@ -179,10 +161,7 @@ def prepare_command[F: FormModel](
         if target.options is not None and target.selected is not None
         else None
     )
-    commands = (
-        *target.input_commands,
-        *(option.commands if option is not None else ()),
-    )
+    commands = option.commands if option is not None else ()
     command = next((item for item in commands if item.name == name), None)
     if command is None:
         raise FormCommandError(f"Unavailable field command {name!r} at {path!r}")

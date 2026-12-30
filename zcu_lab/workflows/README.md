@@ -11,7 +11,7 @@
 | `overnight` | [Overnight](definitions.md#mist-與-overnight) 固定 flux，按輪量 T1 與 Hahn echo。 |
 | `overnight_mux` | [Overnight Mux](definitions.md#mist-與-overnight) 先同時量各 participant 的 T1，再同時量 Echo；不設 flux 或執行校準。 |
 
-[Workflow forms](forms.md) 說明 Start 如何捕捉來源、Form attachment 如何送 Plan 及 Tunables。Flux device 與 seed 選源見 [`calibration_defaults`](common/calibration_modules.py)；實際 half、signed period 以及缺校準如何留空，見 [`FrequencyModelForm.defaults`](common/frequency_form.py)。[校準與 point 規則](definitions.md#獨立校準與-point)說明失敗如何恢復及哪些 pulse 可用於下游。主 lifetime fit 的接受門檻與拒絕原因見 [`lifetime_rejection`](common/analysis.py)。
+[Workflow forms](forms.md) 說明分頁如何固定來源、Form attachment 如何送 Plan 及 Tunables。Flux device 與 seed 選源見 [`calibration_defaults`](common/calibration_modules.py)；實際 half、signed period 以及缺校準如何留空，見 [`FrequencyModelForm.defaults`](common/frequency_form.py)。[校準與 point 規則](definitions.md#獨立校準與-point)說明失敗如何恢復及哪些 pulse 可用於下游。主 lifetime fit 的接受門檻與拒絕原因見 [`lifetime_rejection`](common/analysis.py)。
 
 ## 撰寫 async workflow
 

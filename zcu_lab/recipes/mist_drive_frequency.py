@@ -11,7 +11,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -19,7 +18,6 @@ from zcu_tools.mcp.measure.recipe_api import (
 class MistDriveFrequencyInputs(RecipeInputs):
     """Set the frequency and gain rectangle for a resonator probe map."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     freq_range: list[float] = Field(
@@ -63,7 +61,6 @@ async def mist_drive_frequency(
     """
     tab = session.open_tab(
         "mist/power_dep/drive_freq",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.set("freq.start", inputs.freq_range[0])

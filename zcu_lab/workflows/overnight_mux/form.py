@@ -43,7 +43,7 @@ else:
 def _slot(parameters: DocumentSetCapture, path: str) -> JsonValue:
     """Return a captured module ref or blank when its optional slot is absent."""
     try:
-        return {"kind": "ref", "name": parameters.library_key(path)}
+        return {"type": "ref", "name": parameters.library_key(path)}
     except ModuleSlotError:
         return None
 

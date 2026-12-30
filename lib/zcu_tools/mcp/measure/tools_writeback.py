@@ -3,48 +3,40 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import asdict
 from functools import partial
 
 from zcu_tools.mcp.core.stdio_server import ToolTable
-from zcu_tools.mcp.measure.recipe_contracts import AnalysisStage, WritebackReceipt
+from zcu_tools.mcp.measure.recipe_writeback import send_writeback
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
-from zcu_tools.mcp.measure.writeback import write_current_draft
 
 
 def apply_writeback(
     ctx: MeasureToolContext, arguments: Mapping[str, object]
-) -> WritebackReceipt:
+) -> dict[str, object]:
     """Write current drafts for arguments['tab'], restricted by stage and items.
 
-    tab must be a non-empty string. stage is primary/post; omitted or null selects
-    both, rejecting ambiguous names with the available stages. items is omitted or
-    null for all targets in scope, or a JSON array of non-empty stable target_name
-    strings; [] writes none. Reject other keys/invalid values before GUI access.
-    Return confirmed progress and submission recovery, including a failed stage's
-    uncertainty, without retry or rollback. This never answers a waiting recipe.
+    Other keys, an empty tab and a stage other than primary, post or null raise
+    ValueError before GUI access. The GUI chooses items by target_name and refuses
+    unknown, repeated or ambiguous names. Return its receipt; errors follow
+    send_writeback. This never answers a waiting recipe.
     """
+    if arguments.keys() - {"tab", "stage", "items"}:
+        raise ValueError("apply_writeback only takes tab, stage and items")
     tab = arguments.get("tab")
     if not isinstance(tab, str) or not tab:
         raise ValueError("tab must be a non-empty string")
-    if arguments.keys() - {"tab", "stage", "items"}:
-        raise ValueError("apply_writeback only takes tab, stage and items")
-    raw_stage = arguments.get("stage")
-    stage: AnalysisStage | None = None
-    if raw_stage is not None:
-        if not isinstance(raw_stage, str) or raw_stage not in ("primary", "post"):
-            raise ValueError("stage must be primary, post or null")
-        stage = "primary" if raw_stage == "primary" else "post"
-    raw_items = arguments.get("items")
-    items: list[str] | None = None
-    if raw_items is not None:
-        if not isinstance(raw_items, list):
-            raise ValueError("items must be an array of non-empty stable names")
-        items = []
-        for name in raw_items:
-            if not isinstance(name, str) or not name:
-                raise ValueError("items must be an array of non-empty stable names")
-            items.append(name)
-    return write_current_draft(ctx, tab, items, stage=stage)
+    chosen: dict[str, object] = {}
+    if (items := arguments.get("items")) is not None:
+        chosen["names"] = items
+    stage = arguments.get("stage")
+    if stage == "primary":
+        chosen["subtab_id"] = "analysis"
+    elif stage == "post":
+        chosen["subtab_id"] = "post_analysis"
+    elif stage is not None:
+        raise ValueError("stage must be primary, post or null")
+    return asdict(send_writeback(ctx, tab, chosen))
 
 
 def build_writeback_tools(ctx: MeasureToolContext) -> ToolTable:
@@ -53,12 +45,12 @@ def build_writeback_tools(ctx: MeasureToolContext) -> ToolTable:
         "apply_writeback": {
             "handler": partial(apply_writeback, ctx),
             "description": (
-                "Apply current writeback drafts by stage and stable target_name. "
-                "Omit stage for Primary then Post; omit items for all; [] writes none. "
-                "Ignores checkboxes; rejects unknown, duplicate or ambiguous names before "
-                "writing. First error stops. Returns confirmed progress and submission "
-                "recovery. Timeout is unknown: query recovery before resubmitting. "
-                "No retry, rollback or recipe answer."
+                "Write current drafts once, chosen by stage and target_name. Omit stage for "
+                "Primary then Post; omit items for all; [] writes none. Ignores checkboxes. "
+                "A refusal is an error and writes nothing. Returns status completed or "
+                "failed, confirmed items with value and destination, and error; no retry or "
+                "rollback. After a timeout compare tab.writeback_preview before resending. "
+                "Never answers a recipe."
             ),
             "inputSchema": {
                 "type": "object",

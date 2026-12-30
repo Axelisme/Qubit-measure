@@ -95,6 +95,7 @@ if TYPE_CHECKING:
     from .services.tab_control import TabControlPort
     from .services.tab_form import TabFormResources
     from .services.workflow_control import WorkflowControlFacet
+    from .services.workflow_tab import FormKind
     from .writeback import WritebackControlPort
 
 
@@ -213,8 +214,16 @@ class RenderView(Protocol):
     """
 
     def select_tab_pane(
-        self, tab_id: str, pane: Literal["run", "analysis", "post_analysis", "data"]
-    ) -> None: ...
+        self,
+        tab_id: str,
+        pane: Literal["run", "analysis", "post_analysis", "data"] | None,
+    ) -> None:
+        """Switch to the experiments and show tab_id; None keeps its current pane."""
+        ...
+
+    def select_workflow_form(self, tab_id: str, form: FormKind) -> None:
+        """Switch to Workflow mode and show form of the open workflow tab_id."""
+        ...
 
     def get_view_snapshot(self) -> ViewSnapshot:
         """Read visible entry/point and State-owned tab facts without mutation."""
@@ -338,7 +347,6 @@ class Controller:
             bus=bus,
             registry=registry,
             progress_transport=transport,
-            resource_versions=self.resources_versions,
             render_host=lambda: self._render_host,
             owner_scheduler=owner_scheduler,
             project_root=self._project_root,

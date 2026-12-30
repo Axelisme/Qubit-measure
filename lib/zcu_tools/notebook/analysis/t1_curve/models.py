@@ -10,18 +10,12 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
-from zcu_tools.notebook.analysis.fit_tools import (
-    FluxResidualWeighting,
-    MeasurementErrorPolicy,
-)
-
 from .base import (
     DEFAULT_TEMP_LOWER_BOUND,
     DEFAULT_TEMP_UPPER_BOUND,
     TempBounds,
 )
 from .fit import (
-    FitBounds,
     NoiseParameterName,
     ParameterName,
     ResidualMode,
@@ -139,72 +133,6 @@ class T1MechanismOptions:
     fit_constant: bool = True
     statistic: ProbeStatistic = "median"
     parameter_init: float | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class T1CurveAnalysisConfig:
-    """Controls for the fixed Notebook T1 workflow.
-
-    result_dir owns params/samples; image_dir defaults to its t1_curve folder.
-    samples_filename selects a CSV. fluxs is a finite 1D normalized Phi0 array
-    with one value per CSV row, in row order. CSV coordinates are ignored.
-    analysis_flux_range selects an integer-aligned normalized-flux window.
-    max_rel_t1_err/use_weighted_points_only select fit rows; T1_error_policy
-    resolves ns errors and flux_weighting controls residual weighting.
-    Temp/probe_Temp_bounds/fit_Temp_override use K; purcell supplies GHz inputs.
-    active_mechanisms chooses channels; fixed_mechanisms fixes active values.
-    fit_Q_cap_override/fit_x_qp_override/fit_Q_ind_override are dimensionless.
-    fit_bounds uses those same units; residual_mode/loss/max_nfev control fitting.
-    t_flux_count selects dense curve size; progress controls fit display.
-    secondary_threshold is finite [0,1], default 0.1, for strict fraction flags.
-    save_figures enables plotting/saving; show_figures controls display on save.
-    """
-
-    result_dir: str
-    fluxs: NDArray[np.float64]
-    analysis_flux_range: tuple[float, float] = (0.0, 1.0)
-    image_dir: str | None = None
-    samples_filename: str = "samples.csv"
-    max_rel_t1_err: float = 0.25
-    use_weighted_points_only: bool = False
-    T1_error_policy: MeasurementErrorPolicy = field(
-        default_factory=lambda: MeasurementErrorPolicy(
-            nan_policy="bin_median",
-            relative_floor=0.05,
-            fallback_error=1000.0,
-        )
-    )
-    flux_weighting: FluxResidualWeighting = field(
-        default_factory=lambda: FluxResidualWeighting(
-            mode="equal_flux_bin",
-            bin_width=0.01,
-        )
-    )
-    Temp: float = 60e-3
-    probe_Temp_bounds: TempBounds = (
-        DEFAULT_TEMP_LOWER_BOUND,
-        DEFAULT_TEMP_UPPER_BOUND,
-    )
-    purcell: PurcellEffectParams | None = None
-    active_mechanisms: tuple[MechanismName, ...] = (
-        "capacitive",
-        "quasiparticle",
-        "inductive",
-    )
-    fixed_mechanisms: tuple[MechanismOrParamName, ...] = ()
-    fit_Temp_override: float | None = None
-    fit_Q_cap_override: float | None = None
-    fit_x_qp_override: float | None = None
-    fit_Q_ind_override: float | None = None
-    fit_bounds: FitBounds | None = None
-    residual_mode: ResidualMode = "log"
-    loss: str = "linear"
-    max_nfev: int = 10000
-    t_flux_count: int = 1000
-    secondary_threshold: float = 0.1
-    progress: bool = True
-    save_figures: bool = True
-    show_figures: bool = True
 
 
 @dataclass(frozen=True, slots=True)

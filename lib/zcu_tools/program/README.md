@@ -88,10 +88,6 @@ across_reads = s[ground].sums[..., IQ.I, IQ.Q]
 
 實機的積分 chunk 超出預期 shot 數時，`AcquisitionContractError` 列預期、已收、本次的 shots 數、每 channel 的列數與零基 round index。不寫入或裁切該 chunk，不發布未完成輪；`get_raw()` 仍可讀該輪已接收的較早 chunks。QICK `AcquireMixin` 驅動準備、回收與最後彙整，實機積分輪的收尾由 `EarlyStopMixin` 接管，reducer／mask 處理則在 `ImproveAcquireMixin`。升級 QICK 時核對 acquire 參數欄位、`finish_round()` 回傳值與 `_average_buf()` 資料形狀；從 [`acquisition.py`](acquisition.py) 追擴充點，從[取數測試](../../../tests/program/test_acquisition.py)查 round hook、完成輪次和取消接縫。
 
-## Shot time
-
-[`shot_time_s`](shot_time.py) 用各掃描點的 shot 長度、共同 `relax_delay_us`、正整數 `reps` 和 `rounds` 估計完整取數的 shot 秒數。不計固定取數開銷或 flux ramp。Readout generator 的未量化估值見 [`PulseReadoutCfg.nominal_duration_us`](v2/modules/readout.py)，它不含 ADC window。模擬 request 用[整數單輪 pacing](v2/simulation/README.md#round-pacing)，不走此公式。
-
 ## Runtime event time
 
 Runtime 事件把輸出 offset 存在 s14。Pulse 和 ConfigReadout 直接用 `s_out_time`。具名 Trigger 由 timeline 先排定 s14，QICK 再依現有的 s14 發出前緣，按寬度推進到後緣。三者都不另配事件時間 register。若基準未變，且差值放得進 ALU 立即數（−2²³ 到 2²³−1 cycles），下一事件只加差值；差值放不下、原生指令寫 s14，或 Branch 合流後，就重載基準。一般 Repeat 的各步差值都放得下時，也用 s14 作時間指針。TIME 更新獨立 reference，不讀寫 s14；這對最佳化的限制見 [IR 的 output offsets](v2/ir/README.md#output-offsets-and-scheduling-windows)。

@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -19,7 +18,6 @@ from zcu_lab.v2.chain.ro_optimize.freq.core import ReadoutTuneFreqAnalysis
 class ReadoutTuneFreqInputs(RecipeInputs):
     """Set the frequency sweep for one qubit."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     x_ref: str | None | Keep = Field(
@@ -74,7 +72,6 @@ async def readout_tune_freq(
     """
     tab = session.open_tab(
         "chain/ro_optimize/freq",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("qub_pulse", inputs.x_ref)

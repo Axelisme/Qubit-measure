@@ -1,6 +1,7 @@
 """Template seed expansion uses public static defaults and captured source APIs."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from copy import deepcopy
 from typing import Literal, get_args, get_origin
 
 from pydantic import BaseModel, JsonValue
@@ -17,11 +18,13 @@ from zcu_tools.cfg_model import (
     TemplateSeed,
     expand_path,
 )
-from zcu_tools.gui.form import FormEnv, static_defaults
+from zcu_tools.gui.form import FormEnv, FormWritePath, static_defaults
+from zcu_tools.gui.form._structure import list_model, selected
 from zcu_tools.gui.session.parameters import ModuleSlotError
 from zcu_tools.resources.entry import RoleResolutionError
 
-from ._types import branch_tag, members, type_tag
+from ._types import branch_tag, model_members, type_tag
+from .input_types import LibraryRef, content_models, ref_type
 
 
 class IncompatibleSlotFamilyError(ValueError):
@@ -95,82 +98,65 @@ def set_path(data: dict[str, JsonValue], path: str, value: JsonValue) -> None:
     parent[parts[-1]] = value
 
 
-def inline_wrapper(annotation: object) -> type[BaseModel] | None:
-    """Find the generated tagged inline wrapper, not its persistent child kind."""
-    for model in members(annotation):
-        if isinstance(model, type) and issubclass(model, BaseModel):
-            kind = model.model_fields.get("kind")
-            if (
-                kind is not None
-                and get_args(kind.annotation) == ("inline",)
-                and "module" in model.model_fields
-            ):
-                return model
-    return None
-
-
-def spec_annotation(annotation: object) -> object:
-    """Return the persistent-content annotation behind a generated wrapper."""
-    wrapper = inline_wrapper(annotation)
-    return (
-        wrapper.model_fields["module"].annotation if wrapper is not None else annotation
-    )
+def reference_paths(
+    model: type[BaseModel], data: Mapping[str, JsonValue], prefix: FormWritePath = ()
+) -> Iterator[FormWritePath]:
+    """Yield the path of each field in a draft that holds a library reference."""
+    for name, info in model.model_fields.items():
+        value, element = data.get(name), list_model(info)
+        rows = [((*prefix, name), selected(info, value), value)]
+        if element is not None and isinstance(value, list):
+            rows = [((*prefix, name, i), element, item) for i, item in enumerate(value)]
+        for path, child, item in rows:
+            if child is None or not isinstance(item, dict):
+                continue
+            if issubclass(child, LibraryRef):
+                yield path
+            else:
+                yield from reference_paths(child, item, path)
 
 
 def persistent_input(
     model: type[BaseModel], data: Mapping[str, JsonValue]
 ) -> dict[str, JsonValue]:
-    """Remove generated ref/inline wrappers from a validated input model dump.
+    """Return a draft as a Spec stores it: each reference becomes its key string.
 
-    The result is persistent Spec JSON, with child refs restored to strings.
-    No library, asset or native cfg is read or materialized.
+    Other data, including expressions, invalid values and unknown fields, is
+    copied unchanged. A reference without a string name stays an object.
     """
-    result: dict[str, JsonValue] = {}
-    for name, value in data.items():
-        info = model.model_fields.get(name)
-        if info is None:
-            result[name] = value
-            continue
-        annotation = info.annotation
-        if inline_wrapper(annotation) is not None and isinstance(value, dict):
-            if value.get("kind") == "ref" and "name" in value:
-                result[name] = value["name"]
-                continue
-            if value.get("kind") != "inline" or not isinstance(
-                value.get("module"), dict
-            ):
-                result[name] = value
-                continue
-            value = value["module"]
-            annotation = spec_annotation(annotation)
-        if (
-            isinstance(value, dict)
-            and "expr" not in value
-            and any(
-                isinstance(member, type) and issubclass(member, BaseModel)
-                for member in members(annotation)
-            )
-        ):
-            try:
-                child = selected_model(annotation, value)
-            except ValueError:
-                # Invalid branch selectors stay available to model validation.
-                result[name] = value
-            else:
-                result[name] = persistent_input(child, value)
-        else:
-            result[name] = value
-    return result
+    fields = model.model_fields
+    return {
+        name: _persistent_value(fields[name], value)
+        if name in fields
+        else deepcopy(value)
+        for name, value in data.items()
+    }
+
+
+def _persistent_value(info: FieldInfo, value: JsonValue) -> JsonValue:
+    element = list_model(info)
+    if element is not None and isinstance(value, list):
+        return [
+            persistent_input(element, item) if isinstance(item, dict) else item
+            for item in value
+        ]
+    child = selected(info, value)
+    if child is None or not isinstance(value, dict):
+        return deepcopy(value)
+    key = value.get("name")
+    if issubclass(child, LibraryRef) and isinstance(key, str):
+        return key
+    return persistent_input(child, value)
 
 
 def selected_model(
     annotation: object, data: Mapping[str, JsonValue]
 ) -> type[BaseModel]:
-    models = tuple(
-        model
-        for model in members(annotation)
-        if isinstance(model, type) and issubclass(model, BaseModel)
-    )
+    """Choose the branch data belongs to; a sole content model needs no tag."""
+    ref = ref_type(annotation)
+    if ref is not None and data.get(ref.tag) == "ref":
+        return ref
+    models = content_models(annotation)
     if len(models) == 1:
         return models[0]
     tag = branch_tag(models)
@@ -186,6 +172,13 @@ def selected_model(
     return matches[0]
 
 
+def spec_model(annotation: object, spec: ConfigBase) -> type[BaseModel] | None:
+    """Return the input model generated for spec's family, or None outside the field."""
+    return next(
+        (m for m in content_models(annotation) if issubclass(m, type(spec))), None
+    )
+
+
 def supported_input(
     model: type[BaseModel], data: Mapping[str, JsonValue]
 ) -> dict[str, JsonValue]:
@@ -193,32 +186,27 @@ def supported_input(
 
     data must dump a Spec of model's family. Fields absent from model are the
     generator's unsupported module fields; their stored values are discarded,
-    so conversion restores Spec defaults. Inline children follow their tagged
-    branch; string keys become kind=ref/name and inline children become
-    kind=inline/module. Scalar leaves are copied. data is not modified.
+    so conversion restores Spec defaults. Child key strings become references.
+    Scalar leaves are copied. data is not modified.
     """
     result: dict[str, JsonValue] = {}
     for name, value in data.items():
         if name not in model.model_fields:
             continue
         annotation = model.model_fields[name].annotation
-        wrapper = inline_wrapper(annotation)
-        if wrapper is not None:
-            if isinstance(value, str):
-                result[name] = {"kind": "ref", "name": value}
-                continue
-            annotation = spec_annotation(annotation)
-        if isinstance(value, dict) and any(
-            isinstance(member, type) and issubclass(member, BaseModel)
-            for member in members(annotation)
-        ):
-            child = supported_input(selected_model(annotation, value), value)
-            result[name] = (
-                {"kind": "inline", "module": child} if wrapper is not None else child
-            )
+        ref = ref_type(annotation)
+        if ref is not None and isinstance(value, str):
+            result[name] = ref.draft(value)
+        elif isinstance(value, dict) and content_models(annotation):
+            result[name] = supported_input(selected_model(annotation, value), value)
         else:
             result[name] = value
     return result
+
+
+def spec_input(model: type[BaseModel], spec: ConfigBase) -> dict[str, JsonValue]:
+    """Copy a captured Spec into model's draft shape; its None values stay absent."""
+    return supported_input(model, spec.model_dump(mode="json", exclude_none=True))
 
 
 def disabled_model_defaults(model: type[BaseModel]) -> dict[str, JsonValue]:
@@ -230,12 +218,7 @@ def disabled_model_defaults(model: type[BaseModel]) -> dict[str, JsonValue]:
     return {
         name: None
         for name, info in model.model_fields.items()
-        if info.default is None
-        and sum(
-            isinstance(member, type) and issubclass(member, BaseModel)
-            for member in members(info.annotation)
-        )
-        > 1
+        if info.default is None and len(model_members(info.annotation, BaseModel)) > 1
     }
 
 
@@ -260,10 +243,9 @@ def complete_input(
     *,
     path: tuple[str, ...] = (),
 ) -> dict[str, JsonValue]:
-    """Overlay persistent-space seeds with defaults, before tagged projection.
+    """Overlay persistent Spec JSON with defaults, before supported_input.
 
-    Report ambiguous inline field paths. Wrapper content remains in persistent
-    space so authors keep Spec paths for seeds and Slots. Seeds for fields
+    Report ambiguous inline field paths. Child keys stay strings here. Seeds for fields
     absent from the generated model, including unsupported module fields,
     raise ValueError with their dotted paths under path.
     """
@@ -275,7 +257,7 @@ def complete_input(
     data.update(authored)
     for name, value in tuple(data.items()):
         info = model.model_fields[name]
-        annotation = spec_annotation(info.annotation)
+        annotation = info.annotation
         if get_origin(annotation) is list:
             element = get_args(annotation)[0]
             if (
@@ -298,14 +280,11 @@ def complete_input(
         if (
             isinstance(value, dict)
             and "expr" not in value
-            and any(
-                isinstance(member, type) and issubclass(member, BaseModel)
-                for member in members(spec_annotation(info.annotation))
-            )
+            and content_models(annotation)
         ):
             child_path = (*path, name)
             try:
-                child = selected_model(spec_annotation(info.annotation), value)
+                child = selected_model(annotation, value)
             except ValueError as exc:
                 raise ValueError(
                     f"{'.'.join(child_path)}: Cannot select inline Spec discriminator; "
@@ -315,31 +294,20 @@ def complete_input(
     return data
 
 
-def _captured_child(annotation: object, key: str, env: FormEnv) -> dict[str, JsonValue]:
+def _captured_child(
+    annotation: object, ref: type[LibraryRef], key: str, env: FormEnv
+) -> dict[str, JsonValue]:
     """Copy a child key into supported persistent JSON of its declared family.
 
-    annotation is the generated child selector. Only its captured Spec is read;
+    annotation is the generated child field and ref its reference type. Only its captured Spec is read;
     descendants remain keys and assets are not accessed. Missing capture/key,
     incompatible families and source failures propagate to the Form caller.
     """
-    if env.library is None:
-        raise ValueError("Missing captured library for Slot child copy")
-    models = tuple(
-        model
-        for model in members(spec_annotation(annotation))
-        if isinstance(model, type) and issubclass(model, BaseModel)
-    )
-    spec = (
-        env.library.waveform_spec(key)
-        if all("style" in model.model_fields for model in models)
-        else env.library.module_spec(key)
-    )
-    model = next((model for model in models if issubclass(model, type(spec))), None)
+    spec = ref.read(key, env)
+    model = spec_model(annotation, spec)
     if model is None:
         raise ValueError(f"Incompatible library family for {key!r}")
-    return persistent_input(
-        model, supported_input(model, spec.model_dump(mode="json", exclude_none=True))
-    )
+    return persistent_input(model, spec_input(model, spec))
 
 
 def set_slot_path(
@@ -352,7 +320,7 @@ def set_slot_path(
     """Set a persistent Slot override, copying only traversed child keys inline.
 
     model describes data's generated editable family. path uses dotted Spec
-    fields, never generated wrappers. Inline children keep their existing data;
+    fields. Inline children keep their existing data;
     a captured child key is replaced by a detached supported Spec copy before
     descending. Other keys and the captured library remain unchanged. Invalid
     paths, missing keys, family mismatches and source failures propagate.
@@ -366,12 +334,12 @@ def set_slot_path(
             raise ValueError(f"Unknown seed path {path!r}")
         annotation = model.model_fields[part].annotation
         child = parent.get(part, {})
-        if isinstance(child, str) and inline_wrapper(annotation) is not None:
-            child = _captured_child(annotation, child, env)
+        if isinstance(child, str) and (ref := ref_type(annotation)) is not None:
+            child = _captured_child(annotation, ref, child, env)
         if not isinstance(child, dict):
             raise ValueError(f"Seed path traverses a non-inline field: {path!r}")
         parent[part] = child
-        model = selected_model(spec_annotation(annotation), child)
+        model = selected_model(annotation, child)
         parent = child
     if parts[-1] not in model.model_fields:
         raise ValueError(f"Unknown seed path {path!r}")
@@ -384,7 +352,7 @@ def _path_annotation(
     head, separator, rest = path.partition(".")
     if head not in model.model_fields:
         raise ValueError(f"Unknown seed path {path!r}")
-    annotation = spec_annotation(model.model_fields[head].annotation)
+    annotation = model.model_fields[head].annotation
     if not separator:
         return annotation
     child = data.get(head, {})
@@ -441,11 +409,7 @@ def template_input(
     for path, seed in seeds.items():
         if isinstance(seed, Slot):
             annotation = _path_annotation(model, data, path)
-            allowed = tuple(
-                model
-                for model in members(annotation)
-                if isinstance(model, type) and issubclass(model, ConfigBase)
-            )
+            allowed = model_members(annotation, ConfigBase)
             if not allowed:
                 raise ValueError(f"Slot seed requires a module field: {path!r}")
             if (
@@ -491,14 +455,11 @@ def nested_slot(
             raise IncompatibleSlotFamilyError(slot.path)
         if not slot.copy:
             return key
-        selected = next(
+        model = next(
             model for model in expected if type_tag(model) == type_tag(type(spec))
         )
-        data = persistent_input(
-            selected,
-            supported_input(selected, spec.model_dump(mode="json", exclude_none=True)),
-        )
+        data = persistent_input(model, spec_input(model, spec))
         for path, seed in slot.set.items():
-            set_slot_path(selected, data, path, scalar_seed(seed), env)
+            set_slot_path(model, data, path, scalar_seed(seed), env)
         return data
     return None

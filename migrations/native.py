@@ -1,4 +1,4 @@
-"""Decode the attached axes of offline Native 3 imports in memory units."""
+"""Read Native 3 runs offline, with attached axes restored in memory units."""
 
 from __future__ import annotations
 
@@ -224,7 +224,7 @@ def _cast_memory_values(values: ArrayLike, dtype: type, *, context: str) -> np.n
 def restore_run(
     stored: Container, *, spec: GroupedAxesSpec[T_Result, T_Config]
 ) -> RestoredRun[RunRecord[T_Config, T_Result]]:
-    """Decode an offline Native 3 import without changing its documents.
+    """Decode a Native 3 container without changing its documents.
 
     Reject mismatched versions, experiments, malformed data or envelopes with
     ValueError. Missing optional variables stay absent. A concrete cfg failure

@@ -28,7 +28,7 @@ from zcu_tools.gui.form import (
     InputConverter,
     Option,
 )
-from zcu_tools.gui.form_adapter import ModuleInline, ModuleInput
+from zcu_tools.gui.form_adapter import ModuleInput, ModuleRef
 from zcu_tools.program.v2.modules import PulseCfg
 from zcu_tools.resources.context.library import (
     LibrarySnapshot,
@@ -83,29 +83,27 @@ def test_handwritten_module_logical_description_matches_generated_form():
     form = form_adapter.Form(MeasureCfg, {})
     env = library_env()
     cases: tuple[tuple[JsonValue, str], ...] = (
-        ({"kind": "ref", "name": "Q.first"}, "key"),
-        ({"kind": "inline", "module": {"type": "pulse", "freq": 100}}, "inline"),
+        ({"type": "ref", "name": "Q.first"}, "key"),
+        ({"type": "pulse", "freq": 100}, "inline"),
         (None, "disabled"),
     )
     for raw, mode in cases:
         authored: dict[str, JsonValue] = {"selection": raw}
-        observed = form_adapter.read_logical_field(
+        observed = form_adapter.read_field(
             FormInput(model, authored), ("selection",), env
         )
-        generated = form.read_logical_field(
+        generated = form_adapter.read_field(
             FormInput(form.model, authored), ("selection",), env
         )
         assert observed.selector == generated.selector
         assert observed.selector is not None and observed.selector.mode == mode
-        assert observed.input == raw
+        assert observed.input == ("Q.first" if mode == "key" else raw)
         assert [child.path for child in observed.description.children] == [
             child.path for child in generated.description.children
         ]
         if raw is not None:
             path = ("selection", "freq")
-            leaf = form_adapter.read_logical_field(
-                FormInput(model, authored), path, env
-            )
+            leaf = form_adapter.read_field(FormInput(model, authored), path, env)
             assert leaf.description.path == path
             assert leaf.value == 100
             assert leaf.readonly is (mode == "key")
@@ -124,22 +122,18 @@ def test_ops_select_copy_and_write_successive_drafts():
         form_adapter.LogicalEdit((*path, "freq"), {"expr": "100 + 300"}),
         form_adapter.LogicalEdit((*path, "gain"), "not-a-number"),
     ]
-    candidate = form_adapter.prepare_ops(draft, edits, env)
-    assert draft.data == {"selection": None}
-    assert candidate.changed and candidate.input.model is model
-    freq = form_adapter.read_logical_field(candidate.input, (*path, "freq"), env)
+    state = FormState(draft)
+    assert form_adapter.apply_ops(state, edits, env)
+    freq = form_adapter.read_field(state.input, (*path, "freq"), env)
     assert freq.input == {"expr": "100 + 300"} and freq.value == 400
-    gain = form_adapter.read_logical_field(candidate.input, (*path, "gain"), env)
+    gain = form_adapter.read_field(state.input, (*path, "gain"), env)
     assert gain.input == "not-a-number"
     assert gain.errors is not None and (*path, "gain") in gain.errors.messages
 
-    disabled = form_adapter.prepare_ops(
-        candidate.input, [form_adapter.LogicalSelection(path, None)], env
-    )
-    assert not disabled.input.same_as(candidate.input) and disabled.input.same_as(draft)
-    assert not form_adapter.prepare_ops(
-        draft, edits[:2] + [form_adapter.LogicalSelection(path, None)], env
-    ).changed
+    disable = form_adapter.LogicalSelection(path, None)
+    assert form_adapter.apply_ops(state, [disable], env)
+    assert state.input.same_as(draft)
+    assert not form_adapter.apply_ops(state, [*edits[:2], disable], env)
 
 
 def selection_result(
@@ -186,7 +180,7 @@ def library_env() -> FormEnv:
                 "nqz": 1,
                 "freq": 100.0,
                 "gain": 0.2,
-                "waveform": {"kind": "ref", "name": "Q.const"},
+                "waveform": {"style": "ref", "name": "Q.const"},
             },
             PulseSpec,
             "waveform",
@@ -201,7 +195,7 @@ def library_env() -> FormEnv:
                 "gain": 0.2,
                 "ro_ch": 0,
                 "ro_length": 1.0,
-                "waveform": {"kind": "ref", "name": "Q.const"},
+                "waveform": {"style": "ref", "name": "Q.const"},
             },
             PulseReadoutSpec,
             "waveform",
@@ -210,7 +204,7 @@ def library_env() -> FormEnv:
         (
             {
                 "type": "reset/pulse",
-                "pulse_cfg": {"kind": "ref", "name": "Q.first"},
+                "pulse_cfg": {"type": "ref", "name": "Q.first"},
             },
             PulseResetSpec,
             "pulse_cfg",
@@ -219,8 +213,8 @@ def library_env() -> FormEnv:
         (
             {
                 "type": "reset/two_pulse",
-                "pulse1_cfg": {"kind": "ref", "name": "Q.first"},
-                "pulse2_cfg": {"kind": "ref", "name": "Q.second"},
+                "pulse1_cfg": {"type": "ref", "name": "Q.first"},
+                "pulse2_cfg": {"type": "ref", "name": "Q.second"},
             },
             TwoPulseResetSpec,
             "pulse2_cfg",
@@ -229,9 +223,9 @@ def library_env() -> FormEnv:
         (
             {
                 "type": "reset/bath",
-                "cavity_tone_cfg": {"kind": "ref", "name": "Q.first"},
-                "qubit_tone_cfg": {"kind": "ref", "name": "Q.second"},
-                "pi2_cfg": {"kind": "ref", "name": "Q.first"},
+                "cavity_tone_cfg": {"type": "ref", "name": "Q.first"},
+                "qubit_tone_cfg": {"type": "ref", "name": "Q.second"},
+                "pi2_cfg": {"type": "ref", "name": "Q.first"},
             },
             BathResetSpec,
             "qubit_tone_cfg",
@@ -248,9 +242,7 @@ def test_full_family_inline_projects_detached_specs_without_sources(
     field = make_field(ref_family=PulseSpec)
     model = selection_model(field)
     env = FormEnv()
-    state = FormState(
-        FormInput(model, {"selection": {"kind": "inline", "module": content}})
-    )
+    state = FormState(FormInput(model, {"selection": content}))
     before = state.input.data
     spec = persistent_spec(field.to_spec(selection_result(state, env)))
     assert type(spec) is spec_type
@@ -274,7 +266,7 @@ def test_ref_family_only_limits_captured_keys_and_preserves_local_choices() -> N
     assert [
         o.label
         for o in options
-        if isinstance(o.value, dict) and o.value.get("kind") == "ref"
+        if isinstance(o.value, dict) and o.value.get("type") == "ref"
     ] == ["Q.first", "Q.second"]
     unrestricted_inline_labels = [
         o.label for o in make_field().options(env) if o.label.startswith("Inline")
@@ -284,11 +276,11 @@ def test_ref_family_only_limits_captured_keys_and_preserves_local_choices() -> N
         o.label for o in options if o.label.startswith("Inline")
     ] == unrestricted_inline_labels
     state = FormState(
-        FormInput(model, {"selection": {"kind": "ref", "name": "Q.second"}})
+        FormInput(model, {"selection": {"type": "ref", "name": "Q.second"}})
     )
     assert field.to_spec(selection_result(state, env)) == "Q.second"
     # The generated ref's most-local choices win over the parent's narrower list.
-    state.write({("selection",): {"kind": "ref", "name": "Q.active"}}, env)
+    state.write({("selection",): {"type": "ref", "name": "Q.active"}}, env)
     errors = state.result(env)
     assert isinstance(errors, FormErrors)
     assert ("selection", "name") in errors.messages
@@ -301,12 +293,12 @@ def test_ref_family_only_limits_captured_keys_and_preserves_local_choices() -> N
     notifications: list[str] = []
     state.subscribe(lambda: notifications.append("changed"))
     with pytest.raises(PydanticCustomError, match=r"selection\.name"):
-        state.write({("selection",): {"kind": "ref", "name": "Q.missing"}}, env)
+        state.write({("selection",): {"type": "ref", "name": "Q.missing"}}, env)
     assert state.input.data == before
     assert state.base.data == base
     assert notifications == []
     missing_state = FormState(
-        FormInput(model, {"selection": {"kind": "ref", "name": "Q.missing"}})
+        FormInput(model, {"selection": {"type": "ref", "name": "Q.missing"}})
     )
     missing = missing_state.result(env)
     assert isinstance(missing, FormErrors)
@@ -336,11 +328,8 @@ def test_nullability_and_foreign_value_fail_at_the_public_boundary(
             foreign_model,
             {
                 "selection": {
-                    "kind": "inline",
-                    "module": {
-                        "type": "reset/pulse",
-                        "pulse_cfg": {"kind": "ref", "name": "Q.first"},
-                    },
+                    "type": "reset/pulse",
+                    "pulse_cfg": {"type": "ref", "name": "Q.first"},
                 }
             },
         )
@@ -357,24 +346,19 @@ def test_spec_conversion_revalidates_without_mutating_ordinary_result() -> None:
             model,
             {
                 "selection": {
-                    "kind": "inline",
-                    "module": {
-                        "type": "pulse",
-                        "ch": 0,
-                        "nqz": 1,
-                        "freq": 100.0,
-                        "gain": 0.2,
-                        "waveform": {"kind": "ref", "name": "Q.const"},
-                    },
+                    "type": "pulse",
+                    "ch": 0,
+                    "nqz": 1,
+                    "freq": 100.0,
+                    "gain": 0.2,
+                    "waveform": {"style": "ref", "name": "Q.const"},
                 }
             },
         )
     )
     value = selection_result(state, FormEnv())
-    assert isinstance(value, ModuleInline)
-    invalid = value.model_copy(
-        update={"module": value.module.model_copy(update={"nqz": 3})}
-    )
+    assert value is not None and not isinstance(value, ModuleRef)
+    invalid = value.model_copy(update={"nqz": 3})
     before = invalid.model_dump(mode="json")
     with pytest.raises(ValidationError):
         field.to_spec(invalid)
@@ -392,7 +376,7 @@ def test_copy_command_is_atomic_and_uses_existing_supported_spec_projection() ->
     model = selection_model(field)
     env = library_env()
     state = FormState(
-        FormInput(model, {"selection": {"kind": "ref", "name": "Q.first"}})
+        FormInput(model, {"selection": {"type": "ref", "name": "Q.first"}})
     )
     notifications: list[str] = []
     state.subscribe(lambda: notifications.append("changed"))
@@ -452,14 +436,14 @@ def test_flat_readout_ref_conversion_keeps_captured_channels_and_waveform_key() 
         FormInput(
             model,
             {
-                "selection": {"kind": "ref", "name": "Q.probe"},
+                "selection": {"type": "ref", "name": "Q.probe"},
             },
         )
     )
     assert field.to_spec(selection_result(state, env)) == "Q.probe"
 
     state.run_command(("selection",), "to_inline", env)
-    state.write({("selection", "module", "ro_ch"): 4}, env)
+    state.write({("selection", "ro_ch"): 4}, env)
     spec = persistent_spec(field.to_spec(selection_result(state, FormEnv())))
 
     assert isinstance(spec, PulseReadoutSpec)

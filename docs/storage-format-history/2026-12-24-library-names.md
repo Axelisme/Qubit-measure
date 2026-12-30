@@ -19,7 +19,7 @@ components:                                components:
 
 ## 既有的 entry
 
-現行程式不開 2.x 的 `library.yaml`，錯誤訊息會寫出升級指令。用[離線工具](../../migrations/README.md#library-條目拿掉分組)一次升級一個 entry，包括 global 與所有 point。Runtime 也不再處理 2.0 檔的頂層 `provenance`，工具升級時會移除它。
+現行程式不開 2.x 的 `library.yaml`，`VersionError` 附註指向遷移指南。用歷史 checkout 的[離線工具](../../migrations/README.md#ungroup-library-entries)一次升級一個 entry，包括 global 與所有 point。Runtime 也不再處理 2.0 檔的頂層 `provenance`，工具升級時會移除它。
 
 舊程式不能開 3.0 檔。要用舊程式，先從工具列出的備份還原 `library.yaml` 和 `parameters.yaml`。
 

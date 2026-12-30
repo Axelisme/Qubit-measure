@@ -1,6 +1,6 @@
 """Optional recipe defaults compose with authored steps through the wire seam."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import pytest
@@ -20,9 +20,8 @@ class OwnerSummary:
     quality: FitQuality
 
 
-@pytest.mark.parametrize("field", ["target", "reuse_tab_id"])
 def test_recipe_rejects_undeclared_open_controls_before_opening_tab(
-    tmp_path: Path, field: str
+    tmp_path: Path,
 ) -> None:
     class Inputs(api.RecipeInputs):
         pass
@@ -34,9 +33,9 @@ def test_recipe_rejects_undeclared_open_controls_before_opening_tab(
 
     client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
     try:
-        reply = client.run_recipe("synthetic", {field: "not-declared"}).data
+        reply = client.run_recipe("synthetic", {"reuse_tab_id": "not-declared"}).data
         assert reply["status"] == "failed", reply
-        assert field in reply["failure"]["reason"]
+        assert "reuse_tab_id" in reply["failure"]["reason"]
         assert "extra_forbidden" in reply["failure"]["reason"]
         assert not any(method.startswith("tab.") for method, _ in client.transport.sent)
     finally:
@@ -56,7 +55,6 @@ def test_recipe_input_admission_rejects_invalid_values_before_measurement(
     tmp_path: Path, arguments: dict[str, object], error_kind: str, value: float | None
 ) -> None:
     class Inputs(api.RecipeInputs):
-        target: api.SingleTarget
         reuse_tab_id: api.ReuseTabId
         gain: float | None = None
 
@@ -66,9 +64,7 @@ def test_recipe_input_admission_rejects_invalid_values_before_measurement(
     @api.recipe("synthetic", "Validate experiment inputs before acquisition")
     async def synthetic(session: api.RecipeSession, inputs: Inputs) -> Report:
         received.append(inputs.gain)
-        tab = session.open_tab(
-            "synthetic", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
-        )
+        tab = session.open_tab("synthetic", reuse=inputs.reuse_tab_id)
         tab.set("gain", inputs.gain)
         tab.check_ready()
         await tab.run()
@@ -95,7 +91,6 @@ def test_recipe_input_admission_rejects_invalid_values_before_measurement(
             client.recipe_path("synthetic"),
             {
                 "gain": value,
-                "target": None,
                 "reuse_tab_id": None,
             },
         )
@@ -112,7 +107,6 @@ def test_recipe_input_admission_rejects_invalid_values_before_measurement(
 
 def test_owner_analysis_diagnostics_flow_into_recipe_report(tmp_path: Path) -> None:
     class Inputs(api.RecipeInputs):
-        target: api.SingleTarget
         reuse_tab_id: api.ReuseTabId
 
     class OwnerReport(api.RecipeReport):
@@ -128,7 +122,7 @@ def test_owner_analysis_diagnostics_flow_into_recipe_report(tmp_path: Path) -> N
             return {
                 "summary": {
                     "estimate": 1.234567890123,
-                    "quality": quality.to_summary_dict(),
+                    "quality": asdict(quality),
                 },
                 "invalid": [],
             }

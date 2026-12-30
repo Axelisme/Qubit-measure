@@ -39,6 +39,8 @@ from zcu_tools.gui.app.measure.events.startup import StartupChangedPayload
 from zcu_tools.gui.app.measure.remote.dialogs import DialogName
 from zcu_tools.gui.app.measure.services.experiment_reload import ReloadReport
 from zcu_tools.gui.app.measure.services.load import LoadDataError
+from zcu_tools.gui.app.measure.services.workflow_tab import FormKind
+from zcu_tools.gui.app.measure.writeback import PaneWrite
 from zcu_tools.gui.control_identity import ControlStatus
 from zcu_tools.gui.expected_error import ExpectedError, FailedPreconditionError
 from zcu_tools.gui.session.context_types import CommandOrigin
@@ -160,7 +162,7 @@ class MainWindow(QMainWindow):
         self._ctrl = controller
         self._results_browser: ResultsBrowserWindow | None = None
         self._workflow_mode = False
-        self._workflow_busy = False
+        self._run_leased = False
         self._writable = True
         self._tab_widgets: dict[str, ExpTabWidget] = {}
         self._tab_actions: TabActions = _MainWindowTabActions(self)
@@ -340,7 +342,7 @@ class MainWindow(QMainWindow):
         self._tabs.setTabsClosable(writable)
         self._tabs.setMovable(writable)
         for tab in self._tab_widgets.values():
-            tab.set_writable(writable=writable and not workflow_busy)
+            tab.set_writable(writable=writable)
 
     def _build_status_bar(self) -> QStatusBar:
         """Create the status bar and its selectable message label (``Ready``)."""
@@ -395,7 +397,6 @@ class MainWindow(QMainWindow):
         # Attach before currentChanged projects the displayed cfg diagnostic.
         tab_w.set_writable(
             writable=self._ctrl.control_identity.status().holder == "gui"
-            and not any(s.busy for s in self._ctrl.workflow_control().tabs())
         )
         tab_w.attach(snapshot, self._tab_actions)
         self._tab_widgets[tab_id] = tab_w
@@ -429,12 +430,22 @@ class MainWindow(QMainWindow):
         self._tabs.setCurrentWidget(self._tab_widgets[tab_id])
 
     def select_tab_pane(
-        self, tab_id: str, pane: Literal["run", "analysis", "post_analysis", "data"]
+        self,
+        tab_id: str,
+        pane: Literal["run", "analysis", "post_analysis", "data"] | None,
     ) -> None:
         """Follow an explicit command, including on the already active tab."""
         widget = self._tab_widgets[tab_id]
-        widget.select_pane(pane)
+        if self._workflow_mode:
+            self.toggle_workflows()
+        if pane is not None:
+            widget.select_pane(pane)
         self._tabs.setCurrentWidget(widget)
+
+    def select_workflow_form(self, tab_id: str, form: FormKind) -> None:
+        """Follow an explicit workflow command; see RenderView.select_workflow_form."""
+        self._show_workflows()
+        self._workflow_tabs.select_form(tab_id, form)
 
     def has_tab_widget(self, tab_id: str) -> bool:
         return tab_id in self._tab_widgets
@@ -799,14 +810,12 @@ class MainWindow(QMainWindow):
             self.toggle_workflows()
 
     def _refresh_workflow_lock(self) -> None:
-        busy = any(s.busy for s in self._ctrl.workflow_control().tabs())
-        if busy != self._workflow_busy:
-            self._workflow_busy = busy
+        leased = self._ctrl.has_active_run_lease()
+        if leased != self._run_leased:
+            self._run_leased = leased
             for tab in self._tab_widgets.values():
-                tab.set_writable(writable=self._writable and not busy)
-        self._dialog_registry.set_running(
-            running=self._ctrl.tab_control.get_running_tab_id() is not None or busy
-        )
+                tab.set_writable(writable=self._writable)
+        self._dialog_registry.set_running(running=leased)
 
     def open_results_browser(self) -> None:
         """Show or raise the independent results window without changing session context."""
@@ -1135,7 +1144,9 @@ class MainWindow(QMainWindow):
             logger.warning("apply_tab_writeback: unknown tab_id=%r — ignoring", tab_id)
             return
         try:
-            result = self._ctrl.writeback_control.apply_writeback_for_pane(tab_id, pane)
+            result = self._ctrl.writeback_control.submit_writeback(
+                tab_id, (PaneWrite(pane),)
+            )
         except ExpectedError as error:
             self.show_error_dialog("Writeback failed", str(error))
             return
@@ -1143,9 +1154,11 @@ class MainWindow(QMainWindow):
             logger.exception("Writeback failed: tab_id=%r pane=%r", tab_id, pane)
             self.show_error_dialog("Writeback failed", str(error))
             return
-        applied_ids = result.get("applied_ids", [])
-        if applied_ids:
-            self.show_status_message(f"Writeback applied: {', '.join(applied_ids)}")
+        if result.error is not None:
+            self.show_error_dialog("Writeback failed", result.error)
+        elif result.items:
+            applied_ids = ", ".join(item.id for item in result.items)
+            self.show_status_message(f"Writeback applied: {applied_ids}")
 
     # -- centralized save dispatch (S2) --------------------------
 

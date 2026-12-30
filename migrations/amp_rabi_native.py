@@ -1,4 +1,4 @@
-"""Major-3 Amp Rabi import mapping, independent of new acquisitions."""
+"""Native 3 Amp Rabi declaration, independent of new acquisitions."""
 
 from dataclasses import dataclass
 
@@ -39,7 +39,7 @@ def _restore(data: GroupedLoadData[AmpRabiCfg]) -> _HistoricalResult:
     return _HistoricalResult(gains, signal.z, moments.z)
 
 
-# Historical import validates the original mean and optional moments. It does
+# Reading validates the original mean and optional moments. It does
 # not choose either as a replacement for the other or construct modern shots.
 AMP_RABI_V3 = GroupedAxesSpec(
     variables=(

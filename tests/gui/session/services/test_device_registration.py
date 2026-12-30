@@ -6,10 +6,7 @@ import pytest
 from zcu_tools.device import DeviceManager, FakeDevice, FakeDeviceInfo
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError
-from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
-from zcu_tools.gui.session.adapters.thread_pool_background import (
-    ThreadPoolBackgroundExecutor,
-)
+from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.events import DeviceChangedPayload
 from zcu_tools.gui.session.hardware_gate import RunBlocksHardwareGate
 from zcu_tools.gui.session.operation_handles import OperationHandles
@@ -40,12 +37,12 @@ class DeviceSession:
 
 
 @pytest.fixture
-def session():
+def session(qapp):
     bus = BaseEventBus()
     state = SessionState(SessionEnv(parameters=None, soc=None, soccfg=None))
     gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     handles = OperationHandles()
-    background = ThreadPoolBackgroundExecutor(ManualOwnerScheduler())
+    background = BackgroundRunner()
     progress = ProgressService(DirectProgressTransport())
     registry = DeviceManager()
     service = DeviceService(
@@ -64,7 +61,7 @@ def session():
     try:
         yield DeviceSession(service, registry, state, gate, facts)
     finally:
-        assert background.quiesce(timeout=1.0)
+        assert background.quiesce()
         registry.close_all_devices()
 
 

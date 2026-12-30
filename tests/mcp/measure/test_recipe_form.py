@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 from zcu_tools.cfg_model import (
     ConfigBase,
     ConstWaveformCfg,
@@ -57,7 +57,6 @@ class PrimitiveCfg(ConfigBase):
 
 
 class OverrideInputs(api.RecipeInputs):
-    target: api.SingleTarget
     reuse_tab_id: api.ReuseTabId
     overrides: api.Overrides
 
@@ -102,7 +101,7 @@ def form_owner() -> tuple[TabFormResource, Responder]:
     )
     owner = TabFormResource(
         lambda _ctx: Form(PrimitiveCfg, {}),
-        capture=lambda _aliases: TabFormSources(env),
+        capture=lambda: TabFormSources(env),
         mutation_allowed=lambda: True,
     )
     gui = SyntheticGui()
@@ -115,7 +114,7 @@ def form_owner() -> tuple[TabFormResource, Responder]:
                 raw = params["ops"]
                 assert isinstance(raw, list)
                 changed = owner.apply_draft_ops([_draft_op(op) for op in raw])
-                errors = owner.recipe_ready_errors()
+                errors = owner.view().errors
                 return {
                     "changed": changed,
                     "errors": form_error_rows(errors.messages) if errors else [],
@@ -503,7 +502,7 @@ def test_structured_overrides_cannot_replace_generated_selectors(
                 "overrides": [
                     {
                         "path": ["pulse"],
-                        "value": {"kind": "ref", "name": "Q.drive"},
+                        "value": {"type": "ref", "name": "Q.drive"},
                     }
                 ],
             },
@@ -519,31 +518,18 @@ def test_structured_overrides_cannot_replace_generated_selectors(
 
 
 @pytest.mark.parametrize(
-    ("arguments", "aliases", "opens_tab"),
-    [
-        ({"target": "Q2", "reuse_tab_id": None}, {"qubit": "Q2"}, True),
-        ({"target": "Q2", "reuse_tab_id": "tab-1"}, {"qubit": "Q2"}, False),
-        ({}, {}, True),
-        ({"target": None}, {}, True),
-    ],
+    ("arguments", "opens_tab"),
+    [({}, True), ({"reuse_tab_id": None}, True), ({"reuse_tab_id": "tab-1"}, False)],
 )
-def test_open_tab_named_controls_reset_with_local_target(
-    tmp_path: Path,
-    arguments: dict[str, object],
-    aliases: dict[str, str],
-    opens_tab: bool,
+def test_open_tab_opens_or_reuses_a_tab_and_resets_it(
+    tmp_path: Path, arguments: dict[str, object], opens_tab: bool
 ) -> None:
     class OpenInputs(api.RecipeInputs):
-        target: api.SingleTarget
         reuse_tab_id: api.ReuseTabId
 
-    @api.recipe("synthetic", "Bind a local target and optionally reuse a tab")
+    @api.recipe("synthetic", "Optionally reuse a tab")
     async def synthetic(session: api.RecipeSession, inputs: OpenInputs) -> Report:
-        session.open_tab(
-            "synthetic",
-            target={"qubit": inputs.target, "kept": api.KEEP, "global": None},
-            reuse=inputs.reuse_tab_id,
-        )
+        session.open_tab("synthetic", reuse=inputs.reuse_tab_id)
         return Report(count=1)
 
     client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
@@ -553,61 +539,9 @@ def test_open_tab_named_controls_reset_with_local_target(
         )
         execution.join()
         assert execution.snapshot().status == "completed", execution.snapshot()
-        reset = (
-            {"tab_id": "tab-1", "aliases": aliases} if aliases else {"tab_id": "tab-1"}
-        )
-        assert [p for m, p in client.transport.sent if m == "tab.reset_cfg"] == [reset]
+        resets = [p for m, p in client.transport.sent if m == "tab.reset_cfg"]
+        assert resets == [{"tab_id": "tab-1"}]
         assert sum(m == "tab.new" for m, _p in client.transport.sent) == int(opens_tab)
-    finally:
-        client.context.session.close()
-
-
-@pytest.mark.parametrize(
-    ("target", "aliases"),
-    [
-        (
-            {"qubit1": "Q3", "qubit2": "Q5", "coupler": "C0", "mux": "MUX2"},
-            {"qubit1": "Q3", "qubit2": "Q5", "coupler": "C0", "mux": "MUX2"},
-        ),
-        (
-            {"qubit1": "Q3", "qubit2": None, "mux": "MUX2"},
-            {"qubit1": "Q3", "mux": "MUX2"},
-        ),
-    ],
-)
-def test_open_tab_resets_all_provided_roles_together(
-    tmp_path: Path, target: dict[str, str | None], aliases: dict[str, str]
-) -> None:
-    class RoleTargets(BaseModel):
-        qubit1: str | None = None
-        qubit2: str | None = None
-        coupler: str | None = None
-        mux: str | None = None
-
-    class RoleInputs(api.RecipeInputs):
-        target: RoleTargets
-
-    @api.recipe("synthetic", "Set four local aliases in one Reset")
-    async def synthetic(session: api.RecipeSession, inputs: RoleInputs) -> Report:
-        roles = inputs.target
-        session.open_tab(
-            "synthetic",
-            target={
-                "qubit1": roles.qubit1,
-                "qubit2": roles.qubit2,
-                "coupler": roles.coupler,
-                "mux": roles.mux,
-            },
-        )
-        return Report(count=1)
-
-    client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
-    try:
-        reply = client.run_recipe("synthetic", {"target": target}).data
-        assert reply["status"] == "completed", reply
-        assert [p for m, p in client.transport.sent if m == "tab.reset_cfg"] == [
-            {"tab_id": "tab-1", "aliases": aliases},
-        ]
     finally:
         client.context.session.close()
 
@@ -681,9 +615,7 @@ def test_keep_defaults_are_omittable_but_null_reaches_the_form(tmp_path: Path) -
 
     @api.recipe("synthetic", "Keep omitted fields and apply ordered overrides last")
     async def synthetic(session: api.RecipeSession, inputs: DraftInputs) -> Report:
-        tab = session.open_tab(
-            "synthetic", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
-        )
+        tab = session.open_tab("synthetic", reuse=inputs.reuse_tab_id)
         tab.set("gain", inputs.gain)
         tab.select("pulse", api.KEEP)
         tab.apply_overrides(inputs.overrides)

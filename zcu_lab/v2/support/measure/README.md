@@ -27,7 +27,7 @@
 
 `READOUT_ELEMENTS` 固定 readout 的槽數而非欄位值。由 group 產生 tone 初值時，ADC 取 `$mux.wiring.ro_ch[i]`；直接引用 slot 時保留已存的 ADC。位置不是 ADC 編號，顯示 label 也不是元件身分。`captured_mux_participants` 將 capture 的 `$participants` 依完整 qubit 或 resonator 清單轉為原位索引。缺 alias 或 [AliasTable 判為未綁的值](../../../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)（包含 `[]`）在建立初值時選全部；非空清單內的未綁元素報錯，不用這個 fallback。外群名稱留作 invalid draft，讓操作者可以改正。`mux_tone_initials` 只在建立初值時清空非參與 tone 的指定 drive、pulse 或 sweep 欄位，平常編輯選取不清除草稿。完整 readout 身分與局部 `flux_dev` 不因未參與而省略。參與欄位與 recovery 的預設詳見 [`mux_forms.py`](mux_forms.py)。Recipe 省略值和明填 null 的差別見 [Mux recipe 輸入](../../../recipes/mux-guide.md#choose-inputs)，不要把 recipe 的 KEEP 當成表單預設。
 
-[`mux_readout_seed_metadata`](mux_forms.py) 依選到的 Slot 或 Template 記初值來源。Readout 與 flux 表單共用 [`seed_metadata`](seed_metadata.py)；只把固定常數 fallback 標為未校準，不把 capture 的推導值標為 measured，也不替 ref-only slot 補資料。捕捉時點及保留使用者輸入的規則見 [ADR-0073](../../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)。
+捕捉時點及保留使用者輸入的規則見 [ADR-0073](../../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)。
 
 ## 其他表單初值
 
@@ -35,8 +35,8 @@
 | --- | --- |
 | 選 library 或 template | [`ctx_helpers.source`](ctx_helpers.py) 從固定 capture 選 ref-only `Slot` 或原本的 `Template`，不改 Template 的 seed。 |
 | T1 時間尺度 | [`t1_initial_time`](ctx_helpers.py) 分開普通 T1 與 tone T1 的選源，區分缺值與已存無效值。自然等待不選 tone T1，倍率由 caller 決定。 |
-| Rabi pulse 與掃描上限 | [`rabi_initial_values`](rabi_initial_values.py) 的 `len_rabi_length_stop` 和 `amp_rabi_initial_pulse` 分別推導上限或選 pulse，保留 arb 資產，不 materialize 或寫回校準。各 Form 自己宣告掃描端點；[`qub_probe_gain_seed_metadata`](seed_metadata.py) 標記 Template 的 gain 初值，路徑由 caller 指定。 |
-| 讀出掃描範圍 | [`readout_ranges`](readout_ranges.py) 從 Open／Reset 捕捉的讀出模組決定初值。每個掃描軸預設 31 點。gain 掃 0.5–1.41 倍、保留正負號並截在 [−1, 1]，gain 為 0 或缺 slot 時採 caller 的範圍。ADC 窗掃 ¼–4 倍，缺 slot 時採 0.5–5.0 µs。頻率以讀出模組的頻率為中心，缺 slot 時用 `$resonator.freq`，半寬為 κ；缺 κ 時起訖留空。單軸讀出鏈調參的固定設定取自所選模組；[`chain/ro_optimize/freq_gain`](../../chain/ro_optimize/freq_gain/guide.md) 共用頻率與 gain 初值，固定模組長度，gain 缺初值時用 0.01–1.0 a.u.。表單以 `readout_fallback_seed_metadata` 標記實際採用的常數端點為未校準。共用倍數讓不同調參實驗使用一致的初值；依據為使用者 2026-12-07 裁定。`auto_freq_range`、`auto_gain_range`、`auto_length_range` 共用端點規則但不給點數：頻率半寬為 κ；gain 為 0 或缺 slot 時，gain 改用 0.01–1.0、長度改用 0.5–5.0 µs。 |
+| Rabi pulse 與掃描上限 | [`rabi_initial_values`](rabi_initial_values.py) 的 `len_rabi_length_stop` 和 `amp_rabi_initial_pulse` 分別推導上限或選 pulse，保留 arb 資產，不 materialize 或寫回校準。各 Form 自己宣告掃描端點。 |
+| 讀出掃描範圍 | [`readout_ranges`](readout_ranges.py) 從 Open／Reset 捕捉的讀出模組決定初值。每個掃描軸預設 31 點。gain 掃 0.5–1.41 倍、保留正負號並截在 [−1, 1]，gain 為 0 或缺 slot 時採 caller 的範圍。ADC 窗掃 ¼–4 倍，缺 slot 時採 0.5–5.0 µs。頻率以讀出模組的頻率為中心，缺 slot 時用 `$resonator.freq`，半寬為 κ；缺 κ 時起訖留空。單軸讀出鏈調參的固定設定取自所選模組；[`chain/ro_optimize/freq_gain`](../../chain/ro_optimize/freq_gain/guide.md) 共用頻率與 gain 初值，固定模組長度，gain 缺初值時用 0.01–1.0 a.u.。共用倍數讓不同調參實驗使用一致的初值；依據為使用者 2026-12-07 裁定。`auto_freq_range`、`auto_gain_range`、`auto_length_range` 共用端點規則但不給點數：頻率半寬為 κ；gain 為 0 或缺 slot 時，gain 改用 0.01–1.0、長度改用 0.5–5.0 µs。 |
 | 讀出搜尋起點 | [`auto_initial_values`](readout_ranges.py) 從捕捉的讀出模組填入頻率、gain、ADC 窗三格。gain 為 0 或缺 slot 時三格留空，由粗看選起點。操作者可單獨改起點，不必編輯讀出模組。 |
 | CZ library gate 與掃描範圍 | [CZ gate](cz-gate.md) 依兩個位置檢查 capture，並提供明選的 cosine fallback，以及共同頻率、脈衝長度和振幅倍率的掃描範圍。 |
 

@@ -12,7 +12,7 @@ Each shot plays one readout pulse → demodulates at that same swept RF → inte
 - **Readout › Phase** rotates the transmitted carrier in degrees; it is not the Homophasal circle phase. **Pre-delay** moves the transmitted pulse but not **Trig offset**. Move the trigger by the same amount if the ADC window should stay at the same place on the pulse.
 - **Trig offset** starts at flight time plus `5/(2π·κ)` µs for linewidth κ in MHz, or flight time alone without κ. The pulse starts no shorter than the template and extends to cover the trigger plus **RO length** (template length minus 0.03 µs). If flight time is missing, fill the required trigger and pulse length. Check the ADC window against the arriving pulse.
 - **Post-delay** lets the cavity empty. Start at `5/(2π·κ)` µs; to calibrate this wait, compare herald → nominal Xπ with a longer wait. **Relax delay** is the separate wait after each shot.
-- **Readout RF frequency** starts at the captured center ± 1.5 linewidths. In `linrange` enter Start/Stop; in `center` enter Center and full Span (endpoints Center ± Span/2). Both use Expts and include the endpoints. The `_step` modes use a Step toward the stop, no larger than the span; a partial final step is dropped. For example, 0.3 MHz over 1 MHz stops 0.9 MHz from the start.
+- **Readout RF frequency** starts at the captured center ± 1.5 linewidths. Right-click its heading to choose the fields. Enter Start/Stop, or Center and full Span (endpoints Center ± Span/2). With Expts the sweep includes the endpoints. With Step, enter a Step toward the stop, no larger than the span; a partial final step is dropped. For example, 0.3 MHz over 1 MHz stops 0.9 MHz from the start.
 - Use **Sampling mode › Linear** for a first fit. **Homophasal** keeps the effective endpoints and count but spaces samples in circle phase. Use the prior fitted **Resonance frequency**, **Linewidth (FWHM)** and **Circle phase offset** (rad), not the transmitted pulse phase. If the old calibration is unreliable, return to Linear.
 
 For tab setup, refreshing sources, applying and saving, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
@@ -27,7 +27,7 @@ Analyze fits both quadratures: the center locates the resonance, and FWHM gives 
 
 Run and Load use the same shot totals. Vertical bars show one standard error of the mean, propagated through magnitude or corrected phase with the fit held fixed. The calculation includes I/Q covariance. A missing bar can mean too few shots, missing statistics or an undefined derivative, for example at zero magnitude. The IQ scatter has no bars.
 
-Native Load requires shot totals. Use [offline analysis](../../../../migrations/README.md#窄掃頻譜離線重分析) for older mean-only Native files. Labber exports the mean curve only.
+Native Load requires shot totals. Use the historical checkout for [offline analysis](../../../../migrations/README.md#reanalyze-mean-spectra-offline) for older mean-only Native files. Labber exports the mean curve only.
 
 - **Run** plots `|mean(I + iQ)|` (a.u.) versus acquired absolute RF (MHz). Widen the scan if either flank is clipped. Increase averaging when noise hides the feature.
 - In **Analyze**, leave **Fit mode** at **One pole** for the single-resonance result below. Choose **Two poles** to fit a mixture to the same sweep without running again.

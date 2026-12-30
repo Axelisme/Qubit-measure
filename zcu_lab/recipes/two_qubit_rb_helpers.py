@@ -14,17 +14,12 @@ from zcu_tools.mcp.measure.recipe_api import (
     report_number,
 )
 
-from zcu_lab.recipes.two_qubit_helpers import TwoQubitTarget
 from zcu_lab.v2.support.paired_rb_analysis import RBEstimate
 
 
 class RBRecipeInputs(RecipeInputs):
     """Paired RB scan inputs; overrides apply after the named fields."""
 
-    target: TwoQubitTarget | None = Field(
-        default=None,
-        description="Bind Qubit1, Qubit2, coupler and mux on Open or Defaults; omit or pass null to keep aliases.",
-    )
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     depths: list[Annotated[StrictInt, Field(ge=0)]] | None | Keep = Field(

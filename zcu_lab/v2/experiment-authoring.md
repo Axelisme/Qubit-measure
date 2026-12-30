@@ -129,7 +129,7 @@ Run 才確定的值也屬於 Result。例如 [T2Echo](twotone/time_domain/t2echo
 
 直接建構不驗證。需要立即確認時呼叫 `result.validate()`。[基類存讀](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)會自動呼叫。只有額外規則才覆寫 `validate()`，先呼叫 `super().validate()`。不要在 `__post_init__` 檢查，也不要重寫存讀方法。
 
-陣列名、維度名、順序與單位都是檔案契約，不是圖上的標籤。Labber 另選通道或從 Result 推導，見[匯出規則](../../lib/zcu_tools/experiment/README.md#讀寫明確路徑)。實驗只讀寫 Native major 4。舊格式的宣告和讀取都放在[離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)。依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本) 分別判斷結果和 cfg 是否相容。
+陣列名、維度名、順序與單位都是檔案契約，不是圖上的標籤。Labber 另選通道或從 Result 推導，見[匯出規則](../../lib/zcu_tools/experiment/README.md#讀寫明確路徑)。實驗只讀寫 Native major 4。舊格式的宣告和讀取都放在[離線遷移工具](../../migrations/README.md#choose-a-migration)。依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本) 分別判斷結果和 cfg 是否相容。
 
 [round_zcu.py](../../lib/zcu_tools/experiment/v2/utils/round_zcu.py) 的 `sweep2array` 展開量化座標。
 
@@ -157,11 +157,9 @@ GUI 在 primary、post-analysis 發布前使用 [Measure 的共用摘要轉換](
 
 在 `make_form(ctx)` 用 `source(ctx, path, template)` 選來源，path 可為 module slot 或 library key，支援 `$alias`。
 Helper 查固定 capture 的 `ctx.has(path)`，存在時回保持 reference 的 Slot，既不 copy 也不附加 set。
-缺 capture、key、未設定或懸空 slot、缺或未綁 alias 都回 False，source 原樣回 Template，保留 set 與 seed_metadata。
+缺 capture、key、未設定或懸空 slot、缺或未綁 alias 都回 False，source 原樣回 Template，保留 set。
 路徑語法、其他 alias 解析錯誤與來源故障直接傳出。
 來源可解析但 family 不相容時，由 Form 報錯，不能退回 Template 掩蓋錯誤。
-Metadata 寫在 Template，只有採用它時 Form 才合併 metadata。
-Key 用 Form root-relative canonical path，同路徑以 `Form.with_seed_metadata` 顯式值優先。
 只有 Slot、沒有 Template 時，缺來源的 required 欄位保持 Invalid；nullable 且預設 None 的欄位保持停用且有效。
 
 兩分支共用 set 時，對選出的 node 做一次 `dataclasses.replace`，合併原 set。
@@ -213,7 +211,7 @@ Readout power 的八分支 QND、native tag、指標與 gain 選擇見 [Power gu
 以下軸序與 `DataMeta.dims` 都按 NumPy 索引順序。
 多個陣列的範例見 [Twotone 的 CPMG 與讀出搜尋](twotone/README.md#掃描軸與存檔變數)。共用 `Iteration` 維度的具名陣列見 [JPA Auto optimize](jpa/README.md#auto-optimize-存檔)。
 單音偏壓掃描的軸序見 [One-tone FluxDep](onetone/README.md#fluxdep-存檔)。
-舊 Labber Frequency MHz/Hz、Yoko flux 軸、ADC unit channel 由 [離線 migrations](../../migrations/README.md#legacy-resultdatabase--native-storage) 轉換。
+舊 Labber Frequency MHz/Hz、Yoko flux 軸、ADC unit channel 由歷史版本的 [離線 migrations](../../migrations/README.md#legacy-resultdatabase--native-storage) 轉換。
 Runtime／GUI 僅載入符合 spec 的 native 資料，legacy npz、sidecar 與 Labber 匯出不屬 native 格式。
 
 Bath reset 的 tomography phase 位置見 [Twotone 掃描軸](twotone/README.md#掃描軸與存檔變數)。

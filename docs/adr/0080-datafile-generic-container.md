@@ -13,7 +13,7 @@ date: 2026-10-22
 
 ## 版本與相容規則
 
-**規則。** `format_version` 是容器版本，不是 producer 文件的版本。讀寫入口明示接受 `zcu.container` 的哪個 major，不從 dataset 或 group 的形狀猜測。`/vars/<name>` 從附軸 group 改為 dataset，舊 reader 無法沿原路徑讀取，因此使用新 major。Minor 只在各命名空間內加可選內容。往返保留同 major 的來源 minor、未知的具名陣列／文件／子樹，以及額外根屬性。實驗只收 major 4，容器不轉檔。只有[離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)可以處理舊版，不能向現役實驗查詢舊規格。文件 schema 在文件內定版。入口對照見 [datafile〈Versions〉](../../lib/zcu_tools/datafile/README.md#versions)。
+**規則。** `format_version` 是容器版本，不是 producer 文件的版本。讀寫入口明示接受 `zcu.container` 的哪個 major，不從 dataset 或 group 的形狀猜測。`/vars/<name>` 從附軸 group 改為 dataset，舊 reader 無法沿原路徑讀取，因此使用新 major。Minor 只在各命名空間內加可選內容。往返保留同 major 的來源 minor、未知的具名陣列／文件／子樹，以及額外根屬性。實驗只收 major 4，容器不轉檔。只有[離線遷移工具](../../migrations/README.md#choose-a-migration)可以處理舊版，不能向現役實驗查詢舊規格。文件 schema 在文件內定版。入口對照見 [datafile〈Versions〉](../../lib/zcu_tools/datafile/README.md#versions)。
 
 **依據。** 同 major 的保真規則來自 2026-10-22 的容器設計。使用者 2026-10-24 同意移除未用的 append 入口。使用者 2026-12-29 裁定全面切換至 major 4，以免每個實驗同時維護兩套宣告。
 

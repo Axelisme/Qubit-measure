@@ -2,37 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import JsonValue
 
-from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.core.element import ElementIdentity
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.form import (
     FormDescription,
     FormErrors,
-    FormInput,
-    FormModel,
+    FormPath,
     FormValue,
     FormWritePath,
 )
-
-
-@dataclass(frozen=True)
-class ModuleSelector:
-    """Generator-owned annotation metadata, without environment or state.
-
-    inline_field names the generated content wrapper. specs is the nonempty
-    persistent inline family; ref_specs is its nonempty captured reference
-    subset. source_kind chooses the module/waveform library namespace.
-    """
-
-    inline_field: str
-    specs: tuple[type[ConfigBase], ...]
-    ref_specs: tuple[type[ConfigBase], ...]
-    source_kind: Literal["module", "waveform"]
 
 
 @dataclass(frozen=True)
@@ -40,9 +24,8 @@ class LogicalEdit:
     """One logical field and its exact authored JSON replacement, Expr retained.
 
     A model/container target replaces its entire raw subtree without merging
-    defaults; leaf targets replace only that leaf. Generated selector-bearing
-    containers require the dedicated selection operations instead. Paths in a
-    batch must be nonoverlapping. No old branch is evaluated or converted.
+    defaults; leaf targets replace only that leaf. A field that holds a library
+    reference, or contains one, requires the selection operations instead.
     """
 
     path: FormWritePath
@@ -51,7 +34,7 @@ class LogicalEdit:
 
 @dataclass(frozen=True)
 class LogicalSelection:
-    """Select one active branch at path, without generated wrapper segments.
+    """Select one active branch at path.
 
     select is an exact GUI option label or captured library key. None selects
     the disabled branch when the field supports it.
@@ -63,26 +46,41 @@ class LogicalSelection:
 
 @dataclass(frozen=True)
 class LogicalCommand:
-    """Run the declared command name at path, without generated wrapper segments."""
+    """Run the declared command name at path."""
 
     path: FormWritePath
     command: str
 
 
 type DraftOp = LogicalEdit | LogicalSelection | LogicalCommand
-"""One authored value replacement, option selection, or field command."""
+"""One authored value replacement, option selection, or declared command."""
 
 
 @dataclass(frozen=True)
-class LogicalEditCandidate[F: FormModel]:
-    """Complete detached input candidate and content-change flag, not valid cfg.
+class DraftView:
+    """One detached draft as a user sees it, addressed by draft path.
 
-    input retains the incoming model specialization. changed compares authored
-    content only. Install only in the same host-guarded turn/current input/env.
+    input is the authored JSON with each library reference as its key string.
+    values maps the currently available leaves. errors holds every message, or
+    is None without one.
     """
 
-    input: FormInput[F]
-    changed: bool
+    input: dict[str, JsonValue]
+    values: Mapping[FormPath, FormValue]
+    errors: FormErrors | None
+
+    def input_at(self, path: FormWritePath) -> JsonValue:
+        """Return the authored JSON at path, or None where nothing is authored."""
+        raw: JsonValue = self.input
+        for part in path:
+            match raw, part:
+                case dict() as fields, str() as name:
+                    raw = fields.get(name)
+                case list() as items, int() as index if 0 <= index < len(items):
+                    raw = items[index]
+                case _:
+                    return None
+        return raw
 
 
 @dataclass(frozen=True)
@@ -106,7 +104,7 @@ class LogicalSource:
 
     selector_path locates that ref logically; key is its actual library key.
     source_kind identifies its namespace. spec_path locates the requested value
-    from that persistent Spec root, without generated wrapper names.
+    from that persistent Spec root.
     """
 
     selector_path: FormWritePath
@@ -119,9 +117,9 @@ class LogicalSource:
 class LogicalFieldObservation:
     """One detached logical read from a fixed input/environment.
 
-    description uses logical paths for target and direct children. input_present
-    distinguishes authored missing from explicit null; input is authored JSON,
-    never projection data. value_status distinguishes available (including null),
+    input_present
+    distinguishes authored missing from explicit null; input is the authored JSON
+    as DraftView shows it, never captured data. value_status distinguishes available (including null),
     missing and unavailable; only available has a meaningful ordinary value.
     selector describes only a generated target. source identifies the nearest
     supplying captured ref, or None. readonly means a ref ancestor was crossed,
@@ -148,8 +146,6 @@ type LogicalEditReason = Literal[
     "form_option",
     "ref_ancestor",
     "module_selector",
-    "library_key",
-    "module_state",
     "form_structure",
     "form_source",
     "readonly",
@@ -157,13 +153,13 @@ type LogicalEditReason = Literal[
 
 
 class LogicalEditError(InvalidInputError):
-    """Rejected logical mutation; no prefix of a batch has been installed.
+    """Rejected logical mutation; an ordered list keeps the ops before it.
 
-    reason_code classifies path/option/ref ancestry/selector/key/state/structure/source
-    admission. path is the full request; edit_index is its original zero-based
-    batch index, or None for selector operations. selector_path identifies the
-    blocking selector, or None. available_keys is None when irrelevant; an empty
-    tuple means an actual empty menu. message is diagnostic only.
+    reason_code classifies path/option/ref ancestry/selector/structure/source
+    admission. path is the full request; edit_index is the refused op's
+    zero-based index in its ordered list, whatever its action, or None outside a
+    list. selector_path identifies the blocking selector, or None. message is
+    diagnostic only.
     """
 
     def __init__(
@@ -174,25 +170,27 @@ class LogicalEditError(InvalidInputError):
         path: FormWritePath,
         edit_index: int | None = None,
         selector_path: FormWritePath | None = None,
-        available_keys: tuple[str, ...] | None = None,
     ) -> None:
         """Store the structured rejection and diagnostic message."""
         super().__init__(message, reason_code=reason_code)
         self.path = path
         self.edit_index = edit_index
         self.selector_path = selector_path
-        self.available_keys = available_keys
         self._reason: LogicalEditReason = reason_code
 
-    def at_op(self, index: int, path: FormWritePath) -> LogicalEditError:
-        """Copy the rejection details and identify the failing op and request."""
+    def at_op(self, index: int, path: FormWritePath, count: int) -> LogicalEditError:
+        """Copy the rejection as op index of an ordered list of count ops.
+
+        The message also tells how many ops were applied before it and how many
+        after it never ran.
+        """
         return LogicalEditError(
-            f"ops[{index}] at {path!r}: {self}",
+            f"ops[{index}] at {path!r}: {self} "
+            f"({index} earlier applied, {count - index - 1} later not run)",
             reason_code=self._reason,
             path=path,
             edit_index=index,
             selector_path=self.selector_path,
-            available_keys=self.available_keys,
         )
 
 

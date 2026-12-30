@@ -16,7 +16,7 @@ from zcu_tools.gui.form import (
     FormModel,
     FormState,
 )
-from zcu_tools.gui.form_adapter import DraftOp, logical_paths, prepare_ops
+from zcu_tools.gui.form_adapter import DraftOp, apply_ops, shown_errors
 
 
 class TunablesHost[F: FormModel, C]:
@@ -143,7 +143,8 @@ class TunablesHost[F: FormModel, C]:
         """Apply logical ops to the current shared draft and submit complete input.
 
         Existing parsed GUI draft values participate in the submitted batch.
-        Structural/source write errors propagate. Model-invalid input remains
+        The first structural/source refusal raises LogicalEditError, keeps the
+        ops before it in the draft and submits nothing. Model-invalid input remains
         in the draft and returns FormErrors; accepted input/base are unchanged.
         Native failures propagate without retry. Success updates accepted input
         and resets draft base. There is no external-edit draft preservation or
@@ -151,14 +152,10 @@ class TunablesHost[F: FormModel, C]:
         Pending acceptance raises RuntimeError before any draft write.
         """
         self._accepted_engine()
-        candidate = prepare_ops(self.state.input, batch, self._env)
-        if candidate.changed:
-            self.state.install_input(candidate.input)
+        apply_ops(self.state, batch, self._env)
         result = self.apply(actor=actor)
         if isinstance(result, FormErrors):
-            return FormErrors(
-                logical_paths(self.state.input, result.messages, self._env)
-            )
+            return shown_errors(self.state.input, result)
         return result
 
     def discard(self) -> None:

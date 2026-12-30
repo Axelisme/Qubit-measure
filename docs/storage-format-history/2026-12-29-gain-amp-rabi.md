@@ -20,4 +20,4 @@
 
 - 舊檔只有 `data` 時，用 [Amp Rabi CSV 匯出](../../migrations/README.md#amp-rabi-mean-only-csv-export)另存 gain、平均 I、平均 Q。不能用平均還原發數、二階總和或 shot SEM。Tag 為 `TimeDomain/amp_rabi` 的檔案不在此匯出範圍。
 - 舊檔也有 `iq_moments` 時，保留原檔。若要另存新格式，先核對 gain 座標、原欄序、IQ 校正和兩份平均的一致性，再明定浮點容差並驗證新 Load。證據不足不轉換。
-- 歷史 Labber 匯入仍用[原 major 3 對照](../../migrations/amp_rabi_native.py)，不依現行 Result 猜欄位，也不產生 major 4 檔。
+- 離線讀取 major 3 時用[原版面對照](../../migrations/amp_rabi_native.py)，不依現行 Result 猜欄位，也不產生 major 4 檔。

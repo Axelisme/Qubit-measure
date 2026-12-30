@@ -30,7 +30,7 @@ def source(ctx: FormContext, path: str, template: Template) -> Slot | Template:
     ctx is the fixed Open/Reset capture. path names a module slot or library
     root and may contain a captured $alias. When ctx.has(path) is True, return
     Slot(path) as a reference, without copying or adding set overrides.
-    Otherwise return template unchanged, with its authored set and seed_metadata.
+    Otherwise return template unchanged, with its authored set.
     Invalid path syntax and source failures propagate from ctx.has. A resolved
     but incompatible module family still raises when consumed by Form.
     No sources are refreshed, materialized or changed.

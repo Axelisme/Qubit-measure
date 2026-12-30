@@ -89,8 +89,8 @@ def test_open_entry_captures_global_parameters_library_aliases_and_storage(
 
     assert capture.value("$driver.rate") == 4300.0
     assert capture.target is not None and capture.target.point is None
-    assert context.capture_storage(capture).point is None
-    assert context.capture_storage(capture).result_path == rich_entry.result_path
+    assert capture.capture_storage().point is None
+    assert capture.capture_storage().result_path == rich_entry.result_path
     assert context.current_point_label() is None
     assert context.get_session_env().active_label is None
     assert context.get_session_env().readiness.value == "global"
@@ -147,7 +147,7 @@ def test_point_and_global_switch_whole_sets_before_publishing_and_keep_captures(
         assert capture_focus(context).library.waveform_keys() == ("Q1.base",)
         assert global_capture.value("Q1.rate") == 4300.0
         assert local_capture.value("Q2.rate") == 5200.0
-        assert context.capture_storage(local_capture).point == "local"
+        assert local_capture.capture_storage().point == "local"
         assert state.version.get("context") == 3
         assert seen == [
             ("global", None, (rich_entry.result_path,) * 3),
@@ -402,68 +402,6 @@ def test_current_alias_captures_follow_point_and_rows_but_prior_capture_stays_fi
     assert second.alias_names() == {"driver": "Q2", "sense": "R2"}
     assert second.capture_storage().point == "second"
     assert first.capture_storage().point == "first"
-
-
-def test_one_run_target_resolves_dependencies_without_changing_global_rows_or_version(
-    rich_entry: ResultEntry,
-) -> None:
-    state = SessionState(SessionEnv(parameters=None, soc=None, soccfg=None))
-    context = ContextService(
-        state,
-        BaseEventBus(),
-        bind_assets=ArbWaveformDatabase.info_at,
-    )
-    context.install_entry(rich_entry)
-    context.new_point(_new_request("first"))
-    context.apply_aliases(
-        {"driver": "", "sense": "$driver.sense"},
-        point=context.current_point_label(),
-    )
-    before = context.get_aliases(point=context.current_point_label())
-    version = state.version.snapshot()
-    temporary = context.read_context(
-        aliases={"driver": "Q2"}, point=context.current_point_label()
-    )
-    assert temporary is not None
-    assert temporary.value("$driver.rate") == 5100.0
-    assert temporary.alias_names() == {"driver": "Q2", "sense": "R2"}
-    assert context.get_aliases(point=context.current_point_label()) == before
-    assert state.version.snapshot() == version
-    current = capture_focus(context)
-    assert current is not None
-    assert current.alias_names() == {}
-    context.apply_aliases(
-        {"driver": "Q1", "sense": "$driver.sense"},
-        point=context.current_point_label(),
-    )
-    assert temporary.value("$driver.rate") == 5100.0
-
-
-@pytest.mark.parametrize("target", ["", "missing"])
-def test_bad_one_run_target_keeps_the_global_table(
-    context: ContextService,
-    rich_entry: ResultEntry,
-    target: str,
-) -> None:
-    context.install_entry(rich_entry)
-    context.new_point(_new_request("first"))
-    before = context.get_aliases(point=context.current_point_label())
-    with pytest.raises((InvalidInputError, RoleResolutionError)):
-        context.read_context(
-            aliases={"driver": target}, point=context.current_point_label()
-        ).value("$driver.rate")
-    assert context.get_aliases(point=context.current_point_label()) == before
-
-
-def test_temporary_aliases_require_parameter_context(
-    context: ContextService,
-    rich_entry: ResultEntry,
-) -> None:
-    with pytest.raises(FailedPreconditionError) as caught:
-        context.read_context(
-            aliases={"driver": "Q1"}, point=context.current_point_label()
-        )
-    assert caught.value.reason_code == "no_context"
 
 
 def test_parameter_write_preserves_global_aliases(

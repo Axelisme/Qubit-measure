@@ -23,7 +23,8 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
-from zcu_tools.gui.app.measure.writeback import WritebackEdit
+from zcu_tools.gui.app.measure.writeback import PaneWrite
+from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.session.context_types import CommandOrigin, PointCreateRequest
 from zcu_tools.gui.session.parameter_capture import capture_parameters
 from zcu_tools.resources.entry import AcceptedWrite
@@ -74,38 +75,28 @@ def assert_rejected_write_preserves_context(fx, sock, tab, value):
         tab, "analysis", "param-1", proposed_value=value
     )
     captured = capture_focus(context)
-    storage = context.capture_storage(captured)
+    storage = captured.capture_storage()
     before_context = call(sock, "context.snapshot", {})
     assert before_context["ok"], before_context
     before_point = captured.document()
     before_events = storage.ledger.events()
-    before_version = control.get_context_version()
     before_versions = fx.state.version.snapshot()
     for operation in (
         lambda: AcceptedWrite.model_validate(
             {"path": "general.ext.value", "value": value}
         ),
         lambda: control.get_writeback_values_for_pane(tab, "analysis"),
-        lambda: control.apply_writeback_for_pane(
-            tab, "analysis", item_ids=("param-1",)
-        ),
-        lambda: control.write_writeback_for_pane(
-            tab, "analysis", (WritebackEdit(session_id="param-1"),)
-        ),
+        lambda: control.submit_writeback(tab, [PaneWrite("analysis", ("param-1",))]),
     ):
-        with pytest.raises(ValidationError) as rejected:
+        with pytest.raises((ValidationError, InvalidInputError), match="value"):
             operation()
-        assert [(error["loc"], error["type"]) for error in rejected.value.errors()] == [
-            (("value",), "value_error")
-        ]
         assert call(sock, "context.snapshot", {}) == before_context
         current = capture_focus(context)
         assert current.document() == before_point
         assert current.target == captured.target
         assert current.alias_names() == captured.alias_names()
         assert current.aliases == captured.aliases
-        assert context.capture_storage(current).ledger.events() == before_events
-        assert control.get_context_version() == before_version
+        assert current.capture_storage().ledger.events() == before_events
         assert fx.state.version.snapshot() == before_versions
 
 
@@ -178,20 +169,24 @@ def test_complete_md_values_survive_preview_and_write_socket(
             assert item["proposed"] == wire_after
             assert call(sock, "tab.snapshot", {"tab_id": tab})["ok"]
             assert call(sock, "context.snapshot", {})["ok"]
-            written = call(
-                sock, "tab.writeback_write", {**params, "write": [{"id": "param-1"}]}
-            )
+            written = call(sock, "tab.writeback_apply", params)
             assert written["ok"], written
             assert written["result"] == {
-                "written": [
+                "status": "completed",
+                "items": [
                     {
+                        "subtab_id": "analysis",
                         "id": "param-1",
                         "kind": "parameter",
                         "target": "general.ext.value",
-                        "before": wire_before,
-                        "after": wire_after,
+                        "value": wire_after,
+                        "destination": {
+                            "entry_name": target.entry_name,
+                            "point": target.point,
+                        },
                     }
-                ]
+                ],
+                "error": None,
             }
         else:
             for invalid in (before, after):
@@ -281,7 +276,6 @@ def test_module_draft_ops_use_spec_paths_and_edit_the_shared_proposal(module_fix
         draft = call(sock, "draft.read", address)
         assert draft["ok"], draft
         assert draft["result"]["input"]["waveform"] == MODULE_PROPOSAL_WAVEFORM
-        assert "diagnostics" not in draft["result"]
 
         direct = call(
             sock,
@@ -378,21 +372,11 @@ def test_module_draft_validation_and_applied_state(module_fixture):
         assert rejected["error"]["reason"] == "form_path"
         assert rejected["error"]["data"]["form_path"] == legacy_path
         assert "ops[1]" in rejected["error"]["message"]
-        assert call(sock, "draft.read", address) == root
-
-        repaired = call(
-            sock,
-            "draft.edit",
-            {
-                **address,
-                "ops": [
-                    {"path": ["waveform", "length"], "value": 0.31},
-                ],
-            },
-        )
-        assert repaired["ok"], repaired
+        kept = call(sock, "draft.read", address)["result"]
+        assert kept["input"]["waveform"]["length"] == 0.31
+        assert kept["errors"] == []
         pane = {"tab_id": tab, "subtab_id": "analysis"}
-        written = call(sock, "tab.writeback_write", {**pane, "write": [{"id": "ml-1"}]})
+        written = call(sock, "tab.writeback_apply", pane)
         assert written["ok"], written
         assert fx.ctrl.writeback_control.get_writeback_applied_for_pane(
             tab, "analysis"
@@ -458,23 +442,11 @@ def test_parameter_draft_has_only_one_editable_value(module_fixture):
         assert rejected["error"]["reason"] == "form_path"
         assert rejected["error"]["data"]["form_path"] == path
         assert "ops[1]" in rejected["error"]["message"]
-        assert call(sock, "draft.read", address) == root
-        edited = call(
-            sock, "draft.edit", {**address, "ops": [{"path": [], "value": 0.42}]}
-        )
-        assert edited["ok"], edited
-        assert edited["result"] == {"changed": True, "errors": []}
-        written = call(
-            sock,
-            "tab.writeback_write",
-            {
-                "tab_id": tab,
-                "subtab_id": "analysis",
-                "write": [{"id": "param-1"}],
-            },
-        )
+        assert "1 earlier applied, 0 later not run" in rejected["error"]["message"]
+        assert call(sock, "draft.read", address)["result"]["input"] == 0.42
+        written = call(sock, "tab.writeback_apply", {"tab_id": tab})
         assert written["ok"], written
-        assert written["result"]["written"][0]["after"] == 0.42
+        assert written["result"]["items"][0]["value"] == 0.42
 
         fx.ctrl.control_identity.reclaim_local()
         denied = call(
@@ -495,15 +467,8 @@ def _asset_and_record_proposals(
     ]
 
 
-@pytest.mark.parametrize(
-    ("item_id", "payload"),
-    [
-        ("record-1", {"quality": 0.8}),
-        ("arb-1", {"sample_count": 3, "duration_us": 0.75, "peak_abs": 0.5}),
-    ],
-)
-def test_record_and_arb_draft_items_are_readonly(module_fixture, item_id, payload):
-    fx = module_fixture
+def _asset_and_record_tab(fx, sock) -> str:
+    """Open and analyze a tab that proposes one arb asset and one record."""
     name = "synthetic/asset_and_record_writeback"
     fx.registry.register(
         name,
@@ -520,8 +485,39 @@ def test_record_and_arb_draft_items_are_readonly(module_fixture, item_id, payloa
             post_analysis=None,
         ),
     )
+    return _analyzed_module_tab(fx, sock, name)
+
+
+def test_write_that_stops_partway_lists_only_confirmed_items(module_fixture):
+    fx = module_fixture
     with open_client(fx.service.port) as sock:
-        tab = _analyzed_module_tab(fx, sock, name)
+        tab = _asset_and_record_tab(fx, sock)
+        stage = {
+            "subtab_id": "analysis",
+            "ids": ["arb-1", "record-1"],
+            "edits": [{"id": "record-1", "target": "bad/name"}],
+        }
+        reply = call(sock, "tab.writeback_apply", {"tab_id": tab, "stages": [stage]})
+        assert reply["ok"], reply
+        assert reply["result"]["status"] == "failed"
+        assert [item["id"] for item in reply["result"]["items"]] == ["arb-1"]
+        assert "bad/name" in reply["result"]["error"]
+        again = {"subtab_id": "analysis", "ids": ["arb-1"]}
+        stored = call(sock, "tab.writeback_apply", {"tab_id": tab, "stages": [again]})
+    assert stored["result"]["items"][0]["value"]["status"] == "existing"
+
+
+@pytest.mark.parametrize(
+    ("item_id", "payload"),
+    [
+        ("record-1", {"quality": 0.8}),
+        ("arb-1", {"sample_count": 3, "duration_us": 0.75, "peak_abs": 0.5}),
+    ],
+)
+def test_record_and_arb_draft_items_are_readonly(module_fixture, item_id, payload):
+    fx = module_fixture
+    with open_client(fx.service.port) as sock:
+        tab = _asset_and_record_tab(fx, sock)
         address = {
             "target": {
                 "kind": "writeback",
@@ -556,28 +552,23 @@ def test_apply_writeback_tool_writes_module_proposal_by_id(
     _, invoke = mcp_client(module_fixture.service.port, tmp_path, request=request)
     invoke("connect", {"port": module_fixture.service.port})
     receipt = invoke("apply_writeback", {"tab": tab})
-    assert receipt["status"] == "finished", receipt
+    assert receipt["status"] == "completed", receipt
     library = capture_focus(module_fixture.ctrl.context_control).library
     assert library.module_spec(MODULE_PROPOSAL_TARGET) == _stored_pulse(gain=0.3)
 
 
-@pytest.mark.parametrize("submission", ["write", "accept"])
-def test_writeback_submission_applies_ordered_spec_ops(module_fixture, submission):
+def test_writeback_apply_runs_ordered_spec_ops_before_writing(module_fixture):
     fx = module_fixture
     with open_client(fx.service.port) as sock:
         tab = _analyzed_module_tab(fx, sock)
 
         def submit(ops):
-            row = {"id": "ml-1", "edits": ops}
-            pane = {"subtab_id": "analysis"}
-            if submission == "write":
-                return call(
-                    sock, "tab.writeback_write", {"tab_id": tab, **pane, "write": [row]}
-                )
-            stage = {**pane, "ids": ["ml-1"], "edits": [row]}
-            return call(
-                sock, "tab.writeback_accept", {"tab_id": tab, "stages": [stage]}
-            )
+            stage = {
+                "subtab_id": "analysis",
+                "ids": ["ml-1"],
+                "edits": [{"id": "ml-1", "edits": ops}],
+            }
+            return call(sock, "tab.writeback_apply", {"tab_id": tab, "stages": [stage]})
 
         wrote = submit(
             [
@@ -598,11 +589,13 @@ def test_writeback_submission_applies_ordered_spec_ops(module_fixture, submissio
         assert submit([{"path": error["path"], "value": 0.21}])["ok"]
 
         path = ["waveform", "module", "length"]
-        rejected = submit([{"path": path, "value": 0.42}])
+        rejected = submit(
+            [{"path": error["path"], "value": 0.42}, {"path": path, "value": 0.42}]
+        )
         assert not rejected["ok"], rejected
         assert rejected["error"]["reason"] == "form_path"
         assert rejected["error"]["data"]["form_path"] == path
-        assert "ops[0]" in rejected["error"]["message"]
+        assert "ops[1]" in rejected["error"]["message"]
         assert (
             capture_focus(fx.ctrl.context_control).library.module_spec(
                 MODULE_PROPOSAL_TARGET
@@ -637,14 +630,15 @@ def test_arb_writeback_preview_and_mcp_apply_by_asset_key(
     _, invoke = mcp_client(fx.service.port, tmp_path, request=request)
     invoke("connect", {"port": fx.service.port})
     receipt = invoke("apply_writeback", {"tab": tab, "items": [ARB_PROPOSAL_KEY]})
-    assert receipt["status"] == "finished", receipt
-    (written,) = receipt["completed"][0]["written"]
+    assert receipt["status"] == "completed", receipt
+    (written,) = receipt["items"]
     assert written == {
+        "subtab_id": "analysis",
         "id": "arb-1",
         "kind": "arb_asset",
         "target": f"arb_waveforms/{ARB_PROPOSAL_KEY}",
-        "before": "absent",
-        "after": {"status": "created", "sample_count": 3, "duration_us": 0.75},
+        "value": {"status": "created", "sample_count": 3, "duration_us": 0.75},
+        "destination": {"entry_name": "fake_qubit", "point": "ctx001"},
     }
 
 
@@ -693,16 +687,19 @@ def test_live_preview_and_explicit_apply_preserve_other_gui_selection(
         assert call(sock, "tab.snapshot", {"tab_id": tab})["ok"]
         assert call(sock, "context.snapshot", {})["ok"]
         params = {"tab_id": tab, "subtab_id": "analysis"}
+
+        def write(ids, *edits):
+            stage = {"subtab_id": "analysis", "ids": ids, "edits": list(edits)}
+            return call(sock, "tab.writeback_apply", {"tab_id": tab, "stages": [stage]})
+
         before = call(sock, "tab.writeback_preview", params)
         assert before["ok"]
         assert [
             (item["current"], item["proposed"]) for item in before["result"]["items"]
         ] == [(1.0, 11.0), (2.0, 22.0)]
-        applied = call(
-            sock, "tab.writeback_write", {**params, "write": [{"id": "param-1"}]}
-        )
+        applied = write(["param-1"])
         assert applied["ok"]
-        assert [item["id"] for item in applied["result"]["written"]] == ["param-1"]
+        assert [item["id"] for item in applied["result"]["items"]] == ["param-1"]
         assert (
             capture_focus(context).lookup("general.ext.a").value == 11.0
             and capture_focus(context).lookup("general.ext.b").value == 2.0
@@ -718,13 +715,10 @@ def test_live_preview_and_explicit_apply_preserve_other_gui_selection(
         }
         assert call(sock, "tab.snapshot", {"tab_id": tab})["ok"]
         assert call(sock, "context.snapshot", {})["ok"]
-        failed = call(
-            sock,
-            "tab.writeback_write",
-            {
-                **params,
-                "write": [{"id": "param-2", "value": 33.0}, {"id": "missing"}],
-            },
+        failed = write(
+            ["param-1", "param-2"],
+            {"id": "param-2", "value": 33.0},
+            {"id": "param-1", "edits": [{"path": ["gain"], "value": 1}]},
         )
         assert failed["ok"] is False
         assert failed["error"]["code"] == "invalid_params"
@@ -734,26 +728,10 @@ def test_live_preview_and_explicit_apply_preserve_other_gui_selection(
         assert all(item["selected"] for item in retained["items"])
         assert call(sock, "tab.snapshot", {"tab_id": tab})["ok"]
         assert call(sock, "context.snapshot", {})["ok"]
-        written = call(
-            sock,
-            "tab.writeback_write",
-            {
-                **params,
-                "write": [{"id": "param-2"}],
-            },
-        )
+        written = write(["param-2"])
         assert written["ok"], written
-        assert written["result"] == {
-            "written": [
-                {
-                    "id": "param-2",
-                    "kind": "parameter",
-                    "target": "general.ext.b",
-                    "before": 2.0,
-                    "after": 33.0,
-                }
-            ]
-        }
+        (row,) = written["result"]["items"]
+        assert (row["target"], row["value"]) == ("general.ext.b", 33.0)
         assert (
             capture_focus(context).lookup("general.ext.a").value == 11.0
             and capture_focus(context).lookup("general.ext.b").value == 33.0

@@ -493,21 +493,15 @@ def test_missing_names_are_diagnosed_only_when_used(tmp_path: Path) -> None:
         capture.value("$flux_dev.rate")
 
 
-def test_temporary_capture_and_historical_storage_stay_fixed(tmp_path: Path) -> None:
-    """Regression guard: temporary overrides and capture isolation already work."""
+def test_capture_and_its_storage_stay_fixed_across_entries(tmp_path: Path) -> None:
     context = service()
     entry = entry_at(tmp_path, "one")
     context.install_entry(entry)
     context.use_point("first")
     context.apply_aliases(AUTHORED, point=context.current_point_label())
     capture = capture_focus(context)
-    storage = context.capture_storage(capture)
-    temporary = context.read_context(
-        aliases={"driver": "R1"}, point=context.current_point_label()
-    )
-    assert temporary.value("$driver.rate") == 6500.0
-    assert context.get_aliases(point=context.current_point_label()) == AUTHORED
+    storage = capture.capture_storage()
     context.install_entry(entry_at(tmp_path, "two"))
     assert capture.value("$driver.rate") == 4300.0
-    assert context.capture_storage(capture) == storage
+    assert capture.capture_storage() == storage
     assert storage.entry_name == entry.result_path.name

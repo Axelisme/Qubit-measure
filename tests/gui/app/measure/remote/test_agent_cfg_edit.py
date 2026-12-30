@@ -174,10 +174,10 @@ def test_cfg_edit_requires_authentication(tmp_path, qapp):
         )["result"]
         rejected = call(
             unauthorized,
-            "tab.edit_cfg",
+            "draft.edit",
             {
-                "tab_id": tab_id,
-                "edits": [{"path": ["gain"], "value": 0.25}],
+                "target": {"kind": "tab", "tab_id": tab_id},
+                "ops": [{"path": ["gain"], "value": 0.25}],
             },
         )
         assert rejected["error"]["code"] == "unauthorized"
@@ -247,25 +247,15 @@ def test_reply_encoding_failure_does_not_roll_back_the_cfg_publication(tmp_path,
     fixture.start()
     sock = open_client(fixture.service.port)
     try:
-        call(
-            sock,
-            "draft.read",
-            {"target": {"kind": "tab", "tab_id": tab_id}},
-        )["result"]
         text = "x" * (4 * 1024 * 1024)
-        # The read helper switches to nonblocking; a large request needs sendall
-        # to wait for the server's reader thread before pumping owner events.
-        sock.settimeout(30.0)
+        owner.write({("text",): text})
+        notices: list[str] = []
+        owner.subscribe(lambda: notices.append("changed"))
         rejected_reply = call(
-            sock,
-            "tab.edit_cfg",
-            {
-                "tab_id": tab_id,
-                "edits": [{"path": ["text"], "value": text}],
-            },
-            timeout_s=30.0,
+            sock, "tab.refresh_sources", {"tab_id": tab_id}, timeout_s=30.0
         )
         assert rejected_reply["error"]["reason"] == "response_encoding_failed"
+        assert notices == ["changed"]
         assert owner.input.data["text"] == text
         assert owner.accept().values["text"] == text
 
@@ -273,36 +263,6 @@ def test_reply_encoding_failure_does_not_roll_back_the_cfg_publication(tmp_path,
     finally:
         sock.close()
         fixture.stop()
-
-
-def test_edit_error_identifies_failed_path_and_index_without_committing(live_tab):
-    fixture, tab_id = live_tab
-    sock = open_client(fixture.service.port)
-    try:
-        before = call(
-            sock, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}}
-        )["result"]
-        reply = call(
-            sock,
-            "tab.edit_cfg",
-            {
-                "tab_id": tab_id,
-                "edits": [
-                    {"path": ["gain"], "value": 0.25},
-                    {"path": ["missing"], "value": 1},
-                ],
-            },
-        )
-        assert reply["error"]["code"] == "invalid_params"
-        assert reply["error"]["reason"] == "form_errors"
-        assert (
-            call(sock, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}})[
-                "result"
-            ]
-            == before
-        )
-    finally:
-        sock.close()
 
 
 def test_holder_edits_resets_and_runs_current_cfg_without_ref(live_tab):
@@ -320,11 +280,14 @@ def test_holder_edits_resets_and_runs_current_cfg_without_ref(live_tab):
             assert observed["ok"], observed
         edited = call(
             sock,
-            "tab.edit_cfg",
-            {"tab_id": tab_id, "edits": [{"path": ["gain"], "value": 0.75}]},
+            "draft.edit",
+            {
+                "target": {"kind": "tab", "tab_id": tab_id},
+                "ops": [{"path": ["gain"], "value": 0.75}],
+            },
         )
         assert edited["ok"], edited
-        assert edited["result"]["input"]["gain"] == 0.75
+        assert edited["result"] == {"changed": True, "errors": []}
         reset = call(sock, "tab.reset_cfg", {"tab_id": tab_id})
         assert reset["ok"], reset
         assert reset["result"]["input"]["gain"] != 0.75

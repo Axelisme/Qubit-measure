@@ -36,9 +36,9 @@ Recipe 透過 GUI owner 操作。Workflow 在 Measure 宿主持有的[同一次 
 
 **規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)；需要向 agent 補問輸入時走 [Ask 的輸入題](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)，不同於 [Recipe 因缺參結束](../../lib/zcu_tools/mcp/measure/execution.md#取消與缺參)。
 
-Recipe 輸入由作者宣告。Framework 用作者的 pydantic `BaseModel` 驗證輸入，拒絕時才把它的 JSON schema 回給 agent，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`target`、`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把開窗、重用或覆寫的選擇變成 framework 政策。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/execution.md#共用輸入與自訂步驟)。
+Recipe 輸入由作者宣告。Framework 用作者的 pydantic `BaseModel` 驗證輸入，拒絕時才把它的 JSON schema 回給 agent，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把重用或覆寫的選擇變成 framework 政策。Recipe 不收換 qubit 的輸入，理由見 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/execution.md#共用輸入與自訂步驟)。
 
-**依據。** 使用者 2026-10-12 裁定[誰選交接點](../discussions/2026-10-12-agent-interface-layers.md#討論中使用者的判斷與修正)，2026-10-21 裁定[作者慣例與實驗無關的驅動分開](../discussions/2026-10-21-recipe-interface-redesign.md)，2026-11-20 確認[自行宣告 overrides](../discussions/2026-11-20-logical-cfg-paths-and-overrides.md)與 [target、reuse_tab_id](../discussions/2026-11-20-two-qubit-recipes.md)。
+**依據。** 使用者 2026-10-12 裁定[誰選交接點](../discussions/2026-10-12-agent-interface-layers.md#討論中使用者的判斷與修正)，2026-10-21 裁定[作者慣例與實驗無關的驅動分開](../discussions/2026-10-21-recipe-interface-redesign.md)，2026-11-20 確認[自行宣告 overrides](../discussions/2026-11-20-logical-cfg-paths-and-overrides.md)與 [reuse_tab_id](../discussions/2026-11-20-two-qubit-recipes.md)。同一討論確認的 `target` 由使用者 2026-12-29 裁定移除。
 
 ### 用路徑執行 recipe
 
@@ -78,7 +78,7 @@ Recipe 輸入由作者宣告。Framework 用作者的 pydantic `BaseModel` 驗�
 
 ### Agent 編輯規則
 
-**規則。** Agent 改作用中的 `parameters.yaml`、`library.yaml`、`aliases.yaml` 這三份持久文件時，直接編輯檔案，再呼叫 `context.reload(path, expected_revision)`。作用中的三份文件由 GUI 目前開啟的 entry 決定。Entry 是用 `entry.new` 或 `entry.open` 開啟的工作區，有一組 global 檔案，也可以有多個工作點（point）。未選 point 時用 global 檔案，選了 point 之後整組換成該 point 的檔案。`expected_revision` 是編輯前已安裝的 revision，可以從 `entry.info` 或 `status` 讀到。Reload 會改變 GUI 已安裝的內容，所以 agent 必須是 holder，即目前持有 GUI 控制權的一方，見 [[0070]]。RPC 沒有這三份文件的寫入方法。檔案裡引用既有條目時寫 library key 字串，用 inline 時寫 Spec 內容本身，不寫 GUI 表單的選項或包裝層。
+**規則。** Agent 改作用中的 `parameters.yaml`、`library.yaml`、`aliases.yaml` 這三份持久文件時，直接編輯檔案，再呼叫 `context.reload(path, expected_revision)`。作用中的三份文件由 GUI 目前開啟的 entry 決定。Entry 是用 `entry.new` 或 `entry.open` 開啟的工作區，有一組 global 檔案，也可以有多個工作點（point）。未選 point 時用 global 檔案，選了 point 之後整組換成該 point 的檔案。`expected_revision` 是編輯前已安裝的 revision，可以從 `entry.info` 或 `status` 讀到。Reload 會改變 GUI 已安裝的內容，所以 agent 必須是 holder，即目前持有 GUI 控制權的一方，見 [[0070]]。RPC 沒有這三份文件的寫入方法。檔案裡引用既有條目時寫 library key 字串，用 inline 時寫 Spec 內容本身，不寫 GUI 表單內部的 `{"type": "ref", "name": ...}`。
 
 新建 library 條目時，agent 先用 `context.ml_list_roles` 選範本，再呼叫唯讀的 `context.ml_render_role(role_id)`。回覆包含存檔形狀的內容、建議的 library key，以及還缺的欄位。Agent 補齊欄位，把內容寫進 `library.yaml`，再 reload。
 
@@ -107,19 +107,21 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 **規則。** 全 repo 的 agent 草稿讀寫採同一長期規則。Agent 讀寫 Measure tab cfg、workflow plan／tunables 與單一寫回項目，用 `draft_read`、`draft_describe`、`draft_edit`。以帶 kind 的物件指定草稿，避免用一組可省略的參數猜是哪一種。草稿由 GUI 持有，不為它另做持久檔、revision 與人機寫入衝突協定。
 
-路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；可寫選項與格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/operations.md#workflow-tools)及[分析與寫回](../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
+路徑及回覆的 `input` 用草稿自己的資料形狀，地址規則見 [ADR-0079〈一個欄位一個地址〉](0079-form-field-transitions.md#一個欄位一個地址)。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；可寫選項與格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/operations.md#workflow-tools)及[分析與寫回](../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
 
-Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，帶的編輯沿用同一套 ops。GUI editor 與 lab-author Python API 不改。持久檔案與點字串例外見[〈Agent 編輯規則〉](#agent-編輯規則)。
+Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口。Apply 與 Accept 可帶編輯，沿用同一套 ops；其餘不帶編輯。操作清單依序執行，停在第一筆被拒的操作，前面的留在草稿，後面的不執行，錯誤指出停在哪一筆。寫回仍要全部通過才寫入目的地。GUI editor 與 lab-author Python API 不改。持久檔案與點字串例外見[〈Agent 編輯規則〉](#agent-編輯規則)。
 
-**依據。** 使用者 2026-12-05 裁定工具、路徑、操作、select 識別與 input 形狀，2026-12-15 裁定 target 形狀與保留寫回題內的覆寫。生成 selector 的限縮由整合 agent 代裁，使用者未覆核。見[草稿工具的取捨與實作邊界](../discussions/2026-12-15-agent-draft-tools.md)。
+**依據。** 使用者 2026-12-05 裁定工具、路徑、操作、select 識別與 input 形狀，2026-12-15 裁定 target 形狀與保留寫回題內的覆寫，2026-12-29 裁定清單遇拒即停、保留前面成功的操作，寫回草稿也一樣。生成 selector 的限縮由整合 agent 代裁，使用者未覆核。見[草稿工具的取捨與實作邊界](../discussions/2026-12-15-agent-draft-tools.md)。
 
 ### Captured writeback acceptance
 
-**規則。** Recipe 問答捕捉候選，接受時把選擇和同題的可選覆寫交給 GUI owner。問答期間 holder 編輯或替換草稿是有效意圖，不用舊 proposal 覆蓋或用 revision 拒絕。Owner 在寫入前核對選擇與編輯，通過後依 Primary、Post 的順序提交目前草稿；各 pane 把候選交給保存 executor，executor 再按目的地分組。首錯停止，後續不寫；哪些項目已提交要查收據，不能從候選順序或回答 accepted 推定。
+**規則。** Recipe 問答捕捉候選，接受時把選擇和同題的可選覆寫交給 GUI owner。問答期間 holder 編輯或替換草稿是有效意圖，不用舊 proposal 覆蓋或用 revision 拒絕。檢查、寫入順序和失敗時的行為，與 GUI 按鈕、agent 直接寫回相同，見 [ADR-0008〈Writeback proposal 與提交〉](0008-cfg-editor-session.md#writeback-proposal-與提交)。哪些項目已提交要看當次回覆，不能從候選順序或回答 accepted 推定。
 
-一個同步寫入若逾時，先查該次提交的收據，不從目前草稿或目的地重建寫入事實。查詢、一次性 ID 與確認欄位見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)；寫回提交與紀錄的 owner 見 [ADR-0008〈Writeback proposal 與提交〉](0008-cfg-editor-session.md#writeback-proposal-與提交)。把覆寫移出問題會讓參數與 module 的答法不對稱；同一題可直接表達選擇和編輯。
+寫入是一次同步呼叫，已確認的項目都在當次回覆裡，不另設提交 ID 或收據查詢。逾時或斷線時不知道寫了沒有，照一般 RPC 錯誤回報；agent 重讀 preview 比對目的地後再決定，不自動重送。寫回一次的時間遠短於 handler 時限，為逾時保留收據會讓每次寫入多一次往返，GUI 和 MCP 也要各維護一份提交狀態。真的出現逾時再加機制。呼叫與回覆欄位見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)。
 
-**依據。** 使用者 2026-10-23 裁定問答期間的草稿編輯有效，因為 holder 改稿是有意的操作（Git `acab11b8e`）。使用者 2026-12-03 裁定[同題逐筆選擇與覆寫](../discussions/2026-12-03-recipe-writeback-review.md)，2026-12-15 裁定[保留覆寫並統一成 ops](../discussions/2026-12-15-agent-draft-tools.md)。
+把覆寫移出問題會讓參數與 module 的答法不對稱；同一題可直接表達選擇和編輯。
+
+**依據。** 使用者 2026-10-23 裁定問答期間的草稿編輯有效，因為 holder 改稿是有意的操作（Git `acab11b8e`）。使用者 2026-12-03 裁定[同題逐筆選擇與覆寫](../discussions/2026-12-03-recipe-writeback-review.md)，2026-12-15 裁定[保留覆寫並統一成 ops](../discussions/2026-12-15-agent-draft-tools.md)。使用者 2026-12-29 裁定取消提交 ID 與收據查詢，2026-12-30 裁定維持同步寫入與原有時限。
 
 ### Recipe 寫回審查圖
 

@@ -42,10 +42,10 @@ def notification_resource() -> tuple[TabFormResource, VersionTable]:
     )
     resource = TabFormResource(
         lambda _ctx: Form(SubscriberCfg, {}),
-        capture=lambda _aliases: TabFormSources(FormEnv(library=library)),
+        capture=lambda: TabFormSources(FormEnv(library=library)),
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
+    resource.write({("pulse",): {"type": "ref", "name": "Q1.pi"}})
     version = VersionTable()
 
     def cfg_changed() -> None:
@@ -91,9 +91,8 @@ def test_editor_notification_rejects_reentry_before_mutation(
     outer_write(resource, outer)
     assert attempts == [CfgPreconditionReason.REENTRANT_MUTATION]
     assert resource.input.data["amount"] == (2.0 if outer == "write" else 1.0)
-    assert resource.read_module(("pulse",)).mode == (
-        "key" if outer == "write" else "inline"
-    )
+    # A copied pulse is editable; the untouched reference stays readonly.
+    assert resource.read_recipe_field(("pulse", "freq")).readonly is (outer == "write")
     assert version.get("tab:synthetic:cfg") == 1
 
 
@@ -120,9 +119,8 @@ def test_editor_subscriber_fault_does_not_drop_publication(
         ) from exc
     assert received == ["editor", "resource"]
     assert resource.input.data["amount"] == (2.0 if outer == "write" else 1.0)
-    assert resource.read_module(("pulse",)).mode == (
-        "key" if outer == "write" else "inline"
-    )
+    # A copied pulse is editable; the untouched reference stays readonly.
+    assert resource.read_recipe_field(("pulse", "freq")).readonly is (outer == "write")
     assert version.get("tab:synthetic:cfg") == 1
     assert any(record.exc_info for record in caplog.records)
     assert "editor observer failed" in caplog.text

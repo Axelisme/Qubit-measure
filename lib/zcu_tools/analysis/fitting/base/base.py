@@ -182,12 +182,3 @@ def assign_init_p(
         if fitparams[i] is None:
             fitparams[i] = p
     return fitparams
-
-
-def fit_line(
-    xdata: NDArray[np.float64], ydata: NDArray[np.float64]
-) -> tuple[float, float]:
-    """params: [a, b] -> y = a * x + b"""
-    a, b, *_ = sp.stats.linregress(xdata, ydata)
-
-    return a, b

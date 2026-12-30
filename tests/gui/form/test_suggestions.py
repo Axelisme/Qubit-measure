@@ -54,7 +54,7 @@ def test_text_command_changes_presentation_only_and_notifies_views():
     ]
     state.run_command(("name",), "toggle_text", env)
     target = state.describe((), env).children[0]
-    assert not target.selector
+    assert target.selector == "text"
     assert target.commands[0].label == "Choose from list"
     assert state.input.to_json() == before
     assert not state.is_dirty
@@ -63,7 +63,7 @@ def test_text_command_changes_presentation_only_and_notifies_views():
     state.write({("name",): "typed name"}, env)
     state.run_command(("name",), "toggle_text", env)
     target = state.describe(("name",), env).target
-    assert target is not None and target.selector
+    assert target is not None and target.selector == "dropdown"
     assert state.result(env) == SuggestedInput(name="typed name")
     restored = FormState(FormInput.from_json(SuggestedInput, state.input.to_json()))
-    assert restored.describe((), env).children[0].selector
+    assert restored.describe((), env).children[0].selector == "dropdown"

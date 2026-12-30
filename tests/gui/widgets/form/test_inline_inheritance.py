@@ -46,18 +46,12 @@ def inheritance_host(qapp: QApplication):
             model,
             {
                 "selection": {
-                    "kind": "inline",
-                    "module": {
-                        "type": "pulse",
-                        "ch": 1,
-                        "nqz": 2,
-                        "freq": 103,
-                        "gain": 0.3,
-                        "waveform": {
-                            "kind": "inline",
-                            "module": {"style": "gauss", "length": 0.8, "sigma": 0.2},
-                        },
-                    },
+                    "type": "pulse",
+                    "ch": 1,
+                    "nqz": 2,
+                    "freq": 103,
+                    "gain": 0.3,
+                    "waveform": {"style": "gauss", "length": 0.8, "sigma": 0.2},
                 }
             },
         )
@@ -100,29 +94,27 @@ def test_module_and_nested_waveform_switch_show_inherited_values(
     inheritance_host: ComponentDriver, tmp_path: Path
 ):
     driver = inheritance_host
-    waveform = "form.input.selection.module.waveform"
-    length = waveform + ".module.length"
+    waveform = "form.input.selection.waveform"
+    length = waveform + ".length"
     driver.click(object_name="form.fold.selection")
-    driver.click(object_name="form.fold.selection.module.waveform")
+    driver.click(object_name="form.fold.selection.waveform")
     snapshot(driver, tmp_path, "01-pulse-gauss")
     driver.choose_option(object_name=waveform, value="Inline: drag")
     snapshot(driver, tmp_path, "02-drag")
     assert driver.observe(object_name=length).text == "0.8"
-    assert driver.observe(object_name=waveform + ".module.sigma").text == "0.2"
-    assert driver.observe(object_name=waveform + ".module.alpha").text == ""
+    assert driver.observe(object_name=waveform + ".sigma").text == "0.2"
+    assert driver.observe(object_name=waveform + ".alpha").text == ""
     driver.choose_option(object_name=waveform, value="Inline: flat_top")
     snapshot(driver, tmp_path, "03-flat-top")
     assert driver.observe(object_name=length).text == "0.8"
-    assert driver.observe(object_name=waveform + ".module.raise_waveform").text == ""
+    assert driver.observe(object_name=waveform + ".raise_waveform").text == ""
     driver.choose_option(
         object_name="form.input.selection", value="Inline: readout/pulse"
     )
     snapshot(driver, tmp_path, "04-readout")
-    assert (
-        driver.observe(object_name="form.input.selection.module.freq").text == "103.0"
-    )
+    assert driver.observe(object_name="form.input.selection.freq").text == "103.0"
     assert driver.observe(object_name=length).text == "0.8"
-    assert driver.observe(object_name="form.input.selection.module.gen_ch").text == ""
+    assert driver.observe(object_name="form.input.selection.gen_ch").text == ""
     driver.enter_text(object_name=length, value="-1")
     driver.choose_option(object_name=waveform, value="Inline: gauss")
     snapshot(driver, tmp_path, "05-invalid-inherited")
@@ -135,13 +127,11 @@ def test_module_and_nested_waveform_switch_show_inherited_values(
     assert driver.observe(object_name=length).text == "1 / 0"
     assert (
         "division by zero"
-        in driver.observe(
-            object_name="form.row.selection.module.waveform.module.length"
-        ).tooltip
+        in driver.observe(object_name="form.row.selection.waveform.length").tooltip
     )
     driver.choose_option(object_name=waveform, value="Inline: arb")
     snapshot(driver, tmp_path, "06-arb-initial")
-    assert driver.observe(object_name=waveform + ".module.data").text == ""
+    assert driver.observe(object_name=waveform + ".data").text == ""
     for mode in ("Readonly", "Busy"):
         driver.click(mode)
         driver.click(object_name="form.input.selection")
@@ -153,7 +143,4 @@ def test_module_and_nested_waveform_switch_show_inherited_values(
             == "Inline: readout/pulse"
         )
         assert driver.observe(object_name=waveform).text == "Inline: arb"
-        assert (
-            driver.observe(object_name="form.input.selection.module.freq").text
-            == "103.0"
-        )
+        assert driver.observe(object_name="form.input.selection.freq").text == "103.0"

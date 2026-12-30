@@ -1,24 +1,19 @@
-"""Selected-point previews and confirmed owner receipt projection."""
+"""Destination paths and the values currently stored there."""
 
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import TYPE_CHECKING
 
 from zcu_tools.gui.session.context_control import ContextControlPort
-from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.entry import document_value
-from zcu_tools.resources.entry import writeback as concrete
 
 from .assets import arb_asset_current, concrete_arb_asset
-from .contracts import WritebackApplied
 from .items import (
     ArbAssetWriteback,
     ParameterWriteback,
     RecordWriteback,
     WritebackItem,
-    writeback_kind,
 )
 
 if TYPE_CHECKING:
@@ -85,34 +80,3 @@ def read_destination_value(
             raise ValueError("Current destination has no persistent target")
         return write_port.read_record(target, path, draft.run_id)
     return destination_value(item, current, path)
-
-
-def applied_values(
-    target: DocumentSetRef,
-    items: tuple[WritebackItem, ...],
-    result: concrete.WritebackResult,
-) -> tuple[WritebackApplied, ...]:
-    """Associate the owner's ordered committed prefix with draft IDs/destination.
-
-    items is the selected submission order; each committed index selects its
-    item even when document grouping changes commit order. result contains
-    actual values formed by each write owner. No destination read, source
-    refresh or proposal-value substitution occurs. target is the GUI-selected
-    document set used for this submission and supplies the receipt's entry/point names.
-    """
-    values: list[WritebackApplied] = []
-    for committed in result.committed:
-        item = items[committed.index]
-        values.append(
-            WritebackApplied(
-                id=item.session_id,
-                kind=writeback_kind(item),
-                target=committed.path,
-                value=deepcopy(committed.value),
-                destination={
-                    "entry_name": target.entry_name,
-                    "point": target.point,
-                },
-            )
-        )
-    return tuple(values)

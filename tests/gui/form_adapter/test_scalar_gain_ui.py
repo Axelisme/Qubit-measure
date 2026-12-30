@@ -59,7 +59,7 @@ def gain_editor(qapp: QApplication) -> Iterator[ComponentDriver]:
 def test_scalar_gain_above_full_scale_marks_the_edited_row(
     gain_editor: ComponentDriver, tmp_path: Path, module: str
 ) -> None:
-    path = f"{module}.module.gain"
+    path = f"{module}.gain"
     gain_editor.click(object_name=f"form.fold.{module}")
     gain_editor.screenshot(tmp_path / "01-valid.png")
     assert gain_editor.observe("Submit").enabled

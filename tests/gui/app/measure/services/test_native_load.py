@@ -44,18 +44,14 @@ from zcu_tools.gui.app.measure.state import (
     RunPaneState,
 )
 from zcu_tools.gui.app.measure.writeback import (
+    PaneWrite,
     WritebackControlFacet,
     WritebackDraft,
-    WritebackEdit,
     WritebackService,
-    WritebackWritten,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
 from zcu_tools.gui.session.context_control import ContextControlPort
-from zcu_tools.gui.session.context_types import (
-    CommandOrigin,
-)
 from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.gui.session.parameter_capture import capture_parameters
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
@@ -100,7 +96,7 @@ def _native_controls(
         session.state,
         MagicMock(),
         form_resources(session.state),
-        lambda aliases: form_sources(session.state, aliases),
+        lambda: form_sources(session.state),
         writeback=writeback,
     )
     load = LoadService(session.state, plan_layout=session.save_service.plan_layout)
@@ -146,7 +142,6 @@ def _native_controls(
         state=session.state,
         guard=guard,
         writeback=writeback,
-        resource_versions=session.state.version.snapshot,
         bus=session.bus,
     )
     return commands, wb
@@ -356,10 +351,8 @@ def test_native_load_analysis_and_writeback_keep_historical_point_aliases_and_id
     assert draft.parameters is loaded
     assert draft.run_id == session.metadata.run_id
     assert draft.preview_values()["param-1"].current == 40.0
-    assert draft.writeback_write(
-        (WritebackEdit("param-1"),),
-        origin=CommandOrigin("mcp"),
-    ) == [WritebackWritten("param-1", "parameter", "Q1.rate", 40.0, 12.0)]
+    (written,) = writeback.submit([(draft, PaneWrite("analysis"))]).items
+    assert (written.target, written.value) == ("Q1.rate", 12.0)
     event = session.entry.ledger.events()[-1]
     assert (
         isinstance(event.payload, AcceptedPayload)
@@ -470,10 +463,10 @@ def assert_empty_writeback_admission(
 ) -> None:
     """An empty proposal still needs selection at the application boundary."""
     if selected:
-        assert wb.apply_writeback_for_pane("tab", "analysis")["applied_ids"] == []
+        assert wb.submit_writeback("tab", [PaneWrite("analysis")]).items == ()
     else:
         with pytest.raises(FailedPreconditionError) as caught:
-            wb.apply_writeback_for_pane("tab", "analysis")
+            wb.submit_writeback("tab", [PaneWrite("analysis")])
         assert caught.value.reason_code == "no_context"
 
 
@@ -578,13 +571,13 @@ def test_native_load_without_readable_source_allows_context_free_analysis(
     try:
         if source == "empty":
             with pytest.raises(FailedPreconditionError, match="working point"):
-                wb.apply_writeback_for_pane("tab", "analysis")
+                wb.submit_writeback("tab", [PaneWrite("analysis")])
             assert session.entry.ledger.events() == events
             assert not any(
                 wb.get_writeback_applied_for_pane("tab", "analysis").values()
             )
         else:
-            wb.apply_writeback_for_pane("tab", "analysis")
+            wb.submit_writeback("tab", [PaneWrite("analysis")])
             assert capture_focus(control).value("Q1.rate") == 99.0
         assert control.get_source_binding() == selection
         assert rejected.is_active
@@ -635,7 +628,7 @@ def test_public_writeback_targets_current_entry_not_historical_source(
     foreign_events = other.ledger.events()
     selection = control.get_source_binding()
     try:
-        wb.apply_writeback_for_pane("tab", "analysis")
+        wb.submit_writeback("tab", [PaneWrite("analysis")])
         assert capture_focus(control).value("Q1.rate") == 99.0
         assert session.entry.ledger.events() == original_events
         assert other.ledger.events()[:-1] == foreign_events

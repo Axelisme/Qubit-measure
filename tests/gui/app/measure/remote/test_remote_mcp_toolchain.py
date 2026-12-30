@@ -566,44 +566,6 @@ def test_post_analysis_uses_requested_sources_before_following_the_pane(
             fx.view.select_tab_pane.assert_called_with(tab, "post_analysis")
 
 
-def _add_fake_tab(fx, tab_id: str) -> None:
-    """Register a minimal Session so has_tab(tab_id) is True."""
-    from tests.gui.app.measure._synthetic import SampleAdapter
-
-    adapter = SampleAdapter
-    from zcu_tools.cfg_model import Range
-    from zcu_tools.gui.form_adapter import Form
-
-    from tests.gui.app.measure._synthetic import SampleCfg
-
-    fx.prepare_tab(
-        tab_id, adapter, Form(SampleCfg, {"sweep": Range(5.0, 6.0, expts=11)})
-    )
-
-
-def test_tab_cfg_edit_blocked_while_owning_tab_runs(fx):
-    """The resource enforces the same busy gate for every frontend."""
-    tab_id = "tab-run"
-    _add_fake_tab(fx, tab_id)
-
-    fx.ctrl.cfg_resources.lookup(tab_id)
-    sock = open_client(fx.service.port)
-    try:
-        fx.state.set_tab_running(tab_id, running=True)
-        resp = call(
-            sock,
-            "tab.edit_cfg",
-            {
-                "tab_id": tab_id,
-                "edits": [{"path": ["reps"], "value": 10}],
-            },
-        )
-        assert resp["ok"] is False
-        assert resp["error"]["code"] == "precondition_failed"
-    finally:
-        sock.close()
-
-
 # ---------------------------------------------------------------------------
 # Split startup + connect tools (generated from ParamSpec)
 # ---------------------------------------------------------------------------
