@@ -214,10 +214,7 @@ def measure_family(
     baseline: Evolved | None = None
     slow = False
     for side in sides:
-        first = _evolve(side, scene, family, record, first=True)
-        if first is not None and first.wall_s <= SLOW_EVOLVE_S:
-            side.open(scene, family)
-            first = _evolve(side, scene, family, record, first=True)
+        first = _first_evolve(side, scene, family, record)
         if first is None:
             continue
         difference = None
@@ -264,6 +261,20 @@ def measure_family(
                     error=timed.error,
                 )
             )
+
+
+def _first_evolve(
+    side: Side, scene: str, family: str, record: Callable[[Record], None]
+) -> Evolved | None:
+    """Return one evolve with telemetry, without compilation unless it is slow.
+
+    A stopped version is recorded and gives None.
+    """
+    first = _evolve(side, scene, family, record, first=True)
+    if first is None or first.wall_s > SLOW_EVOLVE_S:
+        return first
+    side.open(scene, family)
+    return _evolve(side, scene, family, record, first=True)
 
 
 def _evolve(
