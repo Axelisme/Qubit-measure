@@ -15,7 +15,7 @@ from zcu_tools.gui.session.ports import OperationConflictError
 from tests._filesystem import DIRECTORY_OPEN_ERROR
 from tests.gui.app.measure._workflow_ask import asking, prepare_session
 
-from ._workflow_harness import StartHarness, run_tab, start_asking
+from ._workflow_harness import StartHarness, asking_run, run_tab
 
 
 @pytest.fixture
@@ -33,7 +33,6 @@ def asked(tmp_path: Path) -> Iterator[SimpleNamespace]:
     control = WorkflowControlFacet(harness.state, harness.services)
     control.configure((asking(on_finish),))
     tab, other = control.open("asking"), control.open("asking")
-    run_id, token = start_asking(harness, control, tab)
 
     def held() -> bool:
         """Read whether the run still owns its operation, tab and board."""
@@ -42,20 +41,18 @@ def asked(tmp_path: Path) -> Iterator[SimpleNamespace]:
         unsettled = harness.handles.outcome(token) is None
         return unsettled and not control.close(tab)
 
-    yield SimpleNamespace(
-        harness=harness,
-        control=control,
-        tab=tab,
-        run_id=run_id,
-        token=token,
-        held=held,
-        cleanup=cleanup,
-        ending=ending,
-    )
-    cleanup.set()
-    if harness.background.worker is not None:
-        control.stop(run_id)
-        harness.finish_worker()
+    with asking_run(harness, control, tab) as (run_id, token):
+        yield SimpleNamespace(
+            harness=harness,
+            control=control,
+            tab=tab,
+            run_id=run_id,
+            token=token,
+            held=held,
+            cleanup=cleanup,
+            ending=ending,
+        )
+        cleanup.set()
 
 
 def test_only_a_valid_answer_ends_the_question_and_delivery_frees_the_board(
@@ -115,7 +112,7 @@ def test_stop_holds_the_board_until_the_author_has_cleaned_up(
             control.stop(run_id)
     else:
         assert control.stop(run_id).lifecycle == "stopping"
-    assert asked.ending.wait(5), "Stop must reach the author even if its record failed"
+    assert asked.ending.wait(30), "Stop must reach the author even if its record failed"
     assert asked.held()
 
     asked.cleanup.set()

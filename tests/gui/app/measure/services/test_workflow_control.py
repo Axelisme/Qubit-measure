@@ -33,7 +33,7 @@ from tests.gui.app.measure._workflow_ask import (
     registration,
 )
 
-from ._workflow_harness import StartHarness, run_tab, start_asking, start_run
+from ._workflow_harness import StartHarness, asking_run, run_tab, start_run
 
 
 class DeviceDefaults(Values):
@@ -212,7 +212,7 @@ def test_a_refused_start_keeps_the_last_run_and_newer_drafts(harness, refusal) -
         control.start(tab)
 
     assert _drafts(control, tab) == (17, 19)
-    assert _lifecycle(control, run_id) == "done"
+    assert _lifecycle(control, run_id) == "done" and control.records(run_id)
     if refusal == "busy":
         assert control.figures(run_id) == ("trend",)
         harness.complete_segment()
@@ -238,7 +238,10 @@ def test_refresh_and_defaults_reread_the_sources_after_a_run(
     getattr(control, command)(tab)
 
     assert device.events.count("read") == reads + 1
-    assert _drafts(control, tab) == drafts
+    late = [LogicalEdit(("value",), 3)]
+    with pytest.raises(InvalidRunState):
+        control.apply_tunables(run_id, late, actor=Actor("agent", "test"))
+    assert _drafts(control, tab) == drafts, "The ended run cannot reach them"
     env = control.form_env(tab, "tunables")
     assert env.parameters is not None
     assert env.parameters.capture_storage().point == "next"
@@ -291,18 +294,18 @@ def test_devices_are_read_back_only_after_the_board_is_free(harness, ending) -> 
 
     control = WorkflowControlFacet(harness.state, harness.services)
     control.configure((asking(on_finish),))
-    run_id, _ = start_asking(harness, control, control.open("asking"))
-    if ending == "cancelled":
-        control.stop(run_id)
-    else:
-        question = run_tab(control, run_id).pending_question
-        control.answer(run_id, {"value": 1}, request_id=question["request_id"])
-    reads = device.events.count("read")
     board_held: list[bool] = []
-    harness.background.on_submit = lambda: board_held.append(
-        harness.gate.has_active("workflow")
-    )
-    harness.finish_worker()
+    with asking_run(harness, control, control.open("asking")) as (run_id, _):
+        if ending == "cancelled":
+            control.stop(run_id)
+        else:
+            question = run_tab(control, run_id).pending_question
+            control.answer(run_id, {"value": 1}, request_id=question["request_id"])
+        reads = device.events.count("read")
+        harness.background.on_submit = lambda: board_held.append(
+            harness.gate.has_active("workflow")
+        )
+        harness.finish_worker()
 
     ended = run_tab(control, run_id)
     assert ended.status.lifecycle == ending

@@ -212,7 +212,11 @@ class WorkflowTab[C]:
         capture in place. No active context is needed.
         """
         env = self._read_form_sources("refresh sources")
-        self._install(env, self._plan, self.form_state("tunables"))
+        draft, binding = self.form_state("tunables"), self.run.binding
+        if binding is not None:
+            # The ended run can still be named by Apply, which must not edit this draft.
+            binding.state = FormState(draft.input)
+        self._install(env, self._plan, draft)
 
     def reset_forms(self) -> None:
         """Read devices and replace both idle drafts with fresh captured defaults.
@@ -293,10 +297,10 @@ class WorkflowTab[C]:
         errors that block submission. Blockers are reported in Run's order: a
         missing entry as GuardError, invalid drafts as returned FormErrors, a
         missing SoC as GuardError. InvalidRunState reports a busy tab first.
-        A busy board then raises OperationConflictError. before_submit runs once
-        nothing refuses the run, and its failure prevents it. A rejection accepts
-        no draft and keeps the last run with its edited tunables; one raised by
-        these checks also keeps its figures. The operation token is not native acceptance.
+        A busy board then raises OperationConflictError. before_submit runs after
+        these checks, and its failure prevents the run. Any failure accepts no draft
+        and keeps the last run with its edited tunables; all but a failed submission
+        also keep its figures. The operation token is not native acceptance.
         """
         self._ensure_idle("start")
         source = self._start_source()

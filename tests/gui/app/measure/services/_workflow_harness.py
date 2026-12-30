@@ -1,7 +1,8 @@
 """Recording operation boundaries shared by workflow startup contract tests."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from threading import Event, Thread
 from time import monotonic
 from typing import Any
@@ -39,17 +40,26 @@ def run_tab(control: WorkflowControlFacet, run_id: str) -> Any:
     return next(tab for tab in control.tabs() if tab.run_id == run_id)
 
 
-def start_asking(
+@contextmanager
+def asking_run(
     harness: "StartHarness", control: WorkflowControlFacet, tab: str
-) -> tuple[str, int]:
-    """Start tab on a real worker and wait for its question; return as start_run."""
+) -> Generator[tuple[str, int]]:
+    """Hold a run at its question on a real worker, which never outlives the block.
+
+    Yield what start_run returns. A case may end the worker itself.
+    """
     run_id, token = start_run(control, tab)
     harness.background.start()
-    harness.wait_for(
-        lambda: run_tab(control, run_id).pending_question is not None,
-        label="pending question",
-    )
-    return run_id, token
+    try:
+        harness.wait_for(
+            lambda: run_tab(control, run_id).pending_question is not None,
+            label="pending question",
+        )
+        yield run_id, token
+    finally:
+        if harness.background.worker is not None:
+            control.stop(run_id)
+            harness.finish_worker()
 
 
 class DeferredBackground:
