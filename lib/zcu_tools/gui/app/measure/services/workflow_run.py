@@ -72,8 +72,8 @@ class PendingQuestion(TypedDict):
 class QuestionExchange:
     """Latest per-run Ask presentation shared by every driving adapter.
 
-    question is the detached question/type/schema envelope, shared between reads
-    and never changed. answer contains only an Engine-accepted model's JSON
+    question is the detached question/type/schema envelope. Every read returns the
+    same one, so readers must not modify it. answer contains only an Engine-accepted model's JSON
     fields, or None before acceptance. state is waiting, answered or cancelled;
     only a waiting question can be answered. A refused answer leaves it waiting.
     """
@@ -432,13 +432,12 @@ class WorkflowController[F: FormModel, C]:
     ) -> TunablesSnapshot | FormErrors:
         """Submit GUI draft or external batch through the current unique Host.
 
-        None submits GUI input, with optional
-        local_errors; a sequence applies logical ops then submits complete input.
-        Pending acceptance raises RuntimeError without writes. FormErrors retains
-        invalid draft; native exceptions propagate unchanged, except that
-        InvalidRunState names the lifecycle status() reports. A native failure
-        ends idle ownership immediately, or waits for active producer delivery.
-        Success accepts expression input/base; no revision guard or retry.
+        None submits GUI input, with optional local_errors; a sequence applies
+        logical ops then submits complete input. Pending acceptance raises
+        RuntimeError without writes. FormErrors retains invalid draft; native
+        exceptions propagate unchanged, except that InvalidRunState names the
+        lifecycle status() reports. A native failure ends idle ownership at once or
+        after active producer delivery. Success accepts input/base; no guard or retry.
         """
         with self._lock:
             run = self._run

@@ -267,8 +267,7 @@ class WorkflowControlFacet:
         InvalidRunState; any other start_admission denial raises GuardError with
         the same reason and message. Form errors come before no_soc, as in Run.
         The session hardware gate then arbitrates experiments and every workflow
-        tab. before_submit runs once nothing refuses the run; if it raises,
-        nothing starts.
+        tab. before_submit runs after these checks; if it raises, nothing starts.
         Native/source/admission failures propagate without accepting draft bases.
         """
         return self._tabs[tab_id].start(

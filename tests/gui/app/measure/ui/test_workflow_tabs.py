@@ -82,8 +82,10 @@ def test_a_stopping_tab_locks_everything_until_its_author_has_ended(
     ui.enter_value("5")
     ui.click("Stop")
     ui.wait("stopping")
-    ui.enter_value("6")
-    assert ui.value() == "5"
+    for form, kept in (("Plan", "1"), ("Tunables", "5")):
+        ui.select_tab(form)
+        ui.enter_value("6")
+        assert ui.value() == kept
     assert not ui.observe("Apply").enabled
     assert not ui.observe("Discard").enabled
     assert ui.commands() == {"Stop": True}
@@ -204,6 +206,8 @@ def test_a_failure_stays_on_screen_until_the_next_start(
     reason = "ValueError: Q1 line not found between 4.1 and 4.3 GHz"
     assert ui.text("workflow.message") == reason
     ui.click("Refresh")
+    ui.click("Defaults")
+    ui.dialog("Reset config").click("&Yes")
     assert ui.text("workflow.message") == reason
 
     ui.select_tab("Plan")
@@ -217,12 +221,10 @@ def test_a_failure_stays_on_screen_until_the_next_start(
     assert not ui.text("workflow.message")
 
 
-def _fail_next_unsubscribe(
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[list[str], Callable[[], None]]:
-    """Log each view's unsubscribe; the returned call makes the next one fail once."""
+def _log_unsubscribes(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], list[bool]]:
+    """Log each view's unsubscribe; fail the coming ones the second list marks."""
     log: list[str] = []
-    failures: list[str] = []
+    failing: list[bool] = []
     subscribe = WorkflowControlFacet.subscribe
 
     def logged(
@@ -231,8 +233,8 @@ def _fail_next_unsubscribe(
         unsubscribe = subscribe(control, listener)
 
         def release() -> None:
-            if failures:
-                log.append(failures.pop())
+            if failing and failing.pop(0):
+                log.append("failed")
                 raise RuntimeError("subscription release failed")
             unsubscribe()
             log.append("released")
@@ -240,16 +242,16 @@ def _fail_next_unsubscribe(
         return release
 
     monkeypatch.setattr(WorkflowControlFacet, "subscribe", logged)
-    return log, lambda: failures.append("failed")
+    return log, failing
 
 
 def test_a_failed_cleanup_is_retried_without_repeating_the_finished_ones(
     workflow_window: WorkflowWindow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ui = workflow_window
-    log, fail_next = _fail_next_unsubscribe(monkeypatch)
+    log, failing = _log_unsubscribes(monkeypatch)
     ui.open("timed")
-    fail_next()
+    failing.append(True)
     ui.click_tooltip("Close timed (1)")
     assert ui.control.tabs() == ()
     assert ui.tabs("timed (1)").captions == ("timed (1)",), "Kept for another try"
@@ -259,7 +261,7 @@ def test_a_failed_cleanup_is_retried_without_repeating_the_finished_ones(
 
     ui.open("timed")
     ui.open("timed")
-    fail_next()
+    failing.extend((False, True))
     destroyed = Event()
     ui.window.destroyed.connect(destroyed.set)
     with pytest.raises(RuntimeError, match="subscription release failed"):
@@ -267,4 +269,4 @@ def test_a_failed_cleanup_is_retried_without_repeating_the_finished_ones(
     assert not destroyed.is_set()
     ui.window.dispose()
     assert destroyed.is_set()
-    assert log[2:] == ["failed", "released", "released"]
+    assert log[2:] == ["released", "failed", "released"]

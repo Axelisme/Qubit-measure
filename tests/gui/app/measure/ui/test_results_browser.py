@@ -108,8 +108,10 @@ class BrowserHost:
 
 @pytest.fixture
 def host(qapp: QApplication, tmp_path: Path) -> Iterator[BrowserHost]:
-    browser = BrowserHost(tmp_path)
+    browser, copied = BrowserHost(tmp_path), clipboard().text()
+    clipboard().setText("nothing copied yet")
     yield browser
+    clipboard().setText(copied)
     browser.window.dispose()
     browser.window.deleteLater()
     qapp.processEvents()
@@ -322,11 +324,11 @@ def test_only_figures_on_screen_are_decoded(
         saved = host.root / f"Database/many/runs/run-{number:06d}/figures/plot.png"
         saved.parent.mkdir(parents=True)
         saved.write_bytes(png("red"))
-    reads: set[str] = set()
+    reads: list[str] = []
     original = ResultsIndex.read_figure
 
     def read(index: ResultsIndex, key: str, selector: str) -> bytes:
-        reads.add(key)
+        reads.append(key)
         return original(index, key, selector)
 
     # The screen looks the same however many hidden figures were decoded.
@@ -334,10 +336,16 @@ def test_only_figures_on_screen_are_decoded(
     ui = host.scan()
     first = figures(ui)
     assert 0 < len(reads) <= len(first) < 10
-    for _ in range(2):
+    for page in range(20):
         ui.press_key(Qt.Key.Key_PageDown, object_name=GALLERY)
-    assert not {*first} & {*figures(ui)}
-    assert len(reads) < 30
+        if page == 1:
+            assert not {*first} & {*figures(ui)}
+            assert len(reads) < 30
+    assert len(set(reads)) == 40
+    reads.clear()
+    for _ in range(20):
+        ui.press_key(Qt.Key.Key_PageUp, object_name=GALLERY)
+    assert figures(ui) == first and reads, "Old previews are not kept for ever"
 
 
 def test_history_returns_to_each_earlier_screen(browser: BrowserHost) -> None:
@@ -486,6 +494,8 @@ def test_pinned_runs_are_compared_side_by_side(browser: BrowserHost) -> None:
     ui.click(object_name="results.compare.header.0", double_click=True)
     assert ui.tabs("Gallery").current == "Gallery"
     assert browser.text("focus") == f"{_SECOND} · 1 runs"
+    ui.click("Back")
+    assert browser.text("focus") == f"{_FIRST} · 1 runs"
     ui.select_tab("Comparison (2)")
     ui.select_table_row("p1", object_name=_COMPARISON, double_click=True)
     assert browser.text("focus") == f"{_FIRST} · 1 runs"

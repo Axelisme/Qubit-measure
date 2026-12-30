@@ -9,10 +9,8 @@ import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication
 from zcu_tools.analysis.fast_drag import AvoidLine
-from zcu_tools.gui.app.measure.ui.fast_drag_avoid_table import AvoidTable
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.session.context_types import EntryRequest
-from zcu_tools.resources.fast_drag_design_file import load_fast_drag_design_file
 
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._offline_app import offline_controller
@@ -107,9 +105,10 @@ def test_edits_redraw_and_the_draft_survives_closing_and_restart(
     designer.enter_text("時長 (ns)", "95")
     assert designer.plots().axes[0].xlim == (0.0, 95.0)
     for caption, value in (("β (ns)", "-7"), ("c₂", "0.25")):
-        before = designer.plots()
+        before = designer.plots().axes
         designer.enter_text(caption, value)
-        assert designer.plots() != before, caption
+        for old, new in zip(before, designer.plots().axes, strict=True):
+            assert old != new, caption
     designer.press_key(Qt.Key.Key_Up, object_name="fast_drag.harmonics")
     assert designer.observe(object_name="fast_drag.c4").visible
 
@@ -152,11 +151,9 @@ def test_design_fills_the_shape_and_warns_at_the_beta_bound(host: DesignerHost) 
     assert float(_text(designer, "beta")) == pytest.approx(-80.0)
 
 
-def test_avoid_rows_keep_valid_values_and_scroll_past_eight(qapp: QApplication) -> None:
-    table = AvoidTable()
-    table.append(5100.0)
-    table.show()
-    ui = ComponentDriver(table)
+def test_avoid_rows_keep_valid_values_and_scroll_past_eight(host: DesignerHost) -> None:
+    ui = host.start(carrier="5100")
+    ui.click("新增")
     for column, typed, kept in (
         (3, "7", "2"),
         (3, "-5", "1"),
@@ -168,18 +165,18 @@ def test_avoid_rows_keep_valid_values_and_scroll_past_eight(qapp: QApplication) 
         _edit_cell(ui, 0, column, typed)
         assert _rows(ui)[0][column] == kept, typed
 
-    for _ in range(7):
-        table.append(5100.0)
-    eight = table.height()
-    table.append(5100.0)
-    assert (table.height(), len(table.lines()), len(_rows(ui))) == (eight, 9, 8)
-    for _ in range(2):
-        ui.click_table_cell(0, 0, object_name=_TABLE)
-        table.remove_selected()
-    assert table.height() < eight and len(_rows(ui)) == 7
-    table.dispose()
-    table.close()
-    table.deleteLater()
+    first, added = _rows(ui)[0], ("5100", "3", "1", "1")
+    for _ in range(8):
+        ui.click("新增")
+    assert _rows(ui) == [first, *[added] * 7]
+    ui.click_table_cell(7, 0, object_name=_TABLE)
+    ui.press_key(Qt.Key.Key_Down, object_name=_TABLE)
+    assert _rows(ui) == [added] * 8, "The ninth row scrolls the first one away"
+    ui.click("刪除選取列")
+    assert _rows(ui) == [first, *[added] * 7]
+    ui.click_table_cell(0, 0, object_name=_TABLE)
+    ui.click("刪除選取列")
+    assert _rows(ui) == [added] * 7
 
 
 def test_a_field_that_is_not_a_number_is_named(host: DesignerHost) -> None:
@@ -190,7 +187,7 @@ def test_a_field_that_is_not_a_number_is_named(host: DesignerHost) -> None:
         assert designer.status().text == f"{caption} 必須是數字"
 
 
-def test_designs_save_beside_each_other_and_load_without_writing(
+def test_a_design_is_saved_to_the_open_entry_and_loaded_without_writing(
     host: DesignerHost,
 ) -> None:
     designer = host.start(
@@ -206,14 +203,8 @@ def test_designs_save_beside_each_other_and_load_without_writing(
     directory = host.new_entry("current")
     saved = _draft(designer)
     designer.click("存設計檔…")
-    first = directory / "fast_drag_80p13ns_4772p093MHz.json"
-    second = directory / "fast_drag_80p13ns_4772p093MHz_2.json"
-    assert first.name in designer.status().text
-    designer.enter_text("β (ns)", "5")
-    designer.click("存設計檔…")
-    assert second.name in designer.status().text
-    assert load_fast_drag_design_file(first).beta_ns == -2.5
-    assert load_fast_drag_design_file(second).beta_ns == 5
+    path = directory / "fast_drag_80p13ns_4772p093MHz.json"
+    assert path.name in designer.status().text
 
     designer.enter_text("載頻 (MHz)", "5100")
     designer.click_table_cell(0, 0, object_name=_TABLE)
@@ -221,28 +212,27 @@ def test_designs_save_beside_each_other_and_load_without_writing(
     edited = _draft(designer)
     host.controller.control_identity.connect("remote", "remote", "owner")
     assert not designer.observe("存設計檔…").enabled
-    files = (host.cache, first, second)
-    before = [path.read_bytes() for path in files]
-    designer.choose_file(
-        "載入設計檔…", foreign / first.name, chooser_title="載入設計檔"
-    )
+    files = (host.cache, path)
+    before = [file.read_bytes() for file in files]
+    designer.choose_file("載入設計檔…", foreign / path.name, chooser_title="載入設計檔")
     assert str(directory) in designer.status().text
     assert _draft(designer) == edited
-    designer.choose_file("載入設計檔…", first, chooser_title="載入設計檔")
+    designer.choose_file("載入設計檔…", path, chooser_title="載入設計檔")
     assert _draft(designer) == saved
     assert designer.plots().axes[0].xlim == (0.0, 80.13)
-    assert [path.read_bytes() for path in files] == before
-    assert set(directory.iterdir()) == {first, second}
+    assert [file.read_bytes() for file in files] == before
+    assert list(directory.iterdir()) == [path]
 
 
 def test_registering_a_waveform_never_replaces_one(host: DesignerHost) -> None:
     def register() -> None:
         designer.click("註冊波形")
         prompt = designer.dialog("註冊波形")
-        assert prompt.focused_input().text == name
+        assert prompt.focused_input().text == "fast_drag_80p13ns_4772p093MHz"
+        prompt.type_text(name)  # Replaces the selected suggestion.
         prompt.click("OK")
 
-    name = "fast_drag_80p13ns_4772p093MHz"
+    name = "my_pulse"
     assets = host.controller.arb_waveforms
     identity = host.controller.control_identity
     designer = host.start(duration="80.13", carrier="4772.093", beta="7")

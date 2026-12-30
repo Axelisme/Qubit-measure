@@ -64,8 +64,11 @@ def test_remote_leaves_the_predictor_viewable_and_the_draft_intact(
     indicator = partial(main.click, object_name="control_indicator")
     assert call(client, "control.connect", {"label": "agent"})["ok"]
     predictor = _open(main)
-    assert _enabled(predictor, "Save as…", "Calibrate", "Add") == {False}
-    assert not predictor.observe(object_name=_EJ).enabled
+    assert not predictor.observe("Calibrate").enabled
+    usable = [w for w in predictor.visible().widgets if w.enabled]
+    inputs = ("LineEdit", "SpinBox", "ComboBox", "RadioButton")
+    assert not [w for w in usable if w.kind.endswith(inputs)]
+    assert [w.text for w in usable if w.kind == "QPushButton"] == ["Close"]
     for tab in ("|n|", "|phi|", "Frequency"):
         predictor.select_tab(tab)
         assert predictor.plots().axes

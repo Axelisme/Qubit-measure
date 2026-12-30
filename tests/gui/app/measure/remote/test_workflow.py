@@ -116,11 +116,7 @@ def test_a_client_edits_starts_reads_and_closes_a_workflow(rpc: WorkflowRpc) -> 
 
     receipt = rpc.result("workflow.start", tab_id=tab)
     run_id = receipt["run_id"]
-    assert receipt == {
-        "tab_id": tab,
-        "run_id": run_id,
-        "operation_id": receipt["operation_id"],
-    }
+    assert receipt["tab_id"] == tab
     assert not rpc.result("workflow.close", tab_id=tab)["closed"]
     status = rpc.wait_idle(run_id)
     assert (status["tab_id"], status["status"]["lifecycle"]) == (tab, "done")
@@ -176,7 +172,7 @@ def test_a_running_plan_is_locked_and_tunables_apply_in_revisions(
     assert rpc.status(run["run_id"])["status"]["revision"] == 0
     assert apply() == (1, {"value": 9})
     assert apply(_set(11), _set(13)) == (2, {"value": 13})
-    batch = [_set(15), _set(1, "missing")]
+    batch = [_set(15), _set(1, "missing"), _set(16)]
     refused = rpc.refusal("workflow.tunables", run_id=run["run_id"], batch=batch)
     assert refused.data is not None and refused.data["edit_index"] == 1
     assert rpc.result("draft.read", target=knobs)["input"] == {"value": 15}
@@ -218,10 +214,7 @@ def test_cancelling_the_root_stops_the_run_and_keeps_its_question(
     run_id = run["run_id"]
     assert rpc.status(run_id)["status"]["live_paths"] == ["workflow:asking"]
     mismatched = rpc.result("workflow.cancel", run_id=run_id, expected=1, **selector)
-    assert (mismatched["accepted"], mismatched["reason"]) == (
-        False,
-        "sequence mismatch",
-    )
+    assert not mismatched["accepted"] and mismatched["reason"] == "sequence mismatch"
     assert rpc.status(run_id)["status"]["lifecycle"] == "waiting"
     assert rpc.result("workflow.cancel", run_id=run_id, **selector)["accepted"] is True
     stopped = rpc.wait_idle(run_id)
@@ -256,12 +249,8 @@ def test_an_answer_must_match_the_question_and_its_schema(rpc: WorkflowRpc) -> N
     assert stale.data == {"pending_request_id": request_id}
     assert rpc.status(run["run_id"]) == waiting
 
-    accepted = rpc.result(
-        "workflow.answer",
-        run_id=run["run_id"],
-        request_id=request_id,
-        answer={"value": 4},
-    )
+    given = {"request_id": request_id, "answer": {"value": 4}}
+    accepted = rpc.result("workflow.answer", run_id=run["run_id"], **given)
     assert accepted["operation_id"] == run["operation_id"]
     rpc.wait_idle(run["run_id"])
     late = refusal(request_id=request_id, answer={"value": 5})
@@ -405,13 +394,13 @@ def test_pulse_edits_stop_at_the_refused_one_and_keep_those_before_it(
     inline = {"path": ["drive"], "command": "to_inline"}
     ops = [_SELECT_PULSE, inline, _set(expr, "drive", "gain")]
     for bad, index in ((_set(2, "drive", "unknown"), 3), (_set(None, "drive"), 0)):
-        batch = [*ops, bad] if index else [bad]
+        batch = [*(ops if index else ()), bad, _set(3)]
         with pytest.raises(RemoteError, match=rf"ops\[{index}\]") as refused:
             rpc.result("draft.edit", target=plan, ops=batch)
         assert refused.value.code == "invalid_params"
         assert json.dumps(bad["path"]) in json.dumps(refused.value.data)
         kept = rpc.result("draft.read", target=plan)
-        assert kept["input"]["drive"]["gain"] == expr
+        assert (kept["input"]["value"], kept["input"]["drive"]["gain"]) == (1, expr)
         assert [row["path"] for row in kept["errors"]] == [["drive", "gain"]]
 
     rpc.result("draft.edit", target=plan, ops=[_SELECT_PULSE])

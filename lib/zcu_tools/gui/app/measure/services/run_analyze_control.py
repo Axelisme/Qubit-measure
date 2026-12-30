@@ -201,14 +201,13 @@ class RunAnalyzeControlFacet:
         """Start tab_id's current inputs and return an asynchronous token.
 
         Unavailable/busy tabs raise before start, then busy hardware raises
-        OperationConflictError. before_submit runs once nothing refuses the run,
-        and its failure prevents it. All of these keep the last run and its view.
+        OperationConflictError. before_submit runs after these checks, and its
+        failure prevents the run. All of these keep the last run and its view.
         Accept the current Valid publication using the tab's fixed source capture.
         Neither global aliases nor cfg inputs/publication change. The accepted
-        values and Run evidence share that capture. origin identifies the
-        initiating gui/mcp frontend for
-        acquired. Native terminal ledger failures settle failed on that token
-        with ERROR diagnostics, retaining the published result for Save.
+        values and Run evidence share that capture. origin is the initiating
+        gui/mcp frontend. Native terminal ledger failures settle failed on that
+        token with ERROR diagnostics, retaining the published result for Save.
         No refresh, focus substitution, Save or automatic retry occurs.
         """
         inputs = self._guard.capture_run_inputs(tab_id)

@@ -40,7 +40,7 @@ class ResultImageAction(Enum):
 def read_raster(index: ResultsIndex, key: str, name: str) -> QPixmap:
     """Decode an indexed PNG at full size.
 
-    Failures of ResultsIndex.read_figure propagate; bytes that are not a PNG
+    Failures of ResultsIndex.read_figure propagate; bytes that Qt cannot decode
     raise ValueError.
     """
     raster = QPixmap()
@@ -271,9 +271,8 @@ class ResultsGallery(QListView):
             return
         run, path = self._figures.members[row]
         menu = QMenu(self)
-        for command in ResultImageAction:
-            menu.addAction(command.value)
+        commands = {menu.addAction(item.value): item for item in ResultImageAction}
         selected = menu.exec(self._viewport().mapToGlobal(point))
-        if selected is not None:
-            self._action(run, path.name, ResultImageAction(selected.text()))
         menu.deleteLater()
+        if selected is not None:
+            self._action(run, path.name, commands[selected])

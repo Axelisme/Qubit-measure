@@ -1,6 +1,7 @@
-"""A Run refused by busy hardware leaves the window as it was."""
+"""A refused Run leaves the window as it was."""
 
 import pytest
+from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.gui.session.operation_runner import ExclusionRequest, OperationSpec
 from zcu_tools.gui.session.ports import OperationConflictError
@@ -9,7 +10,9 @@ from zcu_tools.mcp.measure.session import GuiRpcError
 from tests.gui.app.measure._offline_app import draw, experiment, offline_app, press
 
 
-def test_busy_hardware_refuses_a_run_and_keeps_the_view(qapp, tmp_path):
+def test_a_run_refused_by_hardware_or_the_window_keeps_the_view(
+    qapp, tmp_path, monkeypatch
+):
     shown = experiment(run_figures=lambda plots: draw(plots, "kept"))
     with offline_app(qapp, tmp_path, shown) as (launched, flow, tab_id):
         press(flow, "Run")
@@ -27,3 +30,7 @@ def test_busy_hardware_refuses_a_run_and_keeps_the_view(qapp, tmp_path):
             launched.controller.run_analyze_control.start_run(tab_id)
         assert flow.legends().texts == ("kept",)
         busy.settle(OperationOutcome("finished"))
+        monkeypatch.delattr(MainWindow, "select_tab_pane")
+        with pytest.raises(GuiRpcError):
+            launched.invoke("rpc_call", request)
+        assert flow.legends().texts == ("kept",), "No page to show, so no run"

@@ -403,9 +403,9 @@ def test_closing_the_app_stops_the_scan_after_the_read_in_flight(
     try:
         qt_until(held.is_set, label="scan paused inside the second entry")
         assert ctrl.active_operation_count() == 0
+    finally:
         # Only the drain inside close() runs this, after it asked the scan to stop.
         QTimer.singleShot(0, release.set)
-    finally:
         ctrl.close()
     assert release.is_set() and len(opened) == 3
     assert states[-1].phase in ("indexing", "cancelled")

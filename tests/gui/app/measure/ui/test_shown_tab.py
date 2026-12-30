@@ -33,9 +33,6 @@ class AgentSession:
         [page] = [w for w in self.window.findChildren(ExpTabWidget) if w.isVisible()]
         return page.tab_id
 
-    def result(self, method: str, **params: object) -> dict[str, object]:
-        return self.rpc.result(method, **params)
-
 
 @pytest.fixture
 def agent(qapp, tmp_path: Path) -> Iterator[AgentSession]:
@@ -67,21 +64,21 @@ def agent(qapp, tmp_path: Path) -> Iterator[AgentSession]:
 def test_set_active_shows_the_tab_after_the_view_moved_elsewhere(
     agent: AgentSession,
 ) -> None:
-    agent.result("tab.set_active", tab_id=agent.a)
-    agent.result("tab.set_active", tab_id=agent.b)
-    agent.result("tab.refresh_sources", tab_id=agent.a)
+    agent.rpc.result("tab.set_active", tab_id=agent.a)
+    agent.rpc.result("tab.set_active", tab_id=agent.b)
+    agent.rpc.result("tab.refresh_sources", tab_id=agent.a)
     assert agent.shown() == agent.a
 
-    agent.result("tab.set_active", tab_id=agent.b)
+    agent.rpc.result("tab.set_active", tab_id=agent.b)
 
     assert agent.shown() == agent.b
-    assert agent.result("tab.list_all")["active_tab_id"] == agent.b
+    assert agent.rpc.result("tab.list_all")["active_tab_id"] == agent.b
 
 
 def test_set_active_returns_from_the_workflow_tabs(agent: AgentSession) -> None:
     agent.window.toggle_workflows()
 
-    agent.result("tab.set_active", tab_id=agent.b)
+    agent.rpc.result("tab.set_active", tab_id=agent.b)
 
     assert agent.shown() == agent.b
 
@@ -90,7 +87,7 @@ def test_set_active_needs_no_control(agent: AgentSession) -> None:
     agent.ctrl.control_identity.toggle_local()
     assert not agent.rpc.call("tab.new", {"adapter_name": "demo"})["ok"]
 
-    agent.result("tab.set_active", tab_id=agent.a)
+    agent.rpc.result("tab.set_active", tab_id=agent.a)
 
     assert agent.shown() == agent.a
 
@@ -102,4 +99,4 @@ def test_user_switches_tabs_while_the_agent_holds_control(agent: AgentSession) -
     ComponentDriver(agent.window).select_tab("demo")
 
     assert agent.shown() == agent.a
-    assert agent.result("tab.list_all")["active_tab_id"] == agent.a
+    assert agent.rpc.result("tab.list_all")["active_tab_id"] == agent.a
