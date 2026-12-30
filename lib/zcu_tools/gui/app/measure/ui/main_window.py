@@ -208,6 +208,9 @@ class MainWindow(QMainWindow):
 
         # --- tab widget ---
         self._tabs = self._build_experiment_tabs()
+        # Tab index when a reload began; kept across Retry reload. Qt gives -1 only
+        # while no tab is open, and then a reload rebuilds none.
+        self._shown_before_reload = -1
         # While no experiment tab is open, the area tells the user the next step.
         self._empty_hint = QLabel("")
         self._empty_hint.setObjectName("empty_tabs_hint")
@@ -236,8 +239,6 @@ class MainWindow(QMainWindow):
         """Initialize cancellation, drain and decision guards for final teardown."""
         # Only final teardown permits the second closeEvent to pass straight through.
         self._closing = False
-        # Tab index when a reload began; kept across Retry reload.
-        self._shown_before_reload = -1
         self._close_prompt_open = False
         self._shutdown_requested = False
         self._programmatic_shutdown_requested = False

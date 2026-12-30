@@ -54,9 +54,8 @@ class WorkspaceService:
         owner restores compatible paths, logs discards and rejects malformed JSON
         before publication. Caller retains input, GUI owns the new tab. Source or
         default-cfg failure publishes no tab fact. Only open_tab_from_file sets
-        from_file: the history tab is kept without a Form and announced behind
-        the visible tab. Template binding and defaults still fail before
-        publication.
+        from_file: the history tab is kept without a Form and announced as such.
+        Template binding and defaults still fail before publication.
         """
         if from_file:
             tab_id = self._tabs.new_tab(adapter_name, allow_factory_failure=True)
@@ -68,7 +67,7 @@ class WorkspaceService:
             )
         self._bus.emit(
             TabAddedPayload(
-                tab_id=tab_id, adapter_name=adapter_name, show=not from_file
+                tab_id=tab_id, adapter_name=adapter_name, from_file=from_file
             ),
         )
         return tab_id

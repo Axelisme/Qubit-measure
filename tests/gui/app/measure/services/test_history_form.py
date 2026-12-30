@@ -129,7 +129,7 @@ def test_history_reset_reads_before_installing_the_first_form(
 
 
 @pytest.mark.parametrize("failure", ["format", "tag"])
-def test_rejected_history_load_removes_partial_tab_and_restores_focus(
+def test_rejected_history_load_removes_the_partial_tab(
     qapp: QApplication, tmp_path: Path, failure: str
 ) -> None:
     valid = tmp_path / "valid.h5"

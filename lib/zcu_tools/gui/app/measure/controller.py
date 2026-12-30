@@ -188,8 +188,8 @@ class RenderHost(Protocol):
 class ViewSnapshot(TypedDict):
     """Visible measure-window facts exposed to remote readers.
 
-    active_tab_id is the experiment tab the window shows, or None. Only the
-    window records it; looking at a tab is not application state.
+    active_tab_id is the selected experiment tab, also while Workflow covers it,
+    or None. Only the window records it; looking at a tab is not application state.
     tab_ids lists State-owned IDs in State order, excluding ghost widgets.
     entry_label is the visible entry name, or "No entry open".
     point_label is the visible DocumentSetRef label, "Draft (in-memory)", or

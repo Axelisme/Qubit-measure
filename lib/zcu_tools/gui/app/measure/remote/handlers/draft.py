@@ -34,7 +34,7 @@ from ..form_observation import (
     form_error_rows,
     observe_draft,
 )
-from ._common import require_tab
+from ._common import require_tab, unknown_tab
 from ._draft_ops import decode_draft_ops, decode_draft_path
 from ._wire_values import context_wire_value
 
@@ -69,9 +69,7 @@ def _resolve_target(adapter: RemoteControlAdapter, raw: object) -> _DraftAccess:
     if target["kind"] == "workflow":
         control, form = adapter.workflow_control, target["form"]
         if not control.has_tab(tab_id):
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS, f"unknown workflow tab: {tab_id!r}"
-            )
+            raise unknown_tab(tab_id)
 
         def read_workflow() -> _WorkflowDraft:
             return _WorkflowDraft(

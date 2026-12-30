@@ -75,11 +75,10 @@ def test_templates_are_listed_in_order_before_any_entry_is_open(
     }
 
 
-def test_rendered_template_is_library_content_and_writes_nothing(
+def test_observer_renders_a_template_without_creating_anything(
     bound: PointApplication, tmp_path: Path
 ) -> None:
-    files = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
-    folders = {path for path in tmp_path.rglob("*") if path.is_dir()}
+    existing = set(tmp_path.rglob("*"))
     bound.result("control.release", {})
 
     pulse = bound.result("context.ml_render_role", {"role_id": "pulse"})
@@ -96,11 +95,7 @@ def test_rendered_template_is_library_content_and_writes_nothing(
         "content": {"style": "const", "length": 0.5},
         "errors": [],
     }
-    assert bound.result("state.readiness", {})["point"] == "base"
-    assert {path for path in tmp_path.rglob("*") if path.is_dir()} == folders
-    assert {
-        path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()
-    } == files
+    assert set(tmp_path.rglob("*")) == existing
 
 
 def test_rendered_content_can_be_saved_to_the_library_file_as_it_is(

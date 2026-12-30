@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from qtpy.QtWidgets import QTabWidget
 from zcu_tools.gui.app.measure.adapter import SessionEnv
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
@@ -15,6 +14,7 @@ from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.event_bus import BaseEventBus
 
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._reload_fakes import Loader, OldAdapter
 from tests.gui.app.measure.remote._form_rpc import FormRpc, ImmediateScheduler
 
@@ -44,6 +44,7 @@ class AgentSession:
 def agent(qapp, tmp_path: Path) -> Iterator[AgentSession]:
     registry = Registry()
     registry.register("demo", OldAdapter)
+    registry.register("other", OldAdapter)
     ctrl = Controller(
         state=State(SessionEnv(parameters=None, soc=None, soccfg=None)),
         registry=registry,
@@ -58,7 +59,7 @@ def agent(qapp, tmp_path: Path) -> Iterator[AgentSession]:
     remote = RemoteControlAdapter(
         ctrl, ControlOptions(port=0), ImmediateScheduler(), render_view=window
     )
-    a, b = ctrl.tab_control.new_tab("demo"), ctrl.tab_control.new_tab("demo")
+    a, b = ctrl.tab_control.new_tab("demo"), ctrl.tab_control.new_tab("other")
     rpc = FormRpc(remote)
     try:
         yield AgentSession(ctrl, window, rpc, a, b)
@@ -102,14 +103,9 @@ def test_set_active_needs_no_control(agent: AgentSession) -> None:
 
 def test_user_switches_tabs_while_the_agent_holds_control(agent: AgentSession) -> None:
     assert agent.ctrl.control_identity.status().holder.startswith("rpc:")
-    page = next(
-        w for w in agent.window.findChildren(ExpTabWidget) if w.tab_id == agent.a
-    )
-    tabs = next(
-        w for w in agent.window.findChildren(QTabWidget) if w.indexOf(page) >= 0
-    )
+    assert agent.shown() == agent.b
 
-    tabs.setCurrentWidget(page)
+    ComponentDriver(agent.window).select_tab("demo")
 
     assert agent.shown() == agent.a
     assert agent.result("tab.list_all")["active_tab_id"] == agent.a

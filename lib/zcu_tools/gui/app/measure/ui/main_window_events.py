@@ -263,8 +263,9 @@ class MainWindowEventCoordinator:
             self._host.refresh_tab_interaction(tab_id, snapshot)
 
     def _on_tab_added(self, payload: TabAddedPayload) -> None:
+        # The opener shows a tab opened from a file once its load succeeds.
         self._host.add_tab_widget(
-            payload.tab_id, payload.adapter_name, show=payload.show
+            payload.tab_id, payload.adapter_name, show=not payload.from_file
         )
 
     def _on_tab_closed(self, payload: TabClosedPayload) -> None:

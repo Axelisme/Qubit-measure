@@ -14,12 +14,17 @@ if TYPE_CHECKING:
 Handler = Callable[["RemoteControlAdapter", Mapping[str, object]], Mapping[str, object]]
 
 
+def unknown_tab(tab_id: str) -> RemoteError:
+    """Return the invalid_params/unknown_tab refusal for the caller to raise."""
+    return RemoteError(
+        ErrorCode.INVALID_PARAMS, f"Unknown tab: {tab_id!r}", reason="unknown_tab"
+    )
+
+
 def require_tab(adapter: RemoteControlAdapter, tab_id: str) -> None:
     """Refuse an unknown experiment tab with invalid_params/unknown_tab."""
     if not adapter.tab_control.has_tab(tab_id):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, f"Unknown tab: {tab_id!r}", reason="unknown_tab"
-        )
+        raise unknown_tab(tab_id)
 
 
 def require_tab_admission(

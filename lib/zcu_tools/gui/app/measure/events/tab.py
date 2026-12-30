@@ -65,14 +65,14 @@ class _TabPayload(BasePayload):
 class TabAddedPayload(_TabPayload):
     """Payload for TAB_ADDED.
 
-    show False adds the tab behind the visible one: a tab opened from a file is
-    shown by its opener once the load succeeds.
+    from_file marks a tab whose saved file is still being loaded; a failed load
+    closes it again.
     """
 
     EVENT: ClassVar[TabEvent] = TabEvent.TAB_ADDED
     tab_id: str
     adapter_name: str
-    show: bool = True
+    from_file: bool = False
 
 
 @dataclass(frozen=True)

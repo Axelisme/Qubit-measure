@@ -273,8 +273,10 @@ def test_unreadable_source_keeps_its_own_reason(
         b"  sensor: $drive.sense\n  drive: Q1\n"
     )
     application.result("point.use", {"label": "base"})
-    error = application.refusal("context.snapshot", {"path": ["aliases"]})
-    assert (error["code"], error["reason"]) == ("invalid_params", "alias_invalid")
+    # Every reply carries the aliases, so a bad alias file refuses any path.
+    for path in (["aliases"], ["point", "general"]):
+        error = application.refusal("context.snapshot", {"path": path})
+        assert (error["code"], error["reason"]) == ("invalid_params", "alias_invalid")
 
 
 def test_value_sources_are_listed_and_read_by_key(browsed: PointApplication) -> None:
@@ -308,5 +310,6 @@ def test_unreadable_value_source_reports_which_kind_of_failure(
     def fail(key: str, type_name: str | None) -> None:
         raise ProviderError(key, "context", RuntimeError("bad"))
 
+    # No built-in source can be made to fail from outside.
     monkeypatch.setattr(browsed.controller.context_control, "read_value_source", fail)
     assert browsed.refusal("value.read", {"key": key})["code"] == "controller_error"

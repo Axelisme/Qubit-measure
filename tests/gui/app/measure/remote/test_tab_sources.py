@@ -55,9 +55,7 @@ class Tab:
 
 
 def open_tab(app: PointApplication, adapter: str) -> Tab:
-    tab_id = app.result("tab.new", {"adapter_name": adapter})["tab_id"]
-    assert isinstance(tab_id, str)
-    return Tab(app, tab_id)
+    return Tab(app, app.open_tab(adapter))
 
 
 def gain(draft: dict[str, object]) -> object:

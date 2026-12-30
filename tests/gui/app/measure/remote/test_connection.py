@@ -152,6 +152,7 @@ def test_failed_start_takes_back_what_it_opened(failing: str) -> None:
         ports.append(start(endpoint))
         return ports[0]
 
+    # Neither step can be made to fail through ControlOptions on a healthy machine.
     with (
         patch.object(NdjsonRpcEndpoint, "start", start_or_fail),
         patch(

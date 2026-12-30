@@ -66,26 +66,32 @@ def test_shutdown_is_the_first_reason_even_for_an_unknown_tab(
 def test_every_method_names_an_unknown_tab(application: PointApplication) -> None:
     others: dict[str, object] = {
         "data_path": "missing.h5",
+        "form": "plan",
         "module_refs": [],
         "paths": [],
         "subtab_id": "analysis",
     }
     methods = application.result("rpc.catalog", {})["methods"]
     assert isinstance(methods, list)
-    checked = set()
+    requests: list[tuple[str, dict[str, object]]] = [
+        ("draft.read", {"target": {"kind": "tab", "tab_id": "missing"}}),
+        (
+            "draft.read",
+            {"target": {"kind": "workflow", "form": "plan", "tab_id": "missing"}},
+        ),
+    ]
     for entry in methods:
-        required = entry["params"].get("required", [])
-        method = entry["method"]
-        if "tab_id" not in required or method.startswith("workflow."):
-            continue
-        params = {name: others[name] for name in required if name != "tab_id"}
-        error = application.refusal(method, {**params, "tab_id": "missing"})
-        assert (error["code"], error["reason"]) == ("invalid_params", "unknown_tab"), (
-            method,
-            error,
-        )
+        if "tab_id" in entry["params"].get("properties", {}):
+            required = set(entry["params"].get("required", ())) - {"tab_id"}
+            params = {name: others[name] for name in required}
+            requests.append((entry["method"], {**params, "tab_id": "missing"}))
+
+    for method, params in requests:
+        error = application.refusal(method, params)
+        got = (error["code"], error.get("reason"))
+        assert got == ("invalid_params", "unknown_tab"), (method, error)
         assert "'missing'" in str(error["message"])
-        checked.add(method)
+    checked = {method for method, _ in requests}
     assert {method for method, _, _ in ADMITTED} < checked
 
 
@@ -126,6 +132,7 @@ def test_action_shows_its_pane_first_and_never_starts_without_it(
         order.append("started")
         raise RuntimeError("programming error")
 
+    # A client sees neither the order of the two steps nor a bug in the command.
     monkeypatch.setattr(getattr(analyzed.app.remote, owner), command, start)
     select = analyzed.app.view.select_tab_pane
     select.side_effect = lambda tab_id, shown: order.append((tab_id, shown))
@@ -158,6 +165,7 @@ def test_save_without_a_result_and_run_with_a_changing_draft_say_so(
             edit_index=2,
         )
 
+    # Requests run one at a time, so no request can arrive during a notification.
     monkeypatch.setattr(analyzed.app.remote.run_analyze_control, "start_run", start)
     assert analyzed.refusal("tab.run_start") == {
         "code": "precondition_failed",

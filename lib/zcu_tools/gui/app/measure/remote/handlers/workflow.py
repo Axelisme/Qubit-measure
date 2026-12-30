@@ -28,6 +28,7 @@ from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from ..form_errors import recipe_form_errors
 from ..form_observation import FormObservation, form_observation
 from ..workflow_types import project_record, project_status
+from ._common import unknown_tab
 from ._draft_ops import decode_draft_ops
 from ._wire_values import cancel_scope_arguments
 
@@ -67,7 +68,7 @@ def _tab(control: WorkflowControlFacet, tab_id: str) -> WorkflowTabSnapshot:
     for tab in control.tabs():
         if tab.tab_id == tab_id:
             return tab
-    raise RemoteError(ErrorCode.INVALID_PARAMS, f"Unknown workflow tab: {tab_id}")
+    raise unknown_tab(tab_id)
 
 
 def _run(control: WorkflowControlFacet, run_id: str) -> WorkflowTabSnapshot:

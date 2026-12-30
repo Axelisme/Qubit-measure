@@ -376,6 +376,7 @@ def test_bug_in_a_form_is_not_reported_as_a_bad_path(
     def fail(resource: TabFormResource, path: object) -> None:
         raise ValueError("bug in the form's own code")
 
+    # Correct code has no input that reaches this failure.
     monkeypatch.setattr(TabFormResource, "read_recipe_field", fail)
     params = {"target": draft.target, "path": ["gain"]}
     assert draft.app.refusal("draft.describe", params) == {

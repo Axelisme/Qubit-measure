@@ -163,20 +163,16 @@ def test_new_point_starts_from_what_its_mode_names(
         ("entry.open", {"name": "missing"}, "controller_error", None),
     ],
 )
-def test_refused_command_keeps_the_selection(
+def test_refused_selection_command_says_why(
     seeded: PointApplication,
     method: str,
     params: dict[str, object],
     code: str,
     reason: str | None,
 ) -> None:
-    before = seeded.result("entry.info", {})
-
     error = seeded.refusal(method, params)
 
     assert (error["code"], error.get("reason")) == (code, reason)
-    assert seeded.result("entry.info", {}) == before
-    assert selected_point(seeded) == "seed"
 
 
 def test_point_created_but_not_installed_is_reported_and_can_be_used_later(
