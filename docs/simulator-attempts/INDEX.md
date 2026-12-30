@@ -52,6 +52,7 @@ superseded_by: null
 
 ## Family 與 guard
 
+- 2026-12-31，[成形雙音 RWA 在兩端補 endpoint kick](./2026-12-31-shaped-pair-endpoint-kick.md)，`adopted`。脈衝在中途被切段時，按切口的包絡值修正兩端，探測後的 85 群由拒收變成合格。`two_qubit/conditional_spectroscopy_heralded` 由 539.4 降至 190.0 核心秒（`b073a9ad3` → `01dfaf8f9`，manifest `e9c2d21c6cf6`、seed 123、單 worker，11 個頻率 × 10 輪，各一次完整 Run）。
 - 2026-12-07，[長序列 shaped gate 的相位插值快取](./2026-12-07-gate-cache-long-sequences.md)，`rejected`。在 16 個相位節點插值 gate 的閉系統傳播子並跨 evolve 重用；為 RB 這類長序列設計，實測反而最慢。S-long 首次 wall：`gate_cache` 325.581 s、`period_table` 13.700 s、`shaped_sambe` 0.771 s（`5d54864c8`，50／100／200 gate 三點合計，單次樣本或五次中位數）。
 - 2026-11-24，[FTF 依 timeline 段數分配誤差預算](./2026-11-24-ftf-timeline-budget.md)，`rejected`。短 timeline 放寬每段預算；正式五列都未達保留門檻，撤回。CZ amplitude 降幅最大，平均 core 減少 9.339%（`2ec6814af` → `0002badf5`，block 2 `c2b6b9e0522e`、seed 123、完整 Run 各兩輪，未達 10%）。
 - 2026-11-24，[預測拒收能否跳過 sampled RWA 探針](./2026-11-24-sampled-rwa-predicted-rejection.md)，`paused`。比對探針前可算的省略相位與實際端點判決，並按群計數 spot，未實作拒收切點。樣本分界不是端點誤差下界。382 群各一個 spot，首拒後沒有下一個 spot 可省（`234bf075f`，block 2 `c2b6b9e0522e`／`ftf-demo:initial` 五場各一次 Run，另一次 24 點重建正例，合計）。

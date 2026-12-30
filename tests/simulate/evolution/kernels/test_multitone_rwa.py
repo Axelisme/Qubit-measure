@@ -9,6 +9,7 @@ import pytest
 from scipy.linalg import expm
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
+    CaptureBuffer,
     DriveTrack,
     Engine,
     EnvelopeSpec,
@@ -19,6 +20,7 @@ from zcu_tools.simulate.evolution import (
     SecularModel,
     SegmentShift,
     TimelineBatch,
+    read_capture_metadata,
 )
 from zcu_tools.simulate.evolution.kernel import KernelContext, SegmentTable
 from zcu_tools.simulate.evolution.kernels import REGISTRY
@@ -178,6 +180,59 @@ def test_constant_pair_row_splitting_keeps_endpoint_density():
     # first-order endpoint defect. Compare every count to the same exact oracle.
     assert max(errors) <= 2 * errors[0], f"1/2/4/8-row errors: {errors}"
     print(f"1/2/4/8-row full-density errors: {errors}")
+
+
+def cut_sampled_pair(*, both_shaped: bool) -> tuple[ModelSource, TimelineBatch]:
+    """The endpoint pair at quarter gain, shaped so that both pulse ends are nonzero.
+
+    Tone a is a chirped slice of a 48 ns half sine that starts 6 ns into it. Tone b
+    is the time-reversed slice at a fixed phase, or stays constant. The low gain
+    keeps the second-order error, which the kick leaves, well inside the spot limit.
+    """
+    source, constant = endpoint_pair()
+    first, second = constant.tracks
+    times = np.linspace(0.0, float(first.duration_ns[0]), 14)
+    half_sine = np.sin(np.pi * (times + 6.0) / 48.0)
+    chirped = EnvelopeSpec("sampled", half_sine * np.exp(0.03j * times), times)
+    turned = EnvelopeSpec("sampled", half_sine[::-1] * np.exp(0.7j), times)
+    return source, replace(
+        constant,
+        tracks=(
+            replace(first, amplitude=first.amplitude / 4, envelopes=(chirped,)),
+            replace(
+                second,
+                amplitude=second.amplitude / 4,
+                envelopes=(turned,) if both_shaped else second.envelopes,
+            ),
+        ),
+    )
+
+
+@pytest.mark.parametrize("both_shaped", [True, False], ids=["both", "one"])
+@pytest.mark.parametrize("cuts", [(), (17.0,)], ids=["whole", "cut"])
+def test_sampled_pair_with_drive_left_on_at_row_ends(cuts, both_shaped):
+    """Ends with drive left on carry a first-order error unless both are corrected.
+
+    The cut row starts 10 ns into the pulse, so it reads the envelope at an offset.
+    """
+    source, batch = cut_sampled_pair(both_shaped=both_shaped)
+    split = replace(batch, segment_boundaries=(cuts,))
+    capture = CaptureBuffer()
+    with (
+        closing(source),
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        expected = interaction_reference(source, batch)
+        actual = routing.evolve(
+            engine, source, (split,), capture=capture, families=("multitone_rwa", "t4")
+        )
+    rows = len(cuts) + 1
+    assert actual.paths.segments_by_kernel == {"multitone_rwa": rows, "t4": 2}
+    assert not actual.paths.guard_failed_by_family
+    groups = read_capture_metadata(capture.records[0])["sampled_rwa_admissions"]
+    assert [group["decision"] for group in groups] == ["accepted"] * rows
+    error = float(np.max(np.abs(actual.densities - expected.density)))
+    assert error <= 1e-4, f"density error {error:.9g} > 1e-4"
 
 
 @pytest.mark.parametrize("duration", [1000.0, 2000.0])
