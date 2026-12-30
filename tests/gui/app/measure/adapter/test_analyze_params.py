@@ -198,7 +198,7 @@ def test_unsupported_annotation_raises(qapp):
 
     form = AnalyzeFormWidget()
     with pytest.raises(TypeError, match="Unsupported analyze parameter annotation"):
-        form.populate(P(val=[]))
+        form.sync(P(val=[]))
 
 
 def test_describe_optional_field():

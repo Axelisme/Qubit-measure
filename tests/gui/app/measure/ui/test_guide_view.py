@@ -22,11 +22,16 @@ from qtpy.QtGui import (
     QTextImageFormat,
 )
 from qtpy.QtWidgets import QApplication, QTabWidget, QTextBrowser
-from zcu_tools.gui.app.measure.adapter import AdapterCapabilities, AdapterGuide
+from zcu_tools.gui.app.measure.adapter import (
+    AdapterCapabilities,
+    AdapterGuide,
+    Guide,
+)
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.control_identity import ControlIdentity
 
 from tests.gui.app.measure._form_fakes import configure_form_lookup
+from tests.gui.app.measure._offline_app import experiment, offline_app
 
 _IMAGE_RESOURCE = QTextDocument.ResourceType.ImageResource.value
 
@@ -406,3 +411,17 @@ def test_guide_without_resource_dir_does_not_resolve_images(
 
     assert "(no guide written yet)" in browser.toPlainText()
     assert _loaded_image(browser, "pulse.png") is None
+
+
+def test_an_unreadable_guide_still_opens_the_tab_and_names_the_file(
+    qapp, tmp_path
+) -> None:
+    missing = tmp_path / "missing.md"
+    with offline_app(qapp, tmp_path, experiment(guide=Guide(markdown=missing))) as (
+        app,
+        flow,
+        _,
+    ):
+        flow.select_tab("Guide")
+        (page,) = app.window.findChildren(QTextBrowser)
+        assert str(missing) in page.toPlainText()

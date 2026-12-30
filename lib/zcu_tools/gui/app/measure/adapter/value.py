@@ -223,30 +223,24 @@ class Adapter(
         """Return spec.tag as the persistence identity, without constructing core."""
         return self.spec.tag
 
-    # ADR-0067: catalog consumers read the declaration without presenting the guide.
-    @property
-    def guide_path(self) -> Path | None:
-        """Return the declared Guide.markdown path, or None without a Guide.
-
-        This reads no files and does not check whether the path exists.
-        """
-        if self._guide is None:
-            return None
-        return self._guide.markdown
-
     def guide(self) -> AdapterGuide:
         """Read the declared UTF-8 Markdown; return it with resources and schematic.
 
         A None guide returns an unwritten-guide notice, resource_dir=None and
         schematic=None. Otherwise schematic is Guide.schematic unchanged. Each
-        call reads Guide.markdown afresh. File I/O and decoding failures
-        propagate; no images are read, including the schematic, and no fallback
-        replaces a failed declared guide.
+        call reads Guide.markdown afresh. A file that cannot be read raises OSError,
+        and one that is not UTF-8 raises ValueError naming it. No images are
+        read, including the schematic, and no fallback replaces a failed guide.
         """
         if self._guide is None:
             return AdapterGuide(markdown="(no guide written yet)", resource_dir=None)
+        source = self._guide.markdown
+        try:
+            markdown = source.read_text(encoding="utf-8")
+        except UnicodeDecodeError as error:
+            raise ValueError(f"{source} is not UTF-8: {error}") from error
         return AdapterGuide(
-            markdown=self._guide.markdown.read_text(encoding="utf-8"),
+            markdown=markdown,
             resource_dir=self._guide.markdown.parent,
             schematic=self._guide.schematic,
         )

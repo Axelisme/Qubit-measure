@@ -15,7 +15,6 @@ from qtpy.QtCore import QCoreApplication, QEvent
 from qtpy.QtWidgets import (
     QLineEdit,
     QPushButton,
-    QTabWidget,
 )
 from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.gui.app.measure.adapter import (
@@ -39,6 +38,7 @@ from tests.gui.app.measure._native_save_support import (
     NativeSaveSession,
 )
 from tests.gui.app.measure.artifacts._snapshots import (
+    ready_figures,
     save_all_button,
     shown_artifacts,
 )
@@ -590,7 +590,7 @@ def test_optional_invalid_input_disables_fit_and_shows_recoverable_error(
     """UI evidence reads only named visible driver state, not domain state."""
     _session, ctrl, window, tab_id = live_ui
     tab = _tab(window, tab_id)
-    tab.populate_analyze_params(_OptionalFitParams())
+    tab.analyze_form.sync(_OptionalFitParams())
     tab.update_interaction_state(ctrl.tab_control.get_tab_snapshot(tab_id))
     window.resize(1200, 850)
     window.show()
@@ -625,21 +625,11 @@ def test_optional_invalid_input_disables_fit_and_shows_recoverable_error(
     assert not any("number" in item.text for item in driver.visible().widgets)
 
 
-def test_result_focus_and_panel_width_are_owned_by_tab(
+def test_panel_width_is_owned_by_tab(
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
 ) -> None:
     _session, ctrl, window, tab_id = live_ui
     tab = _tab(window, tab_id)
-    panels = tab.findChild(QTabWidget)
-    assert panels is not None
-    tab.select_pane("analysis")
-    analysis_panel = panels.currentWidget()
-    tab.select_pane("run")
-    assert panels.currentWidget() is not analysis_panel
-
-    tab.focus_result_panel()
-
-    assert panels.currentWidget() is analysis_panel
     assert tab.left_panel_width() == ctrl.get_left_panel_width()
     assert window.current_left_panel_width() == tab.left_panel_width()
 
@@ -674,17 +664,17 @@ def test_prepare_run_container_clears_run_and_downstream_figures(
     post = FigureCollection()
     post.adopt("diagnostic", Figure())
     post.seal()
-    tab.show_run_figure(Figure())
-    tab.show_analysis_figures(analysis)
-    tab.show_post_analysis_figures(post)
+    tab.show_figures("run", ready_figures(Figure()))
+    tab.show_figures("analysis", analysis)
+    tab.show_figures("post_analysis", post)
     for pane in ("run", "analysis", "post_analysis"):
         assert tab.get_current_figure_for_pane(pane) is not None
-    captured = tab.get_run_container()
+    captured = tab.figure_container("run")
 
-    container = tab.prepare_run_container()
+    container = tab.prepare_container("run")
 
     assert container is captured
-    assert container is tab.get_run_container()
+    assert container is tab.figure_container("run")
     for pane in ("run", "analysis", "post_analysis"):
         assert tab.get_current_figure_for_pane(pane) is None
 

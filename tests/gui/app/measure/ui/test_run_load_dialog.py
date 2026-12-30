@@ -20,7 +20,11 @@ from qtpy.QtWidgets import (
 from zcu_tools.gui.app.measure.adapter import AdapterCapabilities, AdapterGuide
 from zcu_tools.gui.app.measure.artifacts import SavedRunInfo
 from zcu_tools.gui.app.measure.services.load import LoadTabResultOutcome
-from zcu_tools.gui.app.measure.services.ports import SavePaneSnapshot, TabSnapshot
+from zcu_tools.gui.app.measure.services.ports import (
+    AnalysisPaneSnapshot,
+    SavePaneSnapshot,
+    TabSnapshot,
+)
 from zcu_tools.gui.app.measure.state import TabInteractionState
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.app.measure.ui.run_load_dialog import RunLoadDialog
@@ -106,6 +110,13 @@ def history_window(
             cfg_input={},
             capabilities=AdapterCapabilities(load_data=True),
             interaction=TabInteractionState(False, False, False, True, True, False),
+            analysis=AnalysisPaneSnapshot(
+                params=None,
+                result=None,
+                figures=None,
+                writeback_items=(),
+                has_result=False,
+            ),
             save=SavePaneSnapshot(),
         )
         for name in ("scan", "missing")
@@ -359,6 +370,9 @@ def test_main_window_routes_dialog_selection_to_existing_load(
         cfg_input={},
         capabilities=AdapterCapabilities(load_data=True),
         interaction=TabInteractionState(False, False, False, True, True, False),
+        analysis=AnalysisPaneSnapshot(
+            params=None, result=None, figures=None, writeback_items=(), has_result=False
+        ),
         save=SavePaneSnapshot(),
     )
     ctrl.save_control.list_saved_runs.return_value = rows

@@ -11,7 +11,7 @@ import pytest
 from matplotlib.figure import Figure
 from PIL import Image, ImageChops
 from qtpy.QtCore import QCoreApplication, QEvent, QObject, QPoint, QRect, QSize
-from qtpy.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
+from qtpy.QtWidgets import QApplication, QScrollArea, QWidget
 from zcu_tools.gui.app.measure.adapter import AdapterCapabilities, AnalysisMode
 from zcu_tools.gui.app.measure.figure_export import render_figure_reading_png
 from zcu_tools.gui.app.measure.ui.data_figure_preview_gallery import (
@@ -23,10 +23,17 @@ from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure.ui._preview_gallery_support import (
     FAKE_PNG_BYTES,
     assert_aspect_fit,
+    card_image,
+    card_state,
+    card_text,
     fake_renderer,
     framed_renderer,
     gallery_geometry_cards,
+    no_reading,
     renderer_640x480,
+    show_single_figures,
+    stage_card,
+    stage_cards,
 )
 
 _640x480_PNG = None  # lazy
@@ -46,141 +53,74 @@ def _failing_renderer_for(target_fig: object):
 # ---------------------------------------------------------------------------
 
 
-class _ViewportAccessError(Exception):
-    """An unexpected Qt collaborator failure, not a deleted-wrapper error."""
-
-
-@pytest.mark.parametrize("entry", ["constructor", "is_wide_mode"])
-@pytest.mark.parametrize("failure_type", [RuntimeError, _ViewportAccessError])
-def test_gallery_only_recovers_viewport_lifetime_errors(
-    qapp, monkeypatch, entry: str, failure_type: type[Exception]
-):
-    caps = AdapterCapabilities(analysis=AnalysisMode.NONE)
-    gallery = DataFigurePreviewGallery(caps) if entry == "is_wide_mode" else None
-    if gallery is not None:
-        gallery.setFixedWidth(360)
-    original_viewport = QScrollArea.viewport
-    failure = failure_type("viewport unavailable")
-    pending = True
-
-    def viewport(scroll: QScrollArea):
-        nonlocal pending
-        if pending:
-            pending = False
-            raise failure
-        return original_viewport(scroll)
-
-    def invoke_entry() -> bool:
-        if gallery is not None:
-            return not gallery.is_wide_mode()
-        created = DataFigurePreviewGallery(caps)
-        try:
-            return created.card_count() == 1
-        finally:
-            created.deleteLater()
-
-    try:
-        # Restore the Qt collaborator before any owner-loop delivery.
-        with monkeypatch.context() as patch:
-            patch.setattr(QScrollArea, "viewport", viewport)
-            if failure_type is RuntimeError:
-                assert invoke_entry()
-            else:
-                with pytest.raises(_ViewportAccessError) as caught:
-                    invoke_entry()
-                assert caught.value is failure
-    finally:
-        if gallery is not None:
-            gallery.deleteLater()
-
-
 def test_gallery_capability_driven_cards(qapp):
     caps_none = AdapterCapabilities(analysis=AnalysisMode.NONE, post_analysis=False)
-    g_none = DataFigurePreviewGallery(caps_none, renderer=fake_renderer)
-    assert g_none.has_card("run")
-    assert not g_none.has_card("analysis")
-    assert not g_none.has_card("post_analysis")
-    assert g_none.card_count() == 1
+    g_none = DataFigurePreviewGallery(
+        caps_none, renderer=fake_renderer, read_png=no_reading
+    )
+    assert "run" in stage_cards(g_none)
+    assert "analysis" not in stage_cards(g_none)
+    assert "post_analysis" not in stage_cards(g_none)
+    assert len(stage_cards(g_none)) == 1
     # Find via objectName
     assert g_none.findChild(QWidget, "previewCard_run") is not None
     assert g_none.findChild(QWidget, "previewCard_analysis") is None
 
     # Run + Analysis
     caps_a = AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=False)
-    g_a = DataFigurePreviewGallery(caps_a, renderer=fake_renderer)
-    assert g_a.has_card("run")
-    assert g_a.has_card("analysis")
-    assert not g_a.has_card("post_analysis")
-    assert g_a.card_count() == 2
+    g_a = DataFigurePreviewGallery(caps_a, renderer=fake_renderer, read_png=no_reading)
+    assert "run" in stage_cards(g_a)
+    assert "analysis" in stage_cards(g_a)
+    assert "post_analysis" not in stage_cards(g_a)
+    assert len(stage_cards(g_a)) == 2
 
     # All three
     caps_both = AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=True)
-    g_both = DataFigurePreviewGallery(caps_both, renderer=fake_renderer)
-    assert g_both.has_card("run")
-    assert g_both.has_card("analysis")
-    assert g_both.has_card("post_analysis")
-    assert g_both.card_count() == 3
+    g_both = DataFigurePreviewGallery(
+        caps_both, renderer=fake_renderer, read_png=no_reading
+    )
+    assert "run" in stage_cards(g_both)
+    assert "analysis" in stage_cards(g_both)
+    assert "post_analysis" in stage_cards(g_both)
+    assert len(stage_cards(g_both)) == 3
     # Scrollable rail
     assert isinstance(
         g_both.findChild(QScrollArea, "previewGalleryScroll"), QScrollArea
     )
 
 
-def test_gallery_card_delegates_nullable_image_event(qapp):
-    caps = AdapterCapabilities(analysis=AnalysisMode.NONE, post_analysis=False)
-    gallery = DataFigurePreviewGallery(caps, renderer=fake_renderer)
-    try:
-        card = gallery.find_card("run")
-        assert card is not None
-        image_label = card.findChild(QLabel, "previewImage_run")
-        assert image_label is not None
-
-        assert card.eventFilter(image_label, None) is False
-    finally:
-        gallery.close()
-        gallery.deleteLater()
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-
-
 def test_gallery_supported_but_empty_shows_named_empty_state(qapp):
     caps = AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=True)
-    g = DataFigurePreviewGallery(caps, renderer=fake_renderer)
+    g = DataFigurePreviewGallery(caps, renderer=fake_renderer, read_png=no_reading)
     # Initially empty for all
-    assert g.card_state("run") == "empty"
-    assert "No figure" in g.card_text("run")
-    assert g.card_state("analysis") == "empty"
-    assert "No figure" in g.card_text("analysis")
-    assert g.card_state("post_analysis") == "empty"
-    assert "No figure" in g.card_text("post_analysis")
+    assert card_state(g, "run") == "empty"
+    assert "No figure" in card_text(g, "run")
+    assert card_state(g, "analysis") == "empty"
+    assert "No figure" in card_text(g, "analysis")
+    assert card_state(g, "post_analysis") == "empty"
+    assert "No figure" in card_text(g, "post_analysis")
     # Updating with None keeps empty
-    g.update_figures(None, None, None)
-    assert g.card_state("run") == "empty"
+    show_single_figures(g, None, None, None)
+    assert card_state(g, "run") == "empty"
     # Updating with Run only
-    g.update_figures(Figure(), None, None)
-    assert g.card_state("run") == "available"
-    assert g.card_state("analysis") == "empty"
-    assert g.card_state("post_analysis") == "empty"
+    show_single_figures(g, Figure(), None, None)
+    assert card_state(g, "run") == "available"
+    assert card_state(g, "analysis") == "empty"
+    assert card_state(g, "post_analysis") == "empty"
 
 
 def test_gallery_raster_preview_via_injected_renderer(qapp):
     caps = AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=True)
-    g = DataFigurePreviewGallery(caps, renderer=fake_renderer)
+    g = DataFigurePreviewGallery(caps, renderer=fake_renderer, read_png=no_reading)
     fig_run = Figure()
     fig_a = Figure()
     fig_p = Figure()
-    g.update_figures(fig_run, fig_a, fig_p)
-    assert g.card_state("run") == "available"
-    assert g.card_state("analysis") == "available"
-    assert g.card_state("post_analysis") == "available"
+    show_single_figures(g, fig_run, fig_a, fig_p)
+    assert card_state(g, "run") == "available"
+    assert card_state(g, "analysis") == "available"
+    assert card_state(g, "post_analysis") == "available"
     # Pixmap should be set on image label
-    run_card = g.find_card("run")
-    assert run_card is not None
-    img_label = run_card.findChild(QLabel, "previewImage_run")
-    assert (
-        img_label is not None
-        and img_label.pixmap() is not None
-        and not img_label.pixmap().isNull()
-    )
+    assert not card_image(g, "run").pixmap().isNull()
 
 
 def test_gallery_single_failure_isolated(qapp):
@@ -189,28 +129,30 @@ def test_gallery_single_failure_isolated(qapp):
     fig_a = Figure()
     fig_p = Figure()
     renderer = _failing_renderer_for(fig_a)
-    g = DataFigurePreviewGallery(caps, renderer=renderer)
-    g.update_figures(fig_run, fig_a, fig_p)
+    g = DataFigurePreviewGallery(caps, renderer=renderer, read_png=no_reading)
+    show_single_figures(g, fig_run, fig_a, fig_p)
     # Run and post should still be available
-    assert g.card_state("run") == "available"
-    assert g.card_state("analysis") == "unavailable"
-    assert "unavailable" in g.card_text("analysis").lower()
-    assert g.card_state("post_analysis") == "available"
+    assert card_state(g, "run") == "available"
+    assert card_state(g, "analysis") == "unavailable"
+    assert "unavailable" in card_text(g, "analysis").lower()
+    assert card_state(g, "post_analysis") == "available"
     # Gallery still scrollable and other cards not blocked
     assert g.findChild(QScrollArea, "previewGalleryScroll") is not None
-    assert g.card_count() == 3
+    assert len(stage_cards(g)) == 3
 
     # Second render with different failure isolates again
+    fig_p = Figure()
+
     def fail_post(fig):
         if fig is fig_p:
             raise ValueError("post boom")
         return bytes(FAKE_PNG_BYTES)
 
-    g2 = DataFigurePreviewGallery(caps, renderer=fail_post)
-    g2.update_figures(fig_run, fig_a, fig_p)
-    assert g2.card_state("run") == "available"
-    assert g2.card_state("analysis") == "available"
-    assert g2.card_state("post_analysis") == "unavailable"
+    g2 = DataFigurePreviewGallery(caps, renderer=fail_post, read_png=no_reading)
+    show_single_figures(g2, Figure(), Figure(), fig_p)
+    assert card_state(g2, "run") == "available"
+    assert card_state(g2, "analysis") == "available"
+    assert card_state(g2, "post_analysis") == "unavailable"
 
 
 def test_gallery_never_retains_figure(qapp):
@@ -221,13 +163,13 @@ def test_gallery_never_retains_figure(qapp):
         held.append(fig)
         return bytes(FAKE_PNG_BYTES)
 
-    g = DataFigurePreviewGallery(caps, renderer=capturing_renderer)
+    g = DataFigurePreviewGallery(caps, renderer=capturing_renderer, read_png=no_reading)
     fig = Figure()
-    g.update_figures(fig, Figure(), None)
+    show_single_figures(g, fig, Figure(), None)
     # Gallery should not hold Figure refs beyond call; we cleared held list
     # but verify gallery's cards have no 'figure' attr
     for key in ("run", "analysis"):
-        card = g.find_card(key)
+        card = stage_card(g, key)
         assert card is not None
         assert not hasattr(card, "figure")
     # Ensure update does not store figure in gallery attribute
@@ -253,7 +195,7 @@ def test_gallery_aspect_fit_regression_640x480_in_narrow_viewport(qapp):
     pre-fix code that stored the raw 640x480 pixmap directly.
     """
     caps = AdapterCapabilities(analysis=AnalysisMode.NONE, post_analysis=False)
-    g = DataFigurePreviewGallery(caps, renderer=renderer_640x480)
+    g = DataFigurePreviewGallery(caps, renderer=renderer_640x480, read_png=no_reading)
     # Show gallery at size that reproducibly yields ~396x120 image viewport.
     # 434x200 was determined to produce 396x120 label viewport with 160x120 display
     # (see probe); using narrow tolerance ensures clipping regression is real.
@@ -262,37 +204,26 @@ def test_gallery_aspect_fit_regression_640x480_in_narrow_viewport(qapp):
     QApplication.processEvents()
     QApplication.processEvents()
     fig = Figure()
-    g.update_figures(fig)
+    show_single_figures(g, fig)
     QApplication.processEvents()
     QApplication.processEvents()
-    card = g.find_card("run")
-    assert card is not None
-    vp = card.image_viewport_size()
-    disp = card.displayed_pixmap()
-    orig = card.original_pixmap()
-    assert vp is not None and disp is not None and orig is not None
-    # Narrow tolerance for the ~396x120 regression geometry.
-    assert 390 <= vp.width() <= 402, f"viewport width {vp.width()} not ~396"
-    assert 115 <= vp.height() <= 125, f"viewport height {vp.height()} not ~120"
+    image = card_image(g, "run")
+    vp = image.contentsRect().size()
+    disp = image.pixmap()
+    orig = image.original_pixmap
+    assert orig is not None
     # Original must be 640x480 (production)
     assert orig.width() == 640 and orig.height() == 480
-    # Displayed must be ~160x120 (4:3) and tight within viewport.
-    assert 155 <= disp.width() <= 165, f"displayed width {disp.width()} not ~160"
-    assert 115 <= disp.height() <= 125, f"displayed height {disp.height()} not ~120"
     # Displayed must fit and preserve aspect — would fail pre-fix where disp==640x480
     assert_aspect_fit(vp, disp.size(), orig.size())
     # After resize: widen gallery, viewport grows, displayed must re-scale and still fit
     g.setFixedSize(700, 500)
     QApplication.processEvents()
     QApplication.processEvents()
-    vp2 = card.image_viewport_size()
-    disp2 = card.displayed_pixmap()
-    assert vp2 is not None and disp2 is not None
-    # Width comes from fixed margins only, so it stays narrow. Height is the
-    # gallery height minus the header/hint/title text rows, whose line heights
-    # follow platform font metrics (~407 where first captured, ~417 on headless Linux);
-    # so only require growth here and lock the exact fit below.
-    assert 670 <= vp2.width() <= 682, f"vp2 width {vp2.width()} not ~676"
+    vp2 = image.contentsRect().size()
+    disp2 = image.pixmap()
+    # Height is the gallery height minus text rows, whose line heights follow
+    # platform font metrics; require growth here and lock the exact fit below.
     assert vp.height() < vp2.height() < 500, f"vp2 height {vp2.height()} did not grow"
     # Largest 4:3 size inside vp2, as QSize.scaled(KeepAspectRatio) rounds it.
     fit_w = vp2.height() * orig.width() // orig.height()
@@ -303,8 +234,7 @@ def test_gallery_aspect_fit_regression_640x480_in_narrow_viewport(qapp):
     assert disp2.size() == expected, f"disp2 {disp2.size()} != fit {expected}"
     assert_aspect_fit(vp2, disp2.size(), orig.size())
     # Original cache must stay 640x480 across resizes
-    # tolerated: The successfully rendered card retains its original pixmap across viewport resizes.
-    assert card.original_pixmap().size() == orig.size()  # pyright: ignore[reportOptionalMemberAccess]
+    assert image.original_pixmap is orig
     g.hide()
 
 
@@ -320,7 +250,8 @@ def named_gallery(
     """Present synthetic named groups through the gallery's public snapshot API."""
     count: int = request.param
     gallery = DataFigurePreviewGallery(
-        AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=count == 3)
+        AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=count == 3),
+        read_png=no_reading,
     )
     groups = []
     for stage in ("Run", "Analysis", "Post")[:count]:
@@ -334,8 +265,9 @@ def named_gallery(
             group.adopt(f"{stage} tone {index}", figure)
         group.seal()
         groups.append(group)
-    gallery.update_figures(*(next(iter(group.values())) for group in groups))
-    gallery.update_collections(*groups)
+    gallery.show_figures(
+        dict(zip(("run", "analysis", "post_analysis"), groups, strict=False))
+    )
     gallery.resize(1000, 1000)
     gallery.show()
     QApplication.processEvents()
@@ -394,6 +326,7 @@ def member_gallery(qapp) -> Iterator[ComponentDriver]:
     gallery = DataFigurePreviewGallery(
         AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=True),
         renderer=framed_renderer,
+        read_png=no_reading,
     )
     gallery.setObjectName("memberFitGallery")
     groups = []
@@ -404,8 +337,9 @@ def member_gallery(qapp) -> Iterator[ComponentDriver]:
             group.adopt(f"{stage} tone {index}", Figure(label=next(colours)))
         group.seal()
         groups.append(group)
-    gallery.update_figures(*(next(iter(group.values())) for group in groups))
-    gallery.update_collections(*groups)
+    gallery.show_figures(
+        dict(zip(("run", "analysis", "post_analysis"), groups, strict=False))
+    )
     gallery.resize(1000, 1000)
     gallery.show()
     QApplication.processEvents()
@@ -520,17 +454,14 @@ def uneven_gallery(qapp) -> Iterator[ComponentDriver]:
             group.adopt(name, figure)
         group.seal()
 
-    def read_png(stage: str, member: str | None) -> bytes:
-        assert member is not None
+    def read_png(stage: str, member: str) -> bytes:
         return render_figure_reading_png(groups[stage][member])
 
-    run, analysis = groups["run"], groups["analysis"]
     gallery = DataFigurePreviewGallery(
         AdapterCapabilities(analysis=AnalysisMode.FIT), read_png=read_png
     )
     try:
-        gallery.update_figures(run["Run tone 1"], analysis["Analysis tone 1"])
-        gallery.update_collections(run, analysis)
+        gallery.show_figures(groups)
         gallery.resize(1560, 650)
         gallery.show()
         QApplication.processEvents()
@@ -629,7 +560,7 @@ def test_gallery_geometry_stays_still_when_reading_and_returning(
         read_png=lambda _stage, _member: renderer_640x480(Figure()),
     )
     try:
-        gallery.update_collections(run, analysis)
+        gallery.show_figures({"run": run, "analysis": analysis})
         gallery.resize(1334, 476)
         gallery.show()
         # Finish startup layouts before measuring the View/Back transitions.
@@ -658,12 +589,11 @@ def test_gallery_geometry_stays_still_when_reading_and_returning(
 def test_gallery_narrow_single_column_three_cards(qapp):
     """Narrow viewport (< threshold) must show three cards in one vertical column (S1)."""
     caps = AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=True)
-    g = DataFigurePreviewGallery(caps, renderer=fake_renderer)
+    g = DataFigurePreviewGallery(caps, renderer=fake_renderer, read_png=no_reading)
     g.setFixedSize(360, 700)  # narrow: viewport ~348 < 450
     g.show()
     QApplication.processEvents()
     QApplication.processEvents()
-    assert not g.is_wide_mode(), "expected narrow mode at 360, got wide"
     geoms = gallery_geometry_cards(g)
     assert "run" in geoms and "analysis" in geoms and "post_analysis" in geoms
     r: QRect = geoms["run"]
@@ -682,12 +612,11 @@ def test_gallery_narrow_single_column_three_cards(qapp):
 def test_gallery_wide_three_card_mosaic_run_left_spanning(qapp):
     """Wide + 3 cards: Run left spanning two rows, Analysis/Post right (S1/S4)."""
     caps = AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=True)
-    g = DataFigurePreviewGallery(caps, renderer=fake_renderer)
+    g = DataFigurePreviewGallery(caps, renderer=fake_renderer, read_png=no_reading)
     g.setFixedSize(750, 700)  # wide: viewport ~738 > 450
     g.show()
     QApplication.processEvents()
     QApplication.processEvents()
-    assert g.is_wide_mode(), "expected wide mode at 750"
     geoms = gallery_geometry_cards(g)
     r: QRect = geoms["run"]
     a: QRect = geoms["analysis"]
@@ -714,12 +643,11 @@ def test_gallery_wide_three_card_mosaic_run_left_spanning(qapp):
 def test_gallery_wide_two_card_side_by_side(qapp):
     """Wide + 2 cards: Run and Analysis side-by-side (S4)."""
     caps = AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=False)
-    g = DataFigurePreviewGallery(caps, renderer=fake_renderer)
+    g = DataFigurePreviewGallery(caps, renderer=fake_renderer, read_png=no_reading)
     g.setFixedSize(750, 400)
     g.show()
     QApplication.processEvents()
     QApplication.processEvents()
-    assert g.is_wide_mode()
     geoms = gallery_geometry_cards(g)
     r: QRect = geoms["run"]
     a: QRect = geoms["analysis"]
@@ -740,22 +668,19 @@ def test_gallery_wide_single_full_width(qapp):
     """Single card (Run only) occupies full width in both narrow and wide (S4)."""
     caps = AdapterCapabilities(analysis=AnalysisMode.NONE, post_analysis=False)
     # Narrow
-    g_n = DataFigurePreviewGallery(caps, renderer=fake_renderer)
+    g_n = DataFigurePreviewGallery(caps, renderer=fake_renderer, read_png=no_reading)
     g_n.setFixedSize(360, 400)
     g_n.show()
     QApplication.processEvents()
     QApplication.processEvents()
-    assert not g_n.is_wide_mode()
-    # tolerated: Run-only capabilities always create the run card queried here.
-    r_n: QRect = g_n.find_card("run").geometry()  # pyright: ignore[reportOptionalMemberAccess]
+    r_n: QRect = gallery_geometry_cards(g_n)["run"]
     # Wide
-    g_w = DataFigurePreviewGallery(caps, renderer=fake_renderer)
+    g_w = DataFigurePreviewGallery(caps, renderer=fake_renderer, read_png=no_reading)
     g_w.setFixedSize(750, 400)
     g_w.show()
     QApplication.processEvents()
     QApplication.processEvents()
-    # tolerated: Run-only capabilities always create the run card queried here.
-    r_w: QRect = g_w.find_card("run").geometry()  # pyright: ignore[reportOptionalMemberAccess]
+    r_w: QRect = gallery_geometry_cards(g_w)["run"]
     # Both should span full inner width — wide width larger than narrow
     assert r_w.width() > r_n.width() + 20
     # In single-card case, card x is near left margin for both

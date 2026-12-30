@@ -187,8 +187,8 @@ def test_post_tab_visible_only_for_post_analysis_adapter(
         AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=False),
     )
     assert tab_without._left_tabs.count() == 4
-    with pytest.raises(RuntimeError, match="does not support post-analysis"):
-        tab_without.get_post_container()
+    with pytest.raises(RuntimeError, match="does not support post_analysis"):
+        tab_without.figure_container("post_analysis")
 
 
 def test_post_form_disabled_without_primary_analyze_result(
@@ -408,7 +408,8 @@ def test_empty_post_params_show_hint_across_gate_states(
         actions,
     )
     assert tab._post_analyze_section.isHidden() is False
-    assert _no_parameters_hint(tab).isHidden() is False
+    # Without a Primary result only the gate hint explains the blank form.
+    assert _no_parameters_hint(tab).isHidden() is True
     assert tab.post_analyze_btn.isHidden() is False
     assert tab.post_analyze_btn.isEnabled() is False
     assert tab._post_gate_label.isHidden() is False
@@ -416,15 +417,15 @@ def test_empty_post_params_show_hint_across_gate_states(
 
     ctrl.admit.side_effect = None
     ctrl.admit.return_value = AdmissionDecision(True, None, "")
-    tab.update_interaction_state(
-        _snapshot(
-            "tab-1",
-            has_analyze_result=True,
-            has_post_analyze_result=True,
-            post_params=_EmptyPostParams(),
-            post_analysis_figure=Figure(),
-        )
+    analyzed = _snapshot(
+        "tab-1",
+        has_analyze_result=True,
+        has_post_analyze_result=True,
+        post_params=_EmptyPostParams(),
+        post_analysis_figure=Figure(),
     )
+    tab.sync_post_analyze_form(analyzed)
+    tab.update_interaction_state(analyzed)
     assert tab._post_analyze_section.isHidden() is False
     assert _no_parameters_hint(tab).isHidden() is False
     assert tab.post_analyze_btn.isEnabled() is True
@@ -512,7 +513,7 @@ def test_post_content_refresh_populates_form_and_figure(qapp, monkeypatch, make_
         )
 
         captured: dict[str, object] = {}
-        container = tab_w.get_post_container()
+        container = tab_w.figure_container("post_analysis")
         attach = container.attach_canvas
 
         def record_attach(canvas: QWidget) -> None:
@@ -525,9 +526,9 @@ def test_post_content_refresh_populates_form_and_figure(qapp, monkeypatch, make_
             TabContentChangedPayload("tab-1", TabContentFact.POST_ANALYSIS_COMMITTED)
         )
 
-        assert tab_w.has_post_analyze_params() is True
+        assert tab_w.post_analyze_form.has_params() is True
         # The post figure was attached to its independent post container.
-        assert captured.get("container") is tab_w.get_post_container()
+        assert captured.get("container") is tab_w.figure_container("post_analysis")
     finally:
         try:
             window.remove_tab_widget("tab-1")
@@ -560,7 +561,7 @@ def test_post_figure_refresh_clears_invalidated_presentation(qapp, make_ctrl):
             tab for tab in window.findChildren(ExpTabWidget) if tab.tab_id == "tab-1"
         )
         stale_figure = Figure()
-        tab_w.show_post_analysis_figures(ready_figures(stale_figure))
+        tab_w.show_figures("post_analysis", ready_figures(stale_figure))
         assert tab_w.get_current_figure_for_pane("post_analysis") is stale_figure
 
         window.refresh_tab_post_figure("tab-1")
@@ -594,9 +595,9 @@ def test_pane_containers_are_independent_for_post(qapp, make_ctrl):
         ana_c = window.make_analysis_container("tab-1")
         post_c = window.make_post_analysis_container("tab-1")
 
-        assert run_c is tab_w.get_run_container()
-        assert ana_c is tab_w.get_analysis_container()
-        assert post_c is tab_w.get_post_container()
+        assert run_c is tab_w.figure_container("run")
+        assert ana_c is tab_w.figure_container("analysis")
+        assert post_c is tab_w.figure_container("post_analysis")
         # Containers are distinct and stable.
         assert run_c is not ana_c
         assert ana_c is not post_c
@@ -635,7 +636,7 @@ def test_take_figure_screenshot_captures_post_figure(qapp, make_ctrl):
             tab for tab in window.findChildren(ExpTabWidget) if tab.tab_id == "tab-1"
         )
         assert snapshot.post_analysis is not None
-        tab_w.show_post_analysis_figures(snapshot.post_analysis.figures)
+        tab_w.show_figures("post_analysis", snapshot.post_analysis.figures)
 
         png = window.take_figure_screenshot_for_subtab("tab-1", "post_analysis")
 

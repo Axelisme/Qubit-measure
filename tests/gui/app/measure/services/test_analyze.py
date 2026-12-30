@@ -25,7 +25,6 @@ from zcu_tools.gui.app.measure.state import (
 )
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from zcu_tools.gui.event_bus import EventMeta, EventOrigin
-from zcu_tools.gui.expected_error import ExpectedErrorCategory, FailedPreconditionError
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.entry.schema import ParameterDocument
@@ -221,22 +220,6 @@ def test_start_analyze_passes_operation_plots_to_worker_adapter(qapp):
     adapter.analyze.assert_called_once()
     assert adapter.analyze.call_args.kwargs == {"plots": plots}
     assert result is adapter.analyze.return_value
-
-
-def test_start_analyze_rejects_busy_tab(qapp):
-    state = make_state()
-    state.set_tab_running("tab1", running=True)
-    svc, _ = make_service(state, EventBus())
-
-    with pytest.raises(FailedPreconditionError, match="busy") as exc_info:
-        svc.start_analyze(
-            "tab1",
-            analyze_params_instance=object(),
-            plots=make_plots(),
-        )
-
-    assert exc_info.value.category is ExpectedErrorCategory.FAILED_PRECONDITION
-    assert exc_info.value.reason_code == ""
 
 
 def test_finished_analysis_keeps_captured_inputs_across_later_edits(qapp):

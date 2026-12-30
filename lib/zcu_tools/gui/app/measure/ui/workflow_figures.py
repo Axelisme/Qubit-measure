@@ -3,16 +3,14 @@
 from collections.abc import Callable
 
 from matplotlib.figure import Figure
-from qtpy.QtCore import QEvent, QObject, Qt
-from qtpy.QtWidgets import QCheckBox, QComboBox, QLabel, QVBoxLayout, QWidget
+from qtpy.QtCore import QEvent, QObject
+from qtpy.QtWidgets import QCheckBox, QVBoxLayout, QWidget
 
 from zcu_tools.experiment.workflows import WorkflowPlots
 from zcu_tools.gui.plotting.explicit import QtPlotHost
 from zcu_tools.gui.session.ports import OwnerScheduler
 
-from .figure_pager import FigurePager
-from .figure_pane_layout import FigurePaneLayout
-from .named_figure_presentation import present_named_figure_tiles, sync_figure_selection
+from .named_figure_pane import NamedFigurePane
 
 
 class WorkflowFigures(QWidget):
@@ -39,27 +37,16 @@ class WorkflowFigures(QWidget):
         self._follow.setObjectName("workflow.figures.follow")
         self._follow.setChecked(True)
         layout.addWidget(self._follow)
-        self._selector = QComboBox(self)
-        self._selector.setObjectName("workflow.figures.selector")
-        self._selector.hide()
-        self._stack = FigurePaneLayout()
-        placeholder = QLabel("Workflow plots", self._stack)
-        placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._stack.addWidget(placeholder)
-        self._stack.currentChanged.connect(
-            lambda index: sync_figure_selection(self._selector, index)
-        )
-        layout.addWidget(FigurePager(self._stack, "workflow"))
-        layout.addWidget(self._stack, 1)
-        self._container = self._stack.figure_container(placeholder)
-        self._host = QtPlotHost(self._container, owner)
+        self._pane = NamedFigurePane("workflow", "Workflow plots")
+        layout.addWidget(self._pane, 1)
+        self._host = QtPlotHost(self._pane.container, owner)
 
     def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
         if (
             a1 is not None
             and a1.type() == QEvent.Type.MouseButtonPress
             and isinstance(a0, QWidget)
-            and self._stack.indexOf(a0) > 0
+            and self._pane.stack.indexOf(a0) > 0
         ):
             self._follow.setChecked(False)
         return super().eventFilter(a0, a1)
@@ -83,12 +70,12 @@ class WorkflowFigures(QWidget):
         )
         if name is None:
             raise ValueError("Figure is not retained by this workflow tab")
-        selected = self._selector.currentText()
-        if name not in self._figures and self._follow.isChecked():
-            selected = name
+        added = name not in self._figures
         self._host.present(figure)
         self._figures[name] = figure
-        self._present_tiles(selected)
+        self._arrange()
+        if added and self._follow.isChecked():
+            self._select(figure)
 
     def refresh(self, figure: Figure, *, final: bool = False) -> None:
         """Refresh a presented figure, following live updates when checked.
@@ -97,16 +84,15 @@ class WorkflowFigures(QWidget):
         """
         self._host.refresh(figure, final=final)
         if not final and self._follow.isChecked():
-            self._stack.setCurrentIndex(list(self._figures.values()).index(figure) + 1)
+            self._select(figure)
 
     def release(self, figure: Figure) -> None:
         """Release the figure's canvas and pending redraw without clearing artists."""
-        selected = self._selector.currentText()
         self._host.release(figure)
         for name, retained in tuple(self._figures.items()):
             if retained is figure:
                 del self._figures[name]
-        self._present_tiles(selected)
+        self._arrange()
 
     def dispose(self) -> None:
         """Cancel this adapter's remaining redraws after the producer has stopped."""
@@ -120,22 +106,14 @@ class WorkflowFigures(QWidget):
         figure. An empty/placeholder pane returns None. A mounted canvas without
         a Figure raises RuntimeError. This never renders or transfers ownership.
         """
-        if self._stack.currentIndex() == 0:
-            return None
-        figure = getattr(self._stack.currentWidget(), "figure", None)
-        if not isinstance(figure, Figure):
-            raise RuntimeError("Workflow canvas has no matplotlib figure")
-        return figure
+        return self._pane.current_figure()
 
-    def _present_tiles(self, selected: str) -> None:
-        present_named_figure_tiles(
-            self._stack,
-            self._selector,
-            list(self._figures),
-            selected=selected,
-            pane="workflow",
-        )
-        for index in range(1, self._stack.count()):
-            canvas = self._stack.widget(index)
+    def _select(self, figure: Figure) -> None:
+        self._pane.stack.setCurrentIndex(list(self._figures.values()).index(figure) + 1)
+
+    def _arrange(self) -> None:
+        self._pane.arrange()
+        for index in range(1, self._pane.stack.count()):
+            canvas = self._pane.stack.widget(index)
             if canvas is not None:
                 canvas.installEventFilter(self)

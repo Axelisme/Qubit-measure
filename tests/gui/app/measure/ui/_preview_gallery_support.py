@@ -9,10 +9,14 @@ from matplotlib.figure import Figure
 from PIL import Image, ImageDraw
 from qtpy.QtCore import QBuffer, QByteArray, QIODevice, QRect, QSize
 from qtpy.QtGui import QColor, QPixmap
-from qtpy.QtWidgets import QApplication
+from qtpy.QtWidgets import QApplication, QLabel, QWidget
 from zcu_tools.gui.app.measure.ui.data_figure_preview_gallery import (
     DataFigurePreviewGallery,
 )
+from zcu_tools.gui.app.measure.ui.figure_pane_layout import FigurePaneLayout
+from zcu_tools.gui.app.measure.ui.figure_tile import FigureTileRaster
+
+from tests.gui.app.measure.artifacts._snapshots import ready_figures
 
 # Minimal 1x1 PNG for deterministic fake renderer (opaque, valid for QPixmap)
 FAKE_PNG_BYTES = base64.b64decode(
@@ -91,14 +95,81 @@ def assert_aspect_fit(
     )
 
 
+_STAGE_KEYS = {"run": "run", "analysis": "analysis", "post_analysis": "post"}
+
+
+def stage_card(g: DataFigurePreviewGallery, stage: str) -> QWidget | None:
+    """Return the stage's card, or None when this experiment does not have it."""
+    return g.findChild(QWidget, f"previewCard_{_STAGE_KEYS[stage]}")
+
+
+def stage_cards(g: DataFigurePreviewGallery) -> list[str]:
+    """Return the stages that have a card, in display order."""
+    return [stage for stage in _STAGE_KEYS if stage_card(g, stage) is not None]
+
+
+def _member_cards(card: QWidget) -> list[QWidget]:
+    (members,) = card.findChildren(FigurePaneLayout)
+    cards = [members.widget(index) for index in range(1, members.count())]
+    return [member for member in cards if member is not None]
+
+
+def card_state(g: DataFigurePreviewGallery, stage: str) -> str:
+    """Return empty, available, or unavailable when any member could not be drawn."""
+    card = stage_card(g, stage)
+    assert card is not None
+    members = _member_cards(card)
+    if not members:
+        return "empty"
+    failed = any(
+        label.objectName().startswith("previewError_")
+        for member in members
+        for label in member.findChildren(QLabel)
+    )
+    return "unavailable" if failed else "available"
+
+
+def card_text(g: DataFigurePreviewGallery, stage: str) -> str:
+    """Join the text of every label on the stage's card."""
+    card = stage_card(g, stage)
+    assert card is not None
+    return "\n".join(label.text() for label in card.findChildren(QLabel))
+
+
+def card_image(g: DataFigurePreviewGallery, stage: str) -> FigureTileRaster:
+    """Return the stage's single preview image."""
+    card = stage_card(g, stage)
+    assert card is not None
+    (member,) = _member_cards(card)
+    (image,) = member.findChildren(FigureTileRaster)
+    return image
+
+
+def show_single_figures(
+    g: DataFigurePreviewGallery,
+    run: Figure | None = None,
+    analysis: Figure | None = None,
+    post: Figure | None = None,
+) -> None:
+    """Show at most one named figure per stage; None leaves that stage empty."""
+    figures = {"run": run, "analysis": analysis, "post_analysis": post}
+    ready = {stage: ready_figures(figure) for stage, figure in figures.items()}
+    g.show_figures({stage: group for stage, group in ready.items() if group})
+
+
+def no_reading(_stage: str, _member: str) -> bytes:
+    """Fail when a gallery without a reading contract is asked for one."""
+    raise AssertionError("This gallery does not read figures")
+
+
 def gallery_geometry_cards(g: DataFigurePreviewGallery) -> dict[str, QRect]:
     """Deliver Qt events and return existing card rectangles in gallery coordinates."""
     # Force layout
     QApplication.processEvents()
     QApplication.processEvents()
     geoms: dict[str, QRect] = {}
-    for key in ["run", "analysis", "post_analysis"]:
-        c = g.find_card(key)
-        if c is not None:
-            geoms[key] = c.geometry()
+    for stage in stage_cards(g):
+        card = stage_card(g, stage)
+        assert card is not None
+        geoms[stage] = card.geometry()
     return geoms

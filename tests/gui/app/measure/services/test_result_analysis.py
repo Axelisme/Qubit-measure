@@ -98,7 +98,7 @@ def test_default_analysis_params_retain_result_source(
             result=object(), plots=None, params=state.get_tab("tab").analysis.params
         ),
     )
-    assert service.initialize_tab_post_analyze_params("tab") is post_params
+    assert service.prepare_post_analysis("tab").has_params
     assert state.get_tab("tab").post_analysis.params is post_params
     assert post_contexts == [saved]
     assert state.get_tab("tab").run.parameters is saved

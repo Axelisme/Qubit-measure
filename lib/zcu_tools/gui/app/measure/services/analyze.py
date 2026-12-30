@@ -14,7 +14,6 @@ from zcu_tools.gui.app.measure.events.tab import TabInteractionFact
 from zcu_tools.gui.app.measure.services.pane_commit import commit_analysis
 from zcu_tools.gui.app.measure.state import AnalysisPaneState
 from zcu_tools.gui.app.measure.summary import summarize_analysis
-from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.resources.entry.ledger_models import JsonObject
@@ -82,19 +81,15 @@ class AnalyzeService(StagedAnalyzeService):
 
         tab_id identifies an existing tab; analyze_params_instance is the
         adapter's parameter instance and plots is the operation-owned host.
-        Call after GuardService.check_analyze in the same owner-thread command.
-        Capture the historical Run source, not current tab bindings. Busy or
-        submission failures raise; worker failures settle the returned token.
+        Call after GuardService admits ANALYZE in the same owner-thread command:
+        the tab is idle and has a Run result. Capture that historical source, not
+        current tab bindings. Submission failures raise; worker failures settle
+        the returned token.
         """
-        if self._state.is_tab_busy(tab_id):
-            raise FailedPreconditionError(f"Tab {tab_id!r} is busy")
-
         tab = self._state.get_tab(tab_id)
         source = tab.run.result
-        if source is None:
-            raise FailedPreconditionError(
-                f"Tab {tab_id!r} has no run result to analyze"
-            )
+        # Admission has already refused a tab without a result.
+        assert source is not None
         metadata = deepcopy(source.metadata)
         ctx = replace(self._state.session_env, parameters=tab.run.parameters)
         req = AnalyzeRequest(
@@ -139,7 +134,6 @@ class AnalyzeService(StagedAnalyzeService):
                     record_tab_id, result, captured_inputs=captured_inputs
                 ),
                 discard,
-                "analyze failed to start",
             )
         except Exception:
             try:

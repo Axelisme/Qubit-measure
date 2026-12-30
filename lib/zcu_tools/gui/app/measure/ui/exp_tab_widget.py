@@ -81,10 +81,16 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
     from zcu_tools.gui.app.measure.controller import Controller
-    from zcu_tools.gui.app.measure.services import TabSnapshot
+    from zcu_tools.gui.app.measure.services import (
+        AnalysisPaneSnapshot,
+        PostAnalysisPaneSnapshot,
+        TabSnapshot,
+    )
     from zcu_tools.gui.app.measure.state import TabInteractionState
     from zcu_tools.gui.app.measure.writeback import WritebackItem, WritebackPane
     from zcu_tools.plotting.figures import FigureCollection
+
+    from .analyze_form import AnalyzeFormWidget
 
 
 class TabActions(Protocol):
@@ -166,6 +172,21 @@ class _PanelEdgeHandle(QToolButton):
         else:
             painter.drawLine(center_x + 2, center_y - 7, center_x - 2, center_y)
             painter.drawLine(center_x + 2, center_y + 7, center_x - 2, center_y)
+
+
+def _sync_options(
+    form: AnalyzeFormWidget,
+    pane: AnalysisPaneSnapshot | PostAnalysisPaneSnapshot,
+    *,
+    ready: bool,
+) -> None:
+    """Project one analysis pane's options; ready means its source result exists."""
+    if not ready:
+        form.clear()
+    elif pane.options_error is not None:
+        form.show_unavailable(pane.options_error)
+    else:
+        form.sync(pane.params)
 
 
 class ExpTabWidget(QWidget):
@@ -277,7 +298,6 @@ class ExpTabWidget(QWidget):
         self._figure_area = ExperimentFigureArea(
             self.tab_id,
             self._capabilities,
-            lambda pane: self.get_current_figure_for_pane(pane),
             preview_renderer=preview_renderer,
             schematic=schematic,
         )
@@ -448,7 +468,14 @@ class ExpTabWidget(QWidget):
         """
         # ── Tab: Guide (always) ──────────────────────────────────
         adapter_name = self._ctrl.tab_control.get_tab_adapter_name(self.tab_id)
-        guide = self._ctrl.get_adapter_guide(adapter_name)
+        try:
+            guide = self._ctrl.get_adapter_guide(adapter_name)
+        except (OSError, ValueError) as error:
+            # Like an unreadable schematic, an unreadable guide still opens the tab.
+            logger.warning("Guide for %r is unreadable", adapter_name, exc_info=True)
+            guide = AdapterGuide(
+                markdown=f"Could not read this guide:\n\n`{error}`", resource_dir=None
+            )
         self._guide_panel = GuideView(guide)
         self._left_tabs.addTab(self._guide_panel, "Guide")
         return guide
@@ -554,62 +581,40 @@ class ExpTabWidget(QWidget):
                 f"capability mismatch for tab {self.tab_id!r}: "
                 f"widget {self._capabilities!r} vs snapshot {snapshot.capabilities!r}"
             )
-        if (
-            self._has_analysis
-            and snapshot.analysis is not None
-            and snapshot.analysis.params is not None
-            and self.has_analyze_params()
-        ):
-            self.analyze_form.populate_values(snapshot.analysis.params)
-        if self._has_post:
-            post_params = (
-                snapshot.post_analysis.params
-                if snapshot.post_analysis is not None
-                else None
-            )
-            self.sync_post_analyze_params(post_params)
-        else:
-            if (
-                snapshot.post_analysis is not None
-                and snapshot.post_analysis.params is not None
-            ):
-                raise RuntimeError(
-                    f"tab {self.tab_id!r} received post params but does not support post-analysis"
-                )
+        self.sync_analyze_form(snapshot)
+        self.sync_post_analyze_form(snapshot)
         self.update_interaction_state(snapshot)
         self._bind_to_controller(actions)
 
     # ── populate / refresh helpers ────────────────────────────────────────
 
-    def populate_analyze_params(self, instance: object) -> None:
-        self._require_analysis()
-        self.analyze_form.populate(instance)
+    def sync_analyze_form(self, snapshot: TabSnapshot) -> None:
+        """Show Primary options, or why they are missing; blank without a Run."""
+        if self._has_analysis:
+            assert snapshot.interaction is not None and snapshot.analysis is not None
+            _sync_options(
+                self.analyze_form,
+                snapshot.analysis,
+                ready=snapshot.interaction.has_run_result,
+            )
+
+    def sync_post_analyze_form(self, snapshot: TabSnapshot) -> None:
+        """Show Post options, or why they are missing; blank without a Primary."""
+        if self._has_post:
+            assert snapshot.analysis is not None and snapshot.post_analysis is not None
+            _sync_options(
+                self.post_analyze_form,
+                snapshot.post_analysis,
+                ready=snapshot.analysis.has_result,
+            )
 
     def read_analyze_params(self) -> object:
         self._require_analysis()
         return self.analyze_form.read_params()
 
-    def has_analyze_params(self) -> bool:
-        if not self._has_analysis:
-            return False
-        return self.analyze_form.has_params()
-
-    def populate_post_analyze_params(self, instance: object) -> None:
-        self._require_post()
-        self.sync_post_analyze_params(instance)
-
-    def sync_post_analyze_params(self, instance: object | None) -> None:
-        self._require_post()
-        self.post_analyze_form.sync(instance)
-
     def read_post_analyze_params(self) -> object:
         self._require_post()
         return self.post_analyze_form.read_params()
-
-    def has_post_analyze_params(self) -> bool:
-        if not self._has_post:
-            return False
-        return self.post_analyze_form.has_params()
 
     def update_writeback_items(self, items: list[WritebackItem]) -> None:
         """Show the primary analysis writeback preview for items.
@@ -687,42 +692,15 @@ class ExpTabWidget(QWidget):
             raise ValueError(f"Unavailable tab pane: {pane!r}")
         self._left_tabs.setCurrentWidget(panel)
 
-    def focus_result_panel(self) -> None:
-        """Focus Analysis when supported, otherwise focus Save."""
-        if self._has_analysis:
-            self._left_tabs.setCurrentWidget(self._analysis_panel)
-            return
-        self._left_tabs.setCurrentWidget(self._save_panel)
-
     # ── Figure container helpers (stable per-subtab identity S2) ──────────
 
-    def get_run_container(self) -> FigureContainer:
-        """Return the stable Run container borrowed by the explicit plot host."""
-        return self._figure_area.get_run_container()
+    def figure_container(self, pane: str) -> FigureContainer:
+        """Borrow the stable container a plot host attaches pane's canvases to."""
+        return self._figure_area.figure_container(pane)
 
-    def get_analysis_container(self) -> FigureContainer:
-        """Return the stable Analysis container; unsupported panes raise RuntimeError."""
-        return self._figure_area.get_analysis_container()
-
-    def get_post_container(self) -> FigureContainer:
-        """Return the stable Post container; unsupported panes raise RuntimeError."""
-        return self._figure_area.get_post_container()
-
-    def prepare_run_container(self) -> FigureContainer:
-        """Clear Run and every downstream presentation for a new run."""
-        return self._figure_area.prepare_run_container()
-
-    def prepare_analysis_container(self) -> FigureContainer:
-        """Clear Analysis presentation and return its container."""
-        return self._figure_area.prepare_analysis_container()
-
-    def prepare_post_container(self) -> FigureContainer:
-        """Clear Post presentation and return its container."""
-        return self._figure_area.prepare_post_container()
-
-    def clear_post_figure(self) -> None:
-        """Clear only the invalidated Post-Analysis presentation."""
-        self._figure_area.clear_post_figure()
+    def prepare_container(self, pane: str) -> FigureContainer:
+        """Clear pane for a new operation; a new Run clears every stage."""
+        return self._figure_area.prepare_container(pane)
 
     def left_panel_width(self) -> int:
         """Return the latest expanded left-panel width for persistence."""
@@ -732,8 +710,7 @@ class ExpTabWidget(QWidget):
         """Borrow the presented run/analysis/post_analysis Figure, or None if empty.
 
         Unknown panes raise ValueError; unsupported panes or mounted widgets
-        without a Figure raise RuntimeError. Data previews use this overridable
-        reader dynamically and isolate each pane's synchronous failure.
+        without a Figure raise RuntimeError.
         """
         return self._figure_area.get_current_figure_for_pane(pane)
 
@@ -753,24 +730,12 @@ class ExpTabWidget(QWidget):
         """
         self._figure_area.present_figures(pane, figures)
 
-    def show_run_figure(self, fig: Figure) -> None:
-        """Embed a matplotlib Figure in the Run pane."""
-        self._figure_area.show_run_figure(fig)
+    def show_figures(self, pane: str, figures: FigureCollection | None) -> None:
+        """Draw named Figures in pane, or clear it for None or an empty collection.
 
-    def show_analysis_figures(self, figures: FigureCollection | None) -> None:
-        """Draw named Analysis Figures, or clear for None/empty; raise if unsupported.
-
-        The same collection identity preserves the selected name. A replacement
-        rebuilds the selector with signals blocked. Attach/draw failures propagate.
+        Showing the same collection again keeps the selected Figure.
         """
-        self._figure_area.show_analysis_figures(figures)
-
-    def show_post_analysis_figures(self, figures: FigureCollection | None) -> None:
-        """Draw named Post Figures using the same identity/draw contract as Analysis.
-
-        None/empty clears presentation. Unsupported Post raises RuntimeError.
-        """
-        self._figure_area.show_post_analysis_figures(figures)
+        self._figure_area.show_figures(pane, figures)
 
     def _on_refresh_sources_clicked(self) -> None:
         try:

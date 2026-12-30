@@ -411,9 +411,6 @@ def test_writeback_proposed_matrix_has_view_while_current_stays_summary_only(qap
     """A2 — Proposed shows the 3×3 view; Current stays bounded summary-only."""
     matrix = [[0.95, 0.03, 0.02], [0.03, 0.95, 0.02], [0.0, 0.0, 1.0]]
     controller = MagicMock()
-    controller.writeback_control.get_writeback_summaries_for_pane.return_value = {
-        "param-1": ("3 × 3 matrix", "3 × 3 matrix")
-    }
     widget = WritebackWidget(controller, tab_id="tab-1", pane="analysis")
     item = ParameterWriteback(
         target_name="confusion_matrix", description="d", proposed_value=matrix
@@ -524,10 +521,6 @@ def test_captured_paths_stderr_and_matrix_copy_are_visible_in_each_pane(
     applied = {"param-1": False, "param-2": False}
     ctrl.writeback_control.get_writeback_applied_for_pane.return_value = applied
     ctrl.writeback_control.get_writeback_applied_for_pane.return_value = applied
-    ctrl.writeback_control.get_writeback_summaries_for_pane.return_value = {
-        "param-1": ("18.0", "19.0"),  # stale baseline, not the supplied live facts
-        "param-2": ("—", "2 × 2 matrix"),
-    }
     widget = WritebackWidget(ctrl, tab_id="captured", pane=pane)
     try:
         widget.populate([scalar, table], values)
@@ -833,9 +826,6 @@ def test_retarget_edit_refreshes_captured_path_current_and_proposal(
     )
     ctrl = MagicMock()
     ctrl.writeback_control.get_writeback_applied_for_pane.return_value = {}
-    ctrl.writeback_control.get_writeback_summaries_for_pane.return_value = {
-        "param-1": ("19.8", "20.09")
-    }
 
     def commit_edit(
         tab_id: str,

@@ -81,12 +81,6 @@ class RecordingGuard:
             )
         return "run-inputs"
 
-    def check_load(self, tab_id: str) -> None:
-        self._log.add("guard", "check_load", tab_id)
-
-    def check_analyze(self, tab_id: str) -> None:
-        self._log.add("guard", "check_analyze", tab_id)
-
 
 class RecordingRun:
     def __init__(self, log: CallLog) -> None:

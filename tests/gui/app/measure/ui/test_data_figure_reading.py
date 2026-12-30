@@ -529,6 +529,8 @@ def test_long_member_names_fit_in_gallery_and_reading_at_narrow_width(
         assert captions[name].caption_fits and captions[name].fully_visible
 
     first, second = (f"dataFigureView/analysis/{name}" for name in _LONG_MEMBERS)
+    flow.press_key(Qt.Key.Key_PageUp, object_name="previewGalleryScroll")
+    assert flow.observe(object_name="dataFigureView/analysis/peak").visible
     flow.click(object_name="dataFigureView/analysis/peak")
     short_caption_width, _ = _reading_viewport(flow)
     flow.press_key(Qt.Key.Key_Escape)

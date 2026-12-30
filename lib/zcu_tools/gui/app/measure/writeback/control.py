@@ -91,10 +91,6 @@ class WritebackControlPort(Protocol):
         """
         ...
 
-    def get_writeback_summaries_for_pane(
-        self, tab_id: str, pane: WritebackPane
-    ) -> dict[str, tuple[str | None, str | None]]: ...
-
     def get_writeback_applied_for_pane(
         self, tab_id: str, pane: WritebackPane
     ) -> dict[str, bool]: ...
@@ -261,18 +257,6 @@ class WritebackControlFacet:
         draft = self._draft_for_pane(tab_id, pane)
         draft.validate_selection(self._writeback, ())
         return draft.preview_values(session_id=session_id)
-
-    def get_writeback_summaries_for_pane(
-        self, tab_id: str, pane: WritebackPane
-    ) -> dict[str, tuple[str | None, str | None]]:
-        # Summaries are display-only, read from the pane's draft;
-        # no guard needed beyond existence check (read-only).
-        try:
-            draft = self._draft_for_pane(tab_id, pane)
-        except FailedPreconditionError:
-            return {}
-        draft.validate_selection(self._writeback, ())
-        return draft.get_all_summaries()
 
     def get_writeback_applied_for_pane(
         self, tab_id: str, pane: WritebackPane

@@ -90,10 +90,6 @@ class AnalyzeFormWidget(QWidget):
         self._empty_hint.setVisible(False)
         layout.addWidget(self._empty_hint)
 
-    def populate(self, params_instance: object) -> None:
-        """Build inputs from a dataclass, or show no parameters for None."""
-        self.sync(params_instance)
-
     def sync(self, params_instance: object | None) -> None:
         """Clear, rebuild, or hydrate the form to match ``params_instance``."""
         if params_instance is None:
@@ -175,6 +171,13 @@ class AnalyzeFormWidget(QWidget):
         self._error_hint.hide()
         # Without a parameter contract the form makes no claim about parameters.
         self._empty_hint.setVisible(False)
+
+    def show_unavailable(self, reason: str) -> None:
+        """Replace the fields with why this analysis has no options to edit."""
+        self.clear()
+        self._show_errors(reason)
+        # As in sync, a hidden pane would otherwise keep its previous height.
+        self.updateGeometry()
 
     def read_params(self) -> object:
         """Parse current text, refresh errors, and return a dataclass instance.

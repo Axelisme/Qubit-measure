@@ -34,9 +34,13 @@ from tests.gui.app.measure.ui._figure_presentation_support import (
 from tests.gui.app.measure.ui._preview_gallery_support import (
     FAKE_PNG_BYTES,
     assert_aspect_fit,
+    card_image,
+    card_state,
+    card_text,
     fake_renderer,
     gallery_geometry_cards,
     renderer_640x480,
+    stage_cards,
 )
 
 
@@ -164,10 +168,10 @@ def test_exp_data_subtab_shows_gallery_run_always(qapp, exp_tab_widget, make_ctr
     # Switch to Data
     tab_none.select_pane("data")
     assert right_stack(tab_none).currentWidget() is gallery(tab_none)
-    assert gallery(tab_none).has_card("run")
-    assert not gallery(tab_none).has_card("analysis")
-    assert gallery(tab_none).card_state("run") == "empty"
-    assert "No figure" in gallery(tab_none).card_text("run")
+    assert "run" in stage_cards(gallery(tab_none))
+    assert "analysis" not in stage_cards(gallery(tab_none))
+    assert card_state(gallery(tab_none), "run") == "empty"
+    assert "No figure" in card_text(gallery(tab_none), "run")
     assert isinstance(gallery(tab_none).findChild(QScrollArea), QScrollArea)
     tab_none.detach()
 
@@ -179,10 +183,10 @@ def test_exp_data_subtab_shows_gallery_run_always(qapp, exp_tab_widget, make_ctr
     tab_both = exp_tab_widget("t2", ctrl, caps_both)
     tab_both.attach(snap_both, MagicMock())
     tab_both.select_pane("data")
-    assert gallery(tab_both).has_card("run")
-    assert gallery(tab_both).has_card("analysis")
-    assert gallery(tab_both).has_card("post_analysis")
-    assert gallery(tab_both).card_count() == 3
+    assert "run" in stage_cards(gallery(tab_both))
+    assert "analysis" in stage_cards(gallery(tab_both))
+    assert "post_analysis" in stage_cards(gallery(tab_both))
+    assert len(stage_cards(gallery(tab_both))) == 3
     tab_both.detach()
 
 
@@ -232,56 +236,56 @@ def test_exp_data_activation_refreshes_and_lifecycle_sync(
 
     # Initially no figures -> empty
     tab.select_pane("data")
-    assert gallery(tab).card_state("run") == "empty"
-    assert gallery(tab).card_state("analysis") == "empty"
+    assert card_state(gallery(tab), "run") == "empty"
+    assert card_state(gallery(tab), "analysis") == "empty"
 
     # Data visible: show figures should sync immediately
     fig_run = Figure()
     fig_a = Figure()
     fig_p = Figure()
     # Capture container identities before
-    run_c = tab.get_run_container()
-    ana_c = tab.get_analysis_container()
-    post_c = tab.get_post_container()
-    tab.show_run_figure(fig_run)
+    run_c = tab.figure_container("run")
+    ana_c = tab.figure_container("analysis")
+    post_c = tab.figure_container("post_analysis")
+    tab.show_figures("run", ready_figures(fig_run))
     assert tab.get_current_figure_for_pane("run") is fig_run
-    assert tab.get_run_container() is run_c
-    assert gallery(tab).card_state("run") == "available"
+    assert tab.figure_container("run") is run_c
+    assert card_state(gallery(tab), "run") == "available"
 
-    tab.show_analysis_figures(ready_figures(fig_a))
+    tab.show_figures("analysis", ready_figures(fig_a))
     assert tab.get_current_figure_for_pane("analysis") is fig_a
-    assert tab.get_analysis_container() is ana_c
-    assert gallery(tab).card_state("analysis") == "available"
+    assert tab.figure_container("analysis") is ana_c
+    assert card_state(gallery(tab), "analysis") == "available"
 
-    tab.show_post_analysis_figures(ready_figures(fig_p))
+    tab.show_figures("post_analysis", ready_figures(fig_p))
     assert tab.get_current_figure_for_pane("post_analysis") is fig_p
-    assert tab.get_post_container() is post_c
-    assert gallery(tab).card_state("post_analysis") == "available"
+    assert tab.figure_container("post_analysis") is post_c
+    assert card_state(gallery(tab), "post_analysis") == "available"
 
     # Data-visible clear should revert to empty
-    tab.prepare_run_container()
+    tab.prepare_container("run")
     assert tab.get_current_figure_for_pane("run") is None
-    assert tab.get_run_container() is run_c
-    assert gallery(tab).card_state("run") == "empty"
+    assert tab.figure_container("run") is run_c
+    assert card_state(gallery(tab), "run") == "empty"
     # downstream also cleared
-    assert gallery(tab).card_state("analysis") == "empty"
-    assert gallery(tab).card_state("post_analysis") == "empty"
+    assert card_state(gallery(tab), "analysis") == "empty"
+    assert card_state(gallery(tab), "post_analysis") == "empty"
 
     # Re-show
     fig_run2 = Figure()
-    tab.show_run_figure(fig_run2)
-    assert gallery(tab).card_state("run") == "available"
-    # clear_post_figure only affects post
+    tab.show_figures("run", ready_figures(fig_run2))
+    assert card_state(gallery(tab), "run") == "available"
+    # Preparing Post only affects Post
     fig_a2 = Figure()
     fig_p2 = Figure()
-    tab.show_analysis_figures(ready_figures(fig_a2))
-    tab.show_post_analysis_figures(ready_figures(fig_p2))
-    assert gallery(tab).card_state("post_analysis") == "available"
-    tab.clear_post_figure()
-    assert gallery(tab).card_state("post_analysis") == "empty"
-    assert gallery(tab).card_state("analysis") == "available"
+    tab.show_figures("analysis", ready_figures(fig_a2))
+    tab.show_figures("post_analysis", ready_figures(fig_p2))
+    assert card_state(gallery(tab), "post_analysis") == "available"
+    tab.prepare_container("post_analysis")
+    assert card_state(gallery(tab), "post_analysis") == "empty"
+    assert card_state(gallery(tab), "analysis") == "available"
     assert tab.get_current_figure_for_pane("analysis") is fig_a2
-    assert tab.get_analysis_container() is ana_c
+    assert tab.figure_container("analysis") is ana_c
     tab.detach()
 
 
@@ -305,13 +309,13 @@ def test_exp_data_invisible_defers_render(qapp, exp_tab_widget, make_ctrl):
     assert right_stack(tab).currentWidget() is right_page(tab, "run")
     call_log.clear()
     fig_run = Figure()
-    tab.show_run_figure(fig_run)
+    tab.show_figures("run", ready_figures(fig_run))
     # No render while Data invisible
     assert call_log == []
     # Switch to Data -> should render once
     tab.select_pane("data")
     assert len(call_log) == 1
-    assert gallery(tab).card_state("run") == "available"
+    assert card_state(gallery(tab), "run") == "available"
     tab.detach()
 
 
@@ -365,13 +369,13 @@ def test_exp_gallery_failure_isolated_and_save_controls_remain_usable(
     # Go to Data
     tab.select_pane("data")
     # Show figures while Data visible
-    tab.show_run_figure(fig_run)
-    tab.show_analysis_figures(ready_figures(fig_a))
-    tab.show_post_analysis_figures(ready_figures(fig_p))
+    tab.show_figures("run", ready_figures(fig_run))
+    tab.show_figures("analysis", ready_figures(fig_a))
+    tab.show_figures("post_analysis", ready_figures(fig_p))
     # Analysis should be unavailable, others available
-    assert gallery(tab).card_state("run") == "available"
-    assert gallery(tab).card_state("analysis") == "unavailable"
-    assert gallery(tab).card_state("post_analysis") == "available"
+    assert card_state(gallery(tab), "run") == "available"
+    assert card_state(gallery(tab), "analysis") == "unavailable"
+    assert card_state(gallery(tab), "post_analysis") == "available"
     # Raster failure must not disable Save All.
     assert shown_artifacts(tab) == [
         "Measurement data",
@@ -402,23 +406,17 @@ def test_gallery_aspect_fit_preserved_after_multiple_resizes_via_exp_tab(
     QApplication.processEvents()
     QApplication.processEvents()
     fig = Figure()
-    tab.show_run_figure(fig)
+    tab.show_figures("run", ready_figures(fig))
     QApplication.processEvents()
-    card = gallery(tab).find_card("run")
-    assert card is not None
-    vp = card.image_viewport_size()
-    disp = card.displayed_pixmap()
-    orig = card.original_pixmap()
-    assert vp is not None and disp is not None and orig is not None
-    assert_aspect_fit(vp, disp.size(), orig.size())
+    image = card_image(gallery(tab), "run")
+    orig = image.original_pixmap
+    assert orig is not None
+    assert_aspect_fit(image.contentsRect().size(), image.pixmap().size(), orig.size())
     # Resize larger — simulate user dragging splitter wider (still gallery viewport, not window)
     gallery(tab).setFixedWidth(700)
     QApplication.processEvents()
     QApplication.processEvents()
-    vp2 = card.image_viewport_size()
-    disp2 = card.displayed_pixmap()
-    assert vp2 is not None and disp2 is not None
-    assert_aspect_fit(vp2, disp2.size(), orig.size())
+    assert_aspect_fit(image.contentsRect().size(), image.pixmap().size(), orig.size())
     tab.detach()
 
 
@@ -492,16 +490,13 @@ def test_gallery_narrow_vs_wide_via_exp_tab_shipped_path(
         QApplication.processEvents()
         QApplication.processEvents()
         g = gallery(tab)
-        assert g.card_count() == expected_count
+        assert len(stage_cards(g)) == expected_count
 
         # Narrow via ExpTabWidget resize — automatic reflow, no private call.
         tab.resize(650, 600)
         QApplication.processEvents()
         QApplication.processEvents()
         QApplication.processEvents()
-        assert not g.is_wide_mode(), (
-            f"expected narrow at 650 for {expected_count} cards"
-        )
         geoms = gallery_geometry_cards(g)
         _assert_narrow_gallery_geometries(geoms, expected_count)
 
@@ -510,7 +505,6 @@ def test_gallery_narrow_vs_wide_via_exp_tab_shipped_path(
         QApplication.processEvents()
         QApplication.processEvents()
         QApplication.processEvents()
-        assert g.is_wide_mode(), f"expected wide at 1200 for {expected_count} cards"
         geoms = gallery_geometry_cards(g)
         _assert_wide_gallery_geometries(geoms, expected_count)
         tab.detach()

@@ -265,9 +265,9 @@ def test_no_analysis_capability_constructs_only_run_data_and_guide(
         for widget in tab_none.findChildren(QComboBox)
     )
     with pytest.raises(RuntimeError, match="does not support analysis"):
-        tab_none.get_analysis_container()
-    with pytest.raises(RuntimeError, match="does not support post-analysis"):
-        tab_none.get_post_container()
+        tab_none.figure_container("analysis")
+    with pytest.raises(RuntimeError, match="does not support post_analysis"):
+        tab_none.figure_container("post_analysis")
     # Mismatch must be rejected
     bad_snap = make_snapshot("tab-1", analysis=AnalysisMode.FIT, post=False)
     with pytest.raises(RuntimeError, match="capability mismatch"):
@@ -294,8 +294,8 @@ def test_fit_capability_constructs_analysis_between_run_and_data(
     assert center_analysis is not None
     assert shown_artifacts(center_analysis) == ["Measurement data", "Analysis results"]
     assert not hasattr(tab_analysis, "post_analyze_form")
-    with pytest.raises(RuntimeError, match="does not support post-analysis"):
-        tab_analysis.get_post_container()
+    with pytest.raises(RuntimeError, match="does not support post_analysis"):
+        tab_analysis.figure_container("post_analysis")
 
     tab_analysis.detach()
 
@@ -377,19 +377,19 @@ def test_figure_containers_remain_stable_across_tab_switch_and_busy(
     assert snap.capabilities is not None
     tab = exp_tab_widget("tab-1", ctrl, snap.capabilities)
     tab.attach(snap, MagicMock())
-    run_c = tab.get_run_container()
-    ana_c = tab.get_analysis_container()
-    post_c = tab.get_post_container()
-    captured = tab.prepare_analysis_container()
+    run_c = tab.figure_container("run")
+    ana_c = tab.figure_container("analysis")
+    post_c = tab.figure_container("post_analysis")
+    captured = tab.prepare_container("analysis")
     assert captured is ana_c
     tab._left_tabs.setCurrentWidget(tab._save_panel)
     snap_busy = make_snapshot(
         "tab-1", analysis=AnalysisMode.FIT, post=True, is_analyzing=True
     )
     tab.update_interaction_state(snap_busy)
-    assert tab.get_analysis_container() is ana_c
-    assert tab.get_run_container() is run_c
-    assert tab.get_post_container() is post_c
+    assert tab.figure_container("analysis") is ana_c
+    assert tab.figure_container("run") is run_c
+    assert tab.figure_container("post_analysis") is post_c
     # Busy tab cannot be closed
     from zcu_tools.gui.app.measure.state import Session, State
     from zcu_tools.gui.form_adapter import Form
@@ -435,23 +435,23 @@ def test_primary_analysis_lifecycle_clears_only_its_pane_and_restores_on_failure
     fig_a_old = Figure()
     fig_p_old = Figure()
     old_analysis = ready_figures(fig_a_old)
-    tab.show_analysis_figures(old_analysis)
-    tab.show_post_analysis_figures(ready_figures(fig_p_old))
+    tab.show_figures("analysis", old_analysis)
+    tab.show_figures("post_analysis", ready_figures(fig_p_old))
     assert tab.get_current_figure_for_pane("analysis") is fig_a_old
     assert tab.get_current_figure_for_pane("post_analysis") is fig_p_old
-    tab.prepare_analysis_container()
+    tab.prepare_container("analysis")
     assert tab.get_current_figure_for_pane("analysis") is None
     assert tab.get_current_figure_for_pane("post_analysis") is fig_p_old
-    tab.show_analysis_figures(old_analysis)
+    tab.show_figures("analysis", old_analysis)
     assert tab.get_current_figure_for_pane("analysis") is fig_a_old
     fig_a_new = Figure()
-    tab.get_post_container().clear_dynamic_canvases()
-    tab.show_analysis_figures(ready_figures(fig_a_new))
+    tab.figure_container("post_analysis").clear_dynamic_canvases()
+    tab.show_figures("analysis", ready_figures(fig_a_new))
     assert tab.get_current_figure_for_pane("analysis") is fig_a_new
     assert tab.get_current_figure_for_pane("post_analysis") is None
     fig_p_old2 = Figure()
-    tab.show_post_analysis_figures(ready_figures(fig_p_old2))
-    tab.prepare_post_container()
+    tab.show_figures("post_analysis", ready_figures(fig_p_old2))
+    tab.prepare_container("post_analysis")
     assert tab.get_current_figure_for_pane("post_analysis") is None
     assert tab.get_current_figure_for_pane("analysis") is fig_a_new
     tab.detach()
@@ -504,10 +504,10 @@ def test_analysis_terminal_restores_retained_figures_via_coordinator(
         # Seed figures
         fig_a = Figure()
         fig_p = Figure()
-        tab.show_analysis_figures(ready_figures(fig_a))
-        tab.show_post_analysis_figures(ready_figures(fig_p))
+        tab.show_figures("analysis", ready_figures(fig_a))
+        tab.show_figures("post_analysis", ready_figures(fig_p))
         # Clear post to simulate start, then emit failure fact which should restore both from State
-        tab.prepare_post_container()
+        tab.prepare_container("post_analysis")
         assert tab.get_current_figure_for_pane("post_analysis") is None
         # Snapshot on failure returns retained figures (same objects as above)
         # Emitting the domain fact exercises the subscribed coordinator reaction.
@@ -557,8 +557,8 @@ def test_save_and_image_paths_follow_artifacts_and_pane_routing(
     assert right_stack(tab).currentWidget() is right_page(tab, "guide")
     fig_a = Figure()
     fig_p = Figure()
-    tab.show_analysis_figures(ready_figures(fig_a))
-    tab.show_post_analysis_figures(ready_figures(fig_p))
+    tab.show_figures("analysis", ready_figures(fig_a))
+    tab.show_figures("post_analysis", ready_figures(fig_p))
     tab._left_tabs.setCurrentWidget(tab._analysis_panel)
     assert right_stack(tab).currentWidget() is right_page(tab, "analysis")
     tab._left_tabs.setCurrentWidget(tab._post_panel)

@@ -479,7 +479,6 @@ def test_tab_state_predicates():
     )
     assert tab.has_run_result() is False
     assert tab.has_analyze_result() is False
-    assert tab.has_figure() is False
 
     tab.is_analyzing = True
     tab.is_analyzing = False

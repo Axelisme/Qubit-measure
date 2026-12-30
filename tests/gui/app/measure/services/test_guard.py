@@ -166,7 +166,7 @@ def test_writeback_admission_orders_context_primary_and_busy() -> None:
     assert not decision.allowed and decision.reason == "no_analyze_result"
     assert decision.message == "No analyze result available for writeback."
     with pytest.raises(GuardError) as caught:
-        guard.check_writeback(tab_id)
+        guard.require_admission(tab_id, guard_api.TabAction.WRITEBACK)
     assert caught.value.reason_code == decision.reason
     assert str(caught.value) == decision.message
     state.get_tab(tab_id).analysis.result = object()
@@ -215,7 +215,7 @@ def test_analyze_admission_orders_result_capability_and_busy() -> None:
     decision = guard.admit(tab_id, guard_api.TabAction.ANALYZE)
     assert not decision.allowed and decision.reason == "no_analysis"
     with pytest.raises(GuardError) as caught:
-        guard.check_analyze(tab_id)
+        guard.require_admission(tab_id, guard_api.TabAction.ANALYZE)
     assert caught.value.reason_code == decision.reason
     assert str(caught.value) == decision.message
     adapter.capabilities = AdapterCapabilities(analysis=AnalysisMode.FIT)
@@ -242,7 +242,7 @@ def test_load_admission_requires_known_idle_tab_not_storage_or_context() -> None
     unknown = guard.admit("unknown", guard_api.TabAction.LOAD)
     assert not unknown.allowed and unknown.reason == "unknown_tab"
     with pytest.raises(GuardError) as caught:
-        guard.check_load(tab_id)
+        guard.require_admission(tab_id, guard_api.TabAction.LOAD)
     assert caught.value.reason_code == decision.reason
     assert str(caught.value) == decision.message
 
@@ -490,7 +490,7 @@ def test_check_load_issued_without_live_context_dependency_without_soc_or_result
     )
     guard = _make_guard(state)
 
-    assert guard.check_load(tab_id) is None
+    assert guard.require_admission(tab_id, guard_api.TabAction.LOAD) is None
 
 
 # ---------------------------------------------------------------------------
@@ -505,7 +505,7 @@ def test_check_analyze_issued_without_live_context_dependency_and_result(
     state, tab_id = _make_state(readiness=readiness)
     guard = _make_guard(state)
 
-    assert guard.check_analyze(tab_id) is None
+    assert guard.require_admission(tab_id, guard_api.TabAction.ANALYZE) is None
 
 
 def test_check_analyze_rejected_without_run_result():
@@ -513,7 +513,7 @@ def test_check_analyze_rejected_without_run_result():
     guard = _make_guard(state)
 
     with pytest.raises(GuardError, match="No run result"):
-        guard.check_analyze(tab_id)
+        guard.require_admission(tab_id, guard_api.TabAction.ANALYZE)
 
 
 # ---------------------------------------------------------------------------
@@ -530,10 +530,10 @@ def test_check_writeback_requires_document_set_and_analyze(
 
     if readiness is ContextReadiness.EMPTY:
         with pytest.raises(GuardError) as caught:
-            guard.check_writeback(tab_id)
+            guard.require_admission(tab_id, guard_api.TabAction.WRITEBACK)
         assert caught.value.reason_code == "no_context"
     else:
-        assert guard.check_writeback(tab_id) is None
+        assert guard.require_admission(tab_id, guard_api.TabAction.WRITEBACK) is None
 
 
 def test_check_writeback_rejected_without_analyze_result():
@@ -541,15 +541,22 @@ def test_check_writeback_rejected_without_analyze_result():
     guard = _make_guard(state)
 
     with pytest.raises(GuardError, match="No analyze result"):
-        guard.check_writeback(tab_id)
+        guard.require_admission(tab_id, guard_api.TabAction.WRITEBACK)
 
 
 @pytest.mark.parametrize(
-    "operation", ["check_load", "check_analyze", "check_writeback"]
+    "action",
+    [
+        guard_api.TabAction.LOAD,
+        guard_api.TabAction.ANALYZE,
+        guard_api.TabAction.WRITEBACK,
+    ],
 )
-def test_check_rejects_unknown_tab_with_original_reason(operation: str) -> None:
+def test_check_rejects_unknown_tab_with_original_reason(
+    action: guard_api.TabAction,
+) -> None:
     state, _ = _make_state(readiness=ContextReadiness.POINT)
     guard = _make_guard(state)
     with pytest.raises(GuardError) as caught:
-        getattr(guard, operation)("unknown")
+        guard.require_admission("unknown", action)
     assert caught.value.reason_code == "unknown_tab"

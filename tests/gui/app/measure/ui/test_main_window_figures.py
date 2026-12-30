@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 from qtpy.QtWidgets import (
-    QComboBox,
     QStackedWidget,
 )
 from zcu_tools.gui.app.measure.adapter import (
@@ -17,6 +16,7 @@ from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 
 from tests.gui.app.measure.artifacts._snapshots import ready_figures
+from tests.gui.app.measure.ui._figure_presentation_support import right_page
 from tests.gui.app.measure.ui._main_window_fakes import (
     apply_window_defaults,
     make_tab_snapshot,
@@ -59,8 +59,8 @@ def test_main_window_interaction_event_refreshes_finished_analysis_figure(
         )
         update_writeback_items = MagicMock(wraps=tab.update_writeback_items)
         monkeypatch.setattr(tab, "update_writeback_items", update_writeback_items)
-        show_analysis_figures = MagicMock(wraps=tab.show_analysis_figures)
-        monkeypatch.setattr(tab, "show_analysis_figures", show_analysis_figures)
+        show_figures = MagicMock(wraps=tab.show_figures)
+        monkeypatch.setattr(tab, "show_figures", show_figures)
         ctrl.tab_control.get_tab_snapshot.reset_mock()
 
         bus.emit(
@@ -73,7 +73,7 @@ def test_main_window_interaction_event_refreshes_finished_analysis_figure(
         update_writeback_items.assert_not_called()
         snapshot = ctrl.tab_control.get_tab_snapshot.return_value
         assert snapshot.analysis is not None
-        show_analysis_figures.assert_called_once_with(snapshot.analysis.figures)
+        show_figures.assert_called_once_with("analysis", snapshot.analysis.figures)
     finally:
         window.remove_tab_widget("tab-1")
 
@@ -110,8 +110,8 @@ def test_main_window_interaction_event_does_not_restore_old_figure_on_analyze_st
         tab = next(
             tab for tab in window.findChildren(ExpTabWidget) if tab.tab_id == "tab-1"
         )
-        show_analysis_figures = MagicMock(wraps=tab.show_analysis_figures)
-        monkeypatch.setattr(tab, "show_analysis_figures", show_analysis_figures)
+        show_figures = MagicMock(wraps=tab.show_figures)
+        monkeypatch.setattr(tab, "show_figures", show_figures)
         ctrl.tab_control.get_tab_snapshot.reset_mock()
 
         bus.emit(
@@ -121,7 +121,7 @@ def test_main_window_interaction_event_does_not_restore_old_figure_on_analyze_st
         )
 
         ctrl.tab_control.get_tab_snapshot.assert_called_once_with("tab-1")
-        show_analysis_figures.assert_not_called()
+        show_figures.assert_not_called()
     finally:
         window.remove_tab_widget("tab-1")
 
@@ -163,7 +163,7 @@ def test_main_window_interaction_event_does_not_restore_old_figure_on_run_start(
         )
         monkeypatch.setattr(view.analyze_form, "sync", tab.analyze_form.sync)
         monkeypatch.setattr(view, "update_writeback_items", tab.update_writeback_items)
-        monkeypatch.setattr(view, "show_analysis_figures", tab.show_analysis_figures)
+        monkeypatch.setattr(view, "show_figures", tab.show_figures)
         ctrl.tab_control.get_tab_snapshot.reset_mock()
 
         bus.emit(
@@ -171,7 +171,7 @@ def test_main_window_interaction_event_does_not_restore_old_figure_on_run_start(
         )
 
         ctrl.tab_control.get_tab_snapshot.assert_called_once_with("tab-1")
-        tab.show_analysis_figures.assert_not_called()
+        tab.show_figures.assert_not_called()
         tab.analyze_form.sync.assert_called_once_with(snapshot.analysis.params)
         tab.update_writeback_items.assert_called_once_with(
             list(snapshot.analysis.writeback_items)
@@ -214,12 +214,8 @@ def test_main_window_interaction_event_shows_post_figure_after_primary(
         tab = next(
             tab for tab in window.findChildren(ExpTabWidget) if tab.tab_id == "tab-1"
         )
-        show_analysis_figures = MagicMock(wraps=tab.show_analysis_figures)
-        monkeypatch.setattr(tab, "show_analysis_figures", show_analysis_figures)
-        show_post_analysis_figures = MagicMock(wraps=tab.show_post_analysis_figures)
-        monkeypatch.setattr(
-            tab, "show_post_analysis_figures", show_post_analysis_figures
-        )
+        show_figures = MagicMock(wraps=tab.show_figures)
+        monkeypatch.setattr(tab, "show_figures", show_figures)
 
         bus.emit(
             TabInteractionChangedPayload(
@@ -229,10 +225,10 @@ def test_main_window_interaction_event_shows_post_figure_after_primary(
 
         snapshot = ctrl.tab_control.get_tab_snapshot.return_value
         assert snapshot.analysis is not None and snapshot.post_analysis is not None
-        show_analysis_figures.assert_called_once_with(snapshot.analysis.figures)
-        show_post_analysis_figures.assert_called_once_with(
-            snapshot.post_analysis.figures
-        )
+        assert show_figures.call_args_list == [
+            call("analysis", snapshot.analysis.figures),
+            call("post_analysis", snapshot.post_analysis.figures),
+        ]
     finally:
         window.remove_tab_widget("tab-1")
 
@@ -280,12 +276,12 @@ def test_analysis_terminal_restore_rebuilds_real_primary_then_post_canvas(
             tab for tab in window.findChildren(ExpTabWidget) if tab.tab_id == "tab-1"
         )
         assert snapshot.analysis is not None and snapshot.post_analysis is not None
-        tab.show_analysis_figures(snapshot.analysis.figures)
-        tab.show_post_analysis_figures(snapshot.post_analysis.figures)
+        tab.show_figures("analysis", snapshot.analysis.figures)
+        tab.show_figures("post_analysis", snapshot.post_analysis.figures)
 
         # Simulate operation start clearing only its pane; here clear both figures to emulate stale state
-        tab.get_analysis_container().clear_dynamic_canvases()
-        tab.get_post_container().clear_dynamic_canvases()
+        tab.figure_container("analysis").clear_dynamic_canvases()
+        tab.figure_container("post_analysis").clear_dynamic_canvases()
         assert tab.get_current_figure_for_pane("analysis") is None
         assert tab.get_current_figure_for_pane("post_analysis") is None
 
@@ -336,7 +332,7 @@ def test_loaded_content_clears_stale_real_canvas_when_state_has_no_figure(
         tab = next(
             tab for tab in window.findChildren(ExpTabWidget) if tab.tab_id == "tab-1"
         )
-        tab.show_analysis_figures(ready_figures(Figure()))
+        tab.show_figures("analysis", ready_figures(Figure()))
         assert tab.get_current_figure_for_pane("analysis") is not None
 
         bus.emit(
@@ -379,13 +375,10 @@ def test_finished_run_preserves_selected_subtab(
         left_tabs.setCurrentIndex(2)
         assert left_tabs.currentIndex() == 2
         assert left_tabs.tabText(2) == "Data"
-        focus_result_panel = MagicMock(wraps=tab.focus_result_panel)
-        monkeypatch.setattr(tab, "focus_result_panel", focus_result_panel)
 
         _emit_run_finished(bus, "tab-1", outcome="finished")
 
         assert left_tabs.currentIndex() == 2
-        focus_result_panel.assert_not_called()
     finally:
         window.remove_tab_widget("tab-1")
 
@@ -446,13 +439,10 @@ def test_non_analysis_adapter_run_preserves_selected_subtab(
         left_tabs.setCurrentIndex(1)
         assert left_tabs.currentIndex() == 1
         assert left_tabs.tabText(1) == "Data"
-        focus_result_panel = MagicMock(wraps=tab.focus_result_panel)
-        monkeypatch.setattr(tab, "focus_result_panel", focus_result_panel)
 
         _emit_run_finished(bus, "tab-1", outcome="finished")
 
         assert left_tabs.currentIndex() == 1
-        focus_result_panel.assert_not_called()
     finally:
         window.remove_tab_widget("tab-1")
 
@@ -476,16 +466,8 @@ def test_refresh_analyze_form_skips_non_analysis_adapter_without_raising(
     main_window_control_factory.own(window)
     try:
         window.add_tab_widget("tab-1", "fake")
-        tab = next(
-            tab for tab in window.findChildren(ExpTabWidget) if tab.tab_id == "tab-1"
-        )
-        populate_analyze_params = MagicMock(wraps=tab.populate_analyze_params)
-        monkeypatch.setattr(tab, "populate_analyze_params", populate_analyze_params)
-
         # Must not raise "Run result has no initialized analyze parameters".
         window.refresh_tab_analyze_form("tab-1")
-
-        populate_analyze_params.assert_not_called()
     finally:
         window.remove_tab_widget("tab-1")
 
@@ -512,29 +494,14 @@ def test_show_analysis_figure_draws_canvas(
 
     monkeypatch.setattr(FigureCanvasQTAgg, "draw", record_draw)
     figure = Figure()
-    tab.show_analysis_figures(ready_figures(figure))
+    tab.show_figures("analysis", ready_figures(figure))
 
     assert drawn == [figure.canvas]
 
 
-def _figure_pane_stack(tab: ExpTabWidget, accessible_name: str) -> QStackedWidget:
-    """Find the stack beside the selector named by accessible_name within tab.
-
-    Assert a unique selector, a non-null parent pane, and a unique stack in that
-    pane; fail if any part of this public Qt lookup is missing or ambiguous.
-    """
-    selectors = [
-        selector
-        for selector in tab.findChildren(QComboBox)
-        if selector.accessibleName() == accessible_name
-    ]
-    assert len(selectors) == 1
-    (selector,) = selectors
-    pane = selector.parentWidget()
-    assert pane is not None
-    stacks = pane.findChildren(QStackedWidget)
-    assert len(stacks) == 1
-    (stack,) = stacks
+def _figure_pane_stack(tab: ExpTabWidget, pane: str) -> QStackedWidget:
+    """Return the unique figure stack of the right page showing pane."""
+    (stack,) = right_page(tab, pane).findChildren(QStackedWidget)
     return stack
 
 
@@ -557,11 +524,11 @@ def test_show_analysis_figure_keeps_two_figures_coexisting(
 
     fig_a1 = Figure()
     fig_p1 = Figure()
-    tab.show_analysis_figures(ready_figures(fig_a1))
-    tab.show_post_analysis_figures(ready_figures(fig_p1))
+    tab.show_figures("analysis", ready_figures(fig_a1))
+    tab.show_figures("post_analysis", ready_figures(fig_p1))
 
-    analysis_stack = _figure_pane_stack(tab, "Analysis figure")
-    post_stack = _figure_pane_stack(tab, "Post-analysis figure")
+    analysis_stack = _figure_pane_stack(tab, "analysis")
+    post_stack = _figure_pane_stack(tab, "post_analysis")
 
     # Each pane has its own stack with placeholder + 1 canvas
     assert analysis_stack.count() == 2
@@ -571,7 +538,7 @@ def test_show_analysis_figure_keeps_two_figures_coexisting(
 
     # Re-showing analysis does not affect post
     fig_a2 = Figure()
-    tab.show_analysis_figures(ready_figures(fig_a2))
+    tab.show_figures("analysis", ready_figures(fig_a2))
     assert tab.get_current_figure_for_pane("analysis") is fig_a2
     assert tab.get_current_figure_for_pane("post_analysis") is fig_p1
     assert post_stack.count() == 2

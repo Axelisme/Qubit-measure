@@ -37,10 +37,6 @@ from zcu_tools.gui.app.measure.state import (
     State,
 )
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
-from zcu_tools.gui.expected_error import (
-    ExpectedErrorCategory,
-    FailedPreconditionError,
-)
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.gui.session.services.progress import ProgressService
@@ -240,35 +236,6 @@ def test_start_post_analyze_submit_rejection_preserves_figures(qapp):
     assert tab.analysis.plots is old_primary
     assert tab.post_analysis.plots is old_post
     assert tab.is_analyzing is False
-
-
-def test_start_post_analyze_gates_on_missing_primary_result(qapp):
-    state = _make_state(with_analyze=False)
-    svc, bg = _make_service(state, EventBus())
-
-    with pytest.raises(
-        FailedPreconditionError, match="no primary analyze result"
-    ) as exc_info:
-        svc.start_post_analyze(
-            "tab1", post_analyze_params_instance=object(), plots=_plots()
-        )
-    assert exc_info.value.category is ExpectedErrorCategory.FAILED_PRECONDITION
-    assert exc_info.value.reason_code == ""
-    assert bg.submit_count == 0
-
-
-def test_start_post_analyze_rejects_busy_tab(qapp):
-    state = _make_state()
-    state.set_tab_running("tab1", running=True)
-    svc, _ = _make_service(state, EventBus())
-
-    with pytest.raises(FailedPreconditionError, match="busy") as exc_info:
-        svc.start_post_analyze(
-            "tab1", post_analyze_params_instance=object(), plots=_plots()
-        )
-
-    assert exc_info.value.category is ExpectedErrorCategory.FAILED_PRECONDITION
-    assert exc_info.value.reason_code == ""
 
 
 def test_post_worker_receives_explicit_operation_plots(qapp):

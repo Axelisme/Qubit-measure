@@ -265,7 +265,11 @@ def test_native_load_rpc_retains_history_on_analysis_partial_failure(
                 params["subtab_id"] = "run"
             rejected_source = call(sock, method, params)
             assert rejected_source["ok"] is False
-            assert rejected_source["error"]["reason"] == "result_superseded"
+            # Admission precedes the run check, as it does for a busy tab.
+            options_missing = analysis_failure and method == "tab.analyze"
+            assert rejected_source["error"]["reason"] == (
+                "analysis_options_failed" if options_missing else "result_superseded"
+            )
             assert call(sock, "tab.snapshot", {"tab_id": "tab"})["result"] == before
         rejected = call(
             sock,

@@ -1,6 +1,6 @@
 """Locate presented widgets through Qt's public child tree and accessible labels."""
 
-from qtpy.QtWidgets import QComboBox, QLabel, QStackedWidget, QWidget
+from qtpy.QtWidgets import QLabel, QStackedWidget, QWidget
 from zcu_tools.gui.app.measure.ui.data_figure_preview_gallery import (
     DataFigurePreviewGallery,
 )
@@ -21,22 +21,15 @@ def right_stack(tab: QWidget) -> QStackedWidget:
 
 
 def right_page(tab: QWidget, pane: str) -> QWidget:
-    """Locate a right page by the gallery, selector label or placeholder widget kind."""
+    """Locate a right page by the gallery, its pager or placeholder widget kind."""
     if pane == "data":
         return gallery(tab)
     if pane in ("run", "analysis", "post_analysis"):
-        label = {
-            "run": "Run figure",
-            "analysis": "Analysis figure",
-            "post_analysis": "Post-analysis figure",
-        }[pane]
-        selectors = [
-            w for w in tab.findChildren(QComboBox) if w.accessibleName() == label
-        ]
-        assert len(selectors) == 1
-        parent = selectors[0].parentWidget()
-        assert parent is not None
-        return parent
+        pager = tab.findChild(QWidget, f"figures.pager.{pane}")
+        assert pager is not None
+        page = pager.parentWidget()
+        assert page is not None
+        return page
     kind = QLabel
     stack = right_stack(tab)
     pages = [stack.widget(i) for i in range(stack.count())]

@@ -1,7 +1,7 @@
 """Tile small figure sets without changing FigureContainer stack membership."""
 
 from PyQt6.QtCore import pyqtSignal
-from qtpy.QtCore import QEvent, QObject, QRect
+from qtpy.QtCore import QEvent, QObject, QRect, QSize
 from qtpy.QtGui import QResizeEvent, QShowEvent
 from qtpy.QtWidgets import QStackedWidget, QWidget
 
@@ -41,9 +41,12 @@ class FigurePaneLayout(QStackedWidget):
         """Return a container that uses fixed-geometry canvases on later attachments.
 
         Add ``placeholder`` as page zero before calling on the Qt owner thread.
-        This call wraps the existing pane; it does not attach a Figure.
+        This call wraps the existing pane; it does not attach a Figure. Attaching
+        one later leaves the selected canvas alone.
         """
-        return FigureContainer(self, placeholder, canvas_type=FigureTileCanvas)
+        return FigureContainer(
+            self, placeholder, canvas_type=FigureTileCanvas, select_attached=False
+        )
 
     def set_tiled(self, *, tiled: bool) -> None:
         """Enable paged tiling, or show only the current page when tiled is False."""
@@ -83,25 +86,37 @@ class FigurePaneLayout(QStackedWidget):
 
     def _presentation_changed(self) -> None:
         self._arrange()
+        self.updateGeometry()
         self.presentationChanged.emit()
 
     def setCurrentWidget(self, w: QWidget | None) -> None:
         super().setCurrentWidget(w)
         self._arrange()
 
-    def _arrange(self) -> None:
+    def minimumSizeHint(self) -> QSize:
+        """Give every visible row the height its tallest tile needs."""
+        hint = super().minimumSizeHint()
+        _, _, _, rows = self._grid()
+        return QSize(hint.width(), hint.height() * rows)
+
+    def _grid(self) -> tuple[bool, int, int, int]:
+        """Return whether pages are tiled, then the page's first index, columns, rows."""
         count = self.count() - 1
-        tiled = self._tiled and count > 0 and self.currentIndex() > 0
+        if not (self._tiled and count > 0 and self.currentIndex() > 0):
+            return False, 1, 1, 1
         start = 1 + self.current_page() * MAX_TILED_FIGURES
         page_size = min(MAX_TILED_FIGURES, count - start + 1)
         columns = 2 if page_size > 1 else 1
-        rows = (page_size + columns - 1) // columns
+        return True, start, columns, (page_size + columns - 1) // columns
+
+    def _arrange(self) -> None:
+        tiled, start, columns, rows = self._grid()
         for index in range(self.count()):
             widget = self.widget(index)
             if widget is None:
                 continue
             visible = (
-                start <= index < start + page_size
+                start <= index < start + columns * rows
                 if tiled
                 else index == self.currentIndex()
             )

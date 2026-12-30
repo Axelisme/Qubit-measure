@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from io import BytesIO
 from pathlib import Path
 
@@ -44,11 +44,13 @@ from tests.gui.app.measure._native_save_support import (
     PaneSummary,
     PostSummary,
 )
+from tests.gui.app.measure.artifacts._snapshots import ready_figures
 from tests.gui.app.measure.ui._figure_presentation_support import gallery
 from tests.gui.app.measure.ui._main_window_fakes import (
     MainWindowControlFactory,
     mock_ctrl,
 )
+from tests.gui.app.measure.ui._preview_gallery_support import card_state
 from tests.program._profiles import load_soccfg
 
 
@@ -423,46 +425,37 @@ def presentation_host(
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
-@pytest.mark.parametrize("failed_pane", ["run", "analysis", "post_analysis"])
-def test_data_activation_uses_public_reader_and_isolates_each_failure(
-    presentation_host: QWidget, monkeypatch: pytest.MonkeyPatch, failed_pane: str
+@pytest.mark.parametrize("empty_pane", ["run", "analysis", "post_analysis"])
+def test_data_activation_draws_before_showing_and_reflows_after(
+    presentation_host: QWidget, monkeypatch: pytest.MonkeyPatch, empty_pane: str
 ) -> None:
     (tab,) = presentation_host.findChildren(ExpTabWidget)
     preview = gallery(tab)
-    figures = {pane: Figure() for pane in ("run", "analysis", "post_analysis")}
-    reads: list[str] = []
     events: list[tuple[str, bool]] = []
+    for pane in ("run", "analysis", "post_analysis"):
+        if pane != empty_pane:
+            tab.show_figures(pane, ready_figures(Figure()))
 
-    def read(pane: str) -> Figure:
-        reads.append(pane)
-        if pane == failed_pane:
-            raise ArithmeticError("overridden reader failed")
-        return figures[pane]
-
-    update = preview.update_figures
+    update = preview.show_figures
     reflow = preview.refresh_layout
 
-    def record_update(
-        run: Figure | None, analysis: Figure | None, post: Figure | None
-    ) -> None:
+    def record_update(figures: Mapping[str, FigureCollection]) -> None:
         events.append(("refresh", preview.isVisible()))
-        update(run, analysis, post)
+        update(figures)
 
     def record_reflow() -> None:
         events.append(("reflow", preview.isVisible()))
         reflow()
 
-    monkeypatch.setattr(tab, "get_current_figure_for_pane", read)
-    monkeypatch.setattr(preview, "update_figures", record_update)
+    monkeypatch.setattr(preview, "show_figures", record_update)
     monkeypatch.setattr(preview, "refresh_layout", record_reflow)
     tab.select_pane("data")
 
-    assert reads == ["run", "analysis", "post_analysis"]
     assert events[0] == ("refresh", False)
     assert events[-1] == ("reflow", True)
-    for pane in figures:
-        assert preview.card_state(pane) == (
-            "empty" if pane == failed_pane else "available"
+    for pane in ("run", "analysis", "post_analysis"):
+        assert card_state(preview, pane) == (
+            "empty" if pane == empty_pane else "available"
         )
 
 
@@ -479,12 +472,7 @@ def test_named_collection_keeps_figures_saveable_after_clear(
     for index in range(3):
         collection.adopt(f"extra-{index}", Figure())
     collection.seal()
-    show = (
-        tab.show_analysis_figures
-        if pane == "analysis"
-        else tab.show_post_analysis_figures
-    )
-    show(collection)
+    tab.show_figures(pane, collection)
     assert tab.get_current_figure_for_pane(pane) is first
     tab.clear_all_figures()
     assert tab.get_current_figure_for_pane(pane) is None

@@ -185,18 +185,17 @@ def test_hardware_free_fake_shows_run_tree_and_analysis_ledger(hw_fixture):
     )
     items = ctrl.tab_control.get_tab_snapshot(tab_id).analysis.writeback_items
     assert len(items) == 1
-    current, proposed = ctrl.writeback_control.get_writeback_summaries_for_pane(
-        tab_id, "analysis"
-    )[items[0].session_id]
-    assert current is not None and proposed is not None
+    values = ctrl.writeback_control.get_writeback_values_for_pane(tab_id, "analysis")[
+        items[0].session_id
+    ]
     window.refresh_tab_writeback(tab_id, ctrl.tab_control.get_tab_snapshot(tab_id))
     QApplication.processEvents()
     current_labels = tab.writeback_widget.findChildren(QLabel, "writebackCurrent")
     proposed_labels = tab.writeback_widget.findChildren(QLabel, "writebackProposed")
     assert len(current_labels) >= 1
     assert len(proposed_labels) >= 1
-    assert any(current in label.text() for label in current_labels)
-    assert any(proposed in label.text() for label in proposed_labels)
+    assert any(f"{values.current:g}" in label.text() for label in current_labels)
+    assert any(f"{values.proposed:g}" in label.text() for label in proposed_labels)
     assert len(tab.writeback_widget.findChildren(QCheckBox)) >= 1
     ctrl.writeback_control.submit_writeback(tab_id, [PaneWrite("analysis")])
     assert capture_focus(ctrl.context_control).value("R1.freq") == 6100.0

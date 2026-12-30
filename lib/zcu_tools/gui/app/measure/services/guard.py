@@ -162,7 +162,7 @@ class GuardService:
     """Observe domain readiness and capture admitted Run inputs over State.
 
     Call on the owner thread. admit returns a decision without mutation;
-    check_* and capture_run_inputs raise GuardError for that decision's rejection.
+    require_admission and capture_run_inputs raise GuardError for that decision's rejection.
     Capture accepts cfg only after admission. No method emits events, starts
     operations or acquires hardware leases. Tab busy belongs here; startup and
     competing hardware operations remain with the gate (ADR-0066).
@@ -187,8 +187,9 @@ class GuardService:
         * RUN: no_active_context (wrong_readiness for other required readiness),
           not_valid (cfg preparation, model, then lowering), no_soc, tab_busy.
         * LOAD: tab_busy. No context, SoC, result or storage is required.
-        * ANALYZE: no_run_result, no_analysis, tab_busy.
-        * POST_ANALYZE: no_analyze_result, no_post_analysis, tab_busy.
+        * ANALYZE: no_run_result, no_analysis, analysis_options_failed, tab_busy.
+        * POST_ANALYZE: no_analyze_result, no_post_analysis,
+          analysis_options_failed, tab_busy.
         * WRITEBACK: no_context, no_analyze_result (Primary), tab_busy.
 
         Call on the owner thread. Success has reason=None and message="".
@@ -235,6 +236,7 @@ class GuardService:
                 return AdmissionDecision(
                     False, "no_analysis", "This experiment has no analysis."
                 )
+            options_error = tab.analysis.options_error
         else:
             if not tab.has_analyze_result():
                 return AdmissionDecision(
@@ -246,6 +248,13 @@ class GuardService:
                 return AdmissionDecision(
                     False, "no_post_analysis", "This experiment has no post-analysis."
                 )
+            options_error = tab.post_analysis.options_error
+        if options_error is not None:
+            return AdmissionDecision(
+                False,
+                "analysis_options_failed",
+                f"Could not prepare the analysis options: {options_error}",
+            )
         return None
 
     def _writeback_blocker(self, tab_id: str) -> AdmissionDecision | None:
@@ -334,32 +343,3 @@ class GuardService:
             parameters=parameters,
             stem=_file_stem(tab.adapter, tab.adapter_name, snapshot, accepted),
         )
-
-    def check_load(self, tab_id: str) -> None:
-        """Permit every registered adapter to attempt Load on an existing tab.
-
-        No live context, SoC or result is required. EMPTY loads retain native
-        history without an analysis source. Raise GuardError on rejection;
-        return None without mutation on success.
-        """
-        self.require_admission(tab_id, TabAction.LOAD)
-
-    def check_analyze(self, tab_id: str) -> None:
-        """Require an existing tab and a Run result, not a live context.
-
-        Analysis consumes the historical Run source, which may be None for
-        context-free analysis. Source-dependent consumers own missing-source
-        failures. Raise GuardError on rejection; return None without mutation
-        on success. AnalysisMode.NONE and tab busy are rejected.
-        """
-        self.require_admission(tab_id, TabAction.ANALYZE)
-
-    def check_writeback(self, tab_id: str) -> None:
-        """Check Writeback admission for the existing tab_id on the owner thread.
-
-        Require an open entry (Global or a working point), a Primary analysis
-        result and an idle tab. Raise GuardError on rejection; return None
-        without mutation on success. This check neither captures the write
-        destination nor selects, applies or tears down a draft.
-        """
-        self.require_admission(tab_id, TabAction.WRITEBACK)

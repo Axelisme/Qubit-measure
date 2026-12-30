@@ -10,6 +10,7 @@ from zcu_tools.gui.app.measure.ui.experiment_figure_area import ExperimentFigure
 from zcu_tools.plotting.figures import FigureCollection
 
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.measure.artifacts._snapshots import ready_figures
 from tests.gui.app.measure.ui._preview_gallery_support import fake_renderer
 
 
@@ -32,7 +33,6 @@ def area(qapp):
     widget = ExperimentFigureArea(
         "paging",
         AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=True),
-        lambda pane: widget.get_current_figure_for_pane(pane),
         preview_renderer=fake_renderer,
         schematic=None,
     )
@@ -50,20 +50,7 @@ def present(
     collection: FigureCollection,
 ) -> None:
     """Bootstrap named canvases through the public attachment and presentation seams."""
-    if pane == "run":
-        if not all(
-            area.get_run_container().contains_figure(figure)
-            for figure in collection.values()
-        ):
-            area.prepare_run_container()
-        for figure in collection.values():
-            if not area.get_run_container().contains_figure(figure):
-                area.show_run_figure(figure)
-        area.present_figures(pane, collection)
-    elif pane == "analysis":
-        area.show_analysis_figures(collection)
-    else:
-        area.show_post_analysis_figures(collection)
+    area.show_figures(pane, collection)
     area.select_pane(pane)
     QApplication.processEvents()
 
@@ -108,8 +95,7 @@ def test_paging_selection_identity_and_clear(
 def test_tiled_heatmap_ylabels_fit_after_resize_and_paging(
     area, pane: Literal["run", "analysis", "post_analysis"]
 ):
-    collection = FigureCollection()
-    for index in range(1, 6):
+    def heatmap_figure(index: int) -> Figure:
         figure = Figure()
         heatmap, line = figure.subplots(ncols=2)
         heatmap.pcolormesh([0, 1, 2], [7000, 7001, 7002], [[1, 2], [3, 4]])
@@ -118,22 +104,21 @@ def test_tiled_heatmap_ylabels_fit_after_resize_and_paging(
         line.plot([7000, 7001, 7002], [0, index, 0], label=f"Tone {index}")
         line.set_xlabel("Frequency (MHz)")
         line.legend()
-        collection.adopt(f"Tone {index}", figure)
+        return figure
+
+    collection = FigureCollection()
+    for index in range(1, 6):
+        collection.adopt(f"Tone {index}", heatmap_figure(index))
     collection.seal()
     flow = ComponentDriver(area)
-    # The same native figure remains untouched in ordinary single-canvas mode.
-    area.prepare_run_container()
-    area.show_run_figure(collection["Tone 1"])
-    original_positions = tuple(
-        ax.get_position().bounds for ax in collection["Tone 1"].axes
-    )
+    # Showing a single figure keeps its native axes.
+    single = heatmap_figure(1)
+    original_positions = tuple(ax.get_position().bounds for ax in single.axes)
+    area.show_figures("run", ready_figures(single))
     assert all(
         b.canvas_left <= b.ylabel_left <= b.axes_left for b in flow.plot_label_bounds()
     )
-    assert (
-        tuple(ax.get_position().bounds for ax in collection["Tone 1"].axes)
-        == original_positions
-    )
+    assert tuple(ax.get_position().bounds for ax in single.axes) == original_positions
 
     present(area, pane, collection)
     bounds = flow.plot_label_bounds()

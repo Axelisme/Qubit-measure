@@ -125,7 +125,8 @@ def test_generated_options_supply_schema_and_edits_until_source_replacement() ->
         commit_analysis(
             state, "saving", AnalysisPaneState(result=result, plots=None, params=edited)
         )
-        assert service.initialize_tab_post_analyze_params("saving") == Options(45.0)
+        assert service.prepare_post_analysis("saving").error is None
+        assert state.get_tab("saving").post_analysis.params == Options(45.0)
         for _ in range(2):
             definitions = service.analyze_param_definitions("saving", stage="post")
             assert [field["name"] for field in definitions] == ["scale"]
