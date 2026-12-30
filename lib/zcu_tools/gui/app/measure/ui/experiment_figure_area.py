@@ -145,7 +145,8 @@ class ExperimentFigureArea(QWidget):
         collection starts at its first. Attach and draw failures propagate.
         """
         target = self._pane(pane)
-        if figures is not self._figures.get(pane):
+        # A failed draw leaves canvases without a recorded collection.
+        if not figures or figures is not self._figures.get(pane):
             self._clear(pane)
         for figure in () if figures is None else figures.values():
             canvas = attach_existing_figure_to_container(figure, target.container)
@@ -159,7 +160,8 @@ class ExperimentFigureArea(QWidget):
         """Arrange Figures a plot host has already attached to pane's container.
 
         figures is the operation's own collection, borrowed until the pane is
-        cleared or replaced. Members that are not attached yet stay hidden.
+        cleared or replaced. Members that are not attached yet have no tile, but
+        Data previews them.
         """
         self._pane(pane)
         self._present(pane, figures)

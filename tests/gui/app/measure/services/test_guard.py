@@ -196,6 +196,11 @@ def test_post_admission_orders_primary_capability_and_busy() -> None:
         == "no_post_analysis"
     )
     adapter.capabilities = AdapterCapabilities(post_analysis=True)
+    state.fail_analysis_options(tab_id, "post_analysis", "trace is empty")
+    decision = guard.admit(tab_id, guard_api.TabAction.POST_ANALYZE)
+    assert decision.reason == "analysis_options_failed"
+    assert "trace is empty" in decision.message
+    tab.post_analysis.options_error = None
     assert guard.admit(tab_id, guard_api.TabAction.POST_ANALYZE).reason == "tab_busy"
     state.set_tab_analyzing(tab_id, analyzing=False)
     assert guard.admit(tab_id, guard_api.TabAction.POST_ANALYZE).allowed
@@ -219,6 +224,11 @@ def test_analyze_admission_orders_result_capability_and_busy() -> None:
     assert caught.value.reason_code == decision.reason
     assert str(caught.value) == decision.message
     adapter.capabilities = AdapterCapabilities(analysis=AnalysisMode.FIT)
+    state.fail_analysis_options(tab_id, "analysis", "trace is empty")
+    decision = guard.admit(tab_id, guard_api.TabAction.ANALYZE)
+    assert decision.reason == "analysis_options_failed"
+    assert "trace is empty" in decision.message
+    tab.analysis.options_error = None
     assert guard.admit(tab_id, guard_api.TabAction.ANALYZE).reason == "tab_busy"
     state.set_tab_analyzing(tab_id, analyzing=False)
     assert guard.admit(tab_id, guard_api.TabAction.ANALYZE).allowed

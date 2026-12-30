@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from zcu_tools.gui.app.measure.adapter import (
@@ -33,6 +33,14 @@ def test_the_declared_stages_are_the_offered_ones(
     assert offered.analysis is (AnalysisMode.FIT if has_primary else AnalysisMode.NONE)
     assert offered.post_analysis is has_post
     assert offered.load_data
+
+
+@pytest.mark.parametrize("pane", ["analysis", "post_analysis"])
+def test_a_result_without_numbers_or_options_has_an_empty_document(
+    pane: Literal["analysis", "post_analysis"],
+) -> None:
+    document = experiment().analysis_document(None, None, pane=pane)
+    assert (document.pane, document.parameters, document.summary) == (pane, {}, {})
 
 
 @pytest.mark.parametrize("missing", ["spec", "make_form", "run"])

@@ -25,6 +25,9 @@ SAVE_DPI: int = 150
 DATA_PREVIEW_FIGSIZE: tuple[float, float] = SAVE_FIGSIZE
 DATA_PREVIEW_DPI: float = 160.0 / 3.0
 
+# The enlarged Data view rasterizes the same canvas at 1200x900.
+DATA_READING_DPI: float = 100.0
+
 
 def resolve_figure_path(path: str) -> str:
     """Make Matplotlib's implicit filename extension explicit before saving."""
@@ -58,10 +61,10 @@ def render_figure_preview_png(fig: Figure) -> bytes:
 
 
 def render_figure_reading_png(fig: Figure) -> bytes:
-    """Render a fresh, full 12×9 inch Figure at 100 pixels per inch for reading.
+    """Render a fresh, full 12×9 inch Figure at DATA_READING_DPI for reading.
 
     Call on the Qt owner thread only. The reader fits the whole raster in its
     viewport. Canvas ownership and on-screen size stay unchanged. Rendering
     failures propagate; no file is read or written.
     """
-    return _render_data_png(fig, dpi=100.0)
+    return _render_data_png(fig, DATA_READING_DPI)

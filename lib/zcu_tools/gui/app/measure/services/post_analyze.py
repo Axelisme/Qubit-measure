@@ -57,8 +57,8 @@ class PostAnalyzeService(StagedAnalyzeService):
     that never conflicts with hardware. The handle lifecycle + failure path live in
     the shared :class:`StagedAnalyzeService` base.
 
-    Gate: the primary analyze result must exist; ``start_post_analyze`` fast-fails
-    otherwise (the post-analysis builds on the primary fit it carries).
+    Gate: GuardService requires the primary analyze result before admitting
+    POST_ANALYZE; ``start_post_analyze`` does not check it again.
     """
 
     STARTED_FACT = TabInteractionFact.POST_ANALYZE_STARTED
@@ -101,7 +101,7 @@ class PostAnalyzeService(StagedAnalyzeService):
         """
         tab = self._state.get_tab(tab_id)
         source = tab.run.result
-        # Admission has already refused a tab without a Primary result.
+        # Admission requires a Primary result, which only exists with its Run.
         assert source is not None
         analyze_result = tab.analysis.result
 

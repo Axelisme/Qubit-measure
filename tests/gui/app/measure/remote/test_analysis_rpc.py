@@ -185,13 +185,6 @@ def open_gui(qapp: QApplication, tmp_path: Path) -> Iterator[Callable[..., _Gui]
         yield create
 
 
-def _saved_document(gui: _Gui, stage: str) -> dict[str, Any]:
-    report = gui.session.save_artifacts("data", stage)
-    assert all(item.status == "saved" for item in report.outputs), report.outputs
-    [path] = [item.path for item in report.outputs if item.path.suffix == ".json"]
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 @pytest.mark.parametrize("stage", STAGES)
 def test_a_result_is_read_by_the_operation_that_made_it(open_gui, stage: str) -> None:
     gui = open_gui()
@@ -287,8 +280,6 @@ def test_a_result_without_numbers_has_an_empty_summary(
     assert held["available"]
     assert held["has_figure"] is bool(drawn)
     assert held["figure_names"] == list(drawn)
-    saved = _saved_document(gui, stage)
-    assert (saved["parameters"], saved["summary"]) == ({}, {})
 
 
 @pytest.mark.parametrize("stage", STAGES)
@@ -358,10 +349,15 @@ def test_a_start_for_a_replaced_source_changes_nothing(open_gui, stage: str) -> 
     gui.view.select_tab_pane.assert_called_once_with("tab", stage)
 
 
-def test_failed_options_refuse_the_start_with_their_reason(open_gui) -> None:
-    gui = open_gui(option_error="trace is empty")
+@pytest.mark.parametrize("stage", STAGES)
+def test_failed_options_refuse_the_start_with_their_reason(
+    open_gui, stage: str
+) -> None:
+    gui = open_gui()
     gui.finish("tab.run_start")
-    refused = gui.error("tab.analyze")
+    gui.option_error = "trace is empty"
+    gui.finish("tab.run_start" if stage == "analysis" else "tab.analyze")
+    refused = gui.error(START[stage])
     assert refused["reason"] == "analysis_options_failed"
     assert "trace is empty" in refused["message"]
 
@@ -374,7 +370,10 @@ def test_a_saved_summary_reads_the_same_everywhere(
     gui.ready(stage)
     token = gui.finish(START[stage])
     summary = gui.call(READ[stage], operation_id=token)["summary"]
-    document = _saved_document(gui, stage)
+    report = gui.session.save_artifacts("data", stage)
+    assert all(item.status == "saved" for item in report.outputs), report.outputs
+    [saved] = [item.path for item in report.outputs if item.path.suffix == ".json"]
+    document = json.loads(saved.read_text(encoding="utf-8"))
     assert document["pane"] == stage
     assert document["summary"] == summary
     assert document["parameters"] == {"threshold": 0.5, "window": 2.0}

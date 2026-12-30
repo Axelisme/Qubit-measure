@@ -358,8 +358,10 @@ class TabService:
             )
         except Exception as exc:
             logger.exception("Preparing %s options failed for tab %s", stage, tab_id)
-            self._state.fail_analysis_options(tab_id, stage, str(exc))
-            return AnalysisPreparation(has_params=False, error=str(exc))
+            # An exception without a message still has to say what failed.
+            reason = str(exc) or repr(exc)
+            self._state.fail_analysis_options(tab_id, stage, reason)
+            return AnalysisPreparation(has_params=False, error=reason)
         if stage == "analysis":
             self._state.update_tab_analyze_param_instance(tab_id, options)
         else:

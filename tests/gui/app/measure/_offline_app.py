@@ -84,8 +84,10 @@ def offline_app(
         flow.click("Close")
         # Offscreen Qt has no window manager to do this, and shortcuts need it.
         app.window.activateWindow()
-        yield app, flow, tab_id
-        board.devices.close_all_devices()
+        try:
+            yield app, flow, tab_id
+        finally:
+            board.devices.close_all_devices()
 
 
 def press(flow: ComponentDriver, button: str) -> None:

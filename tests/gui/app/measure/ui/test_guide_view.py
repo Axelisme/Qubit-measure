@@ -100,6 +100,7 @@ def test_a_link_opens_in_the_system_browser_as_written(
     show, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opened: list[str] = []
+    # The real call would start the user's browser.
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url))
     view = _guide("Read [the manual](https://example.org/$x$) first.")
     user = show(view)
@@ -243,12 +244,26 @@ def test_the_schematic_sits_beside_the_guide_and_leaves_with_it(qapp, tmp_path) 
         assert not flow.observe(object_name=SCHEMATIC).visible
 
 
-def test_an_unreadable_guide_still_opens_the_tab_and_names_the_file(
-    qapp, tmp_path
+@pytest.mark.parametrize(
+    ("content", "reason"), [(None, "No such file"), (b"\xff\xfe", "not UTF-8")]
+)
+def test_an_unreadable_guide_still_opens_the_tab_and_says_why(
+    qapp,
+    tmp_path,
+    caplog: pytest.LogCaptureFixture,
+    content: bytes | None,
+    reason: str,
 ) -> None:
-    missing = tmp_path / "missing.md"
-    adapter = experiment(guide=Guide(markdown=missing))
+    source = tmp_path / "unreadable.md"
+    if content is not None:
+        source.write_bytes(content)
+    adapter = experiment(guide=Guide(markdown=source))
     with offline_app(qapp, tmp_path, adapter) as (app, flow, _):
         flow.select_tab("Guide")
         (page,) = app.window.findChildren(QTextBrowser)
-        assert str(missing) in page.toPlainText()
+        text = page.toPlainText()
+        assert str(source) in text and reason in text
+    assert any(
+        record.levelname == "WARNING" and reason in str(record.exc_info)
+        for record in caplog.records
+    )

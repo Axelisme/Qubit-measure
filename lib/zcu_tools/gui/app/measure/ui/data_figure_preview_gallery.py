@@ -322,7 +322,7 @@ class DataFigurePreviewGallery(QWidget):
         assert viewport is not None
         self._viewport = viewport
         # The viewport can resize after the gallery itself has been laid out.
-        viewport.installEventFilter(self)
+        self._scope.install_event_filter(viewport, self._on_viewport_event)
         outer.addWidget(self._scroll, stretch=1)
         return overview
 
@@ -415,7 +415,7 @@ class DataFigurePreviewGallery(QWidget):
         super().showEvent(a0)
         self.refresh_layout()
 
-    def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
-        if a0 is self._viewport and a1 is not None and a1.type() == QEvent.Type.Resize:
+    def _on_viewport_event(self, _watched: QObject | None, a1: QEvent | None) -> bool:
+        if a1 is not None and a1.type() == QEvent.Type.Resize:
             self.refresh_layout()
-        return super().eventFilter(a0, a1)
+        return False

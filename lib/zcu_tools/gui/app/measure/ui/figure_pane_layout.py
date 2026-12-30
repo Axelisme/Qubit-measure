@@ -1,5 +1,7 @@
 """Tile small figure sets without changing FigureContainer stack membership."""
 
+from typing import NamedTuple
+
 from PyQt6.QtCore import pyqtSignal
 from qtpy.QtCore import QEvent, QObject, QRect, QSize
 from qtpy.QtGui import QResizeEvent, QShowEvent
@@ -10,6 +12,14 @@ from zcu_tools.gui.plotting.container import FigureContainer
 from .figure_tile import FigureTileCanvas
 
 MAX_TILED_FIGURES = 4
+
+
+class _Page(NamedTuple):
+    """The tile grid of the current page; start is its first stack index."""
+
+    start: int
+    columns: int
+    rows: int
 
 
 class FigurePaneLayout(QStackedWidget):
@@ -96,43 +106,43 @@ class FigurePaneLayout(QStackedWidget):
     def minimumSizeHint(self) -> QSize:
         """Give every visible row the height its tallest tile needs."""
         hint = super().minimumSizeHint()
-        _, _, _, rows = self._grid()
-        return QSize(hint.width(), hint.height() * rows)
+        page = self._page()
+        return hint if page is None else QSize(hint.width(), hint.height() * page.rows)
 
-    def _grid(self) -> tuple[bool, int, int, int]:
-        """Return whether pages are tiled, then the page's first index, columns, rows."""
+    def _page(self) -> _Page | None:
+        """Return the current page's grid, or None when one widget fills the pane."""
         count = self.count() - 1
         if not (self._tiled and count > 0 and self.currentIndex() > 0):
-            return False, 1, 1, 1
+            return None
         start = 1 + self.current_page() * MAX_TILED_FIGURES
         page_size = min(MAX_TILED_FIGURES, count - start + 1)
         columns = 2 if page_size > 1 else 1
-        return True, start, columns, (page_size + columns - 1) // columns
+        return _Page(start, columns, (page_size + columns - 1) // columns)
 
     def _arrange(self) -> None:
-        tiled, start, columns, rows = self._grid()
+        page = self._page()
         for index in range(self.count()):
             widget = self.widget(index)
             if widget is None:
                 continue
-            visible = (
-                start <= index < start + columns * rows
-                if tiled
-                else index == self.currentIndex()
-            )
-            widget.setVisible(visible)
-            if tiled and visible:
-                row, column = divmod(index - start, columns)
-                x0 = column * self.width() // columns
-                x1 = (column + 1) * self.width() // columns
-                y0 = row * self.height() // rows
-                y1 = (row + 1) * self.height() // rows
+            if page is None:
+                shown = index == self.currentIndex()
+                widget.setVisible(shown)
+                if shown:
+                    widget.setGeometry(self.rect())
+                continue
+            row, column = divmod(index - page.start, page.columns)
+            shown = 0 <= row < page.rows
+            widget.setVisible(shown)
+            if shown:
+                x0 = column * self.width() // page.columns
+                x1 = (column + 1) * self.width() // page.columns
+                y0 = row * self.height() // page.rows
+                y1 = (row + 1) * self.height() // page.rows
                 widget.setGeometry(QRect(x0, y0, x1 - x0, y1 - y0))
                 # Stack selection raises one child; restore visual reading order
                 # for Qt accessibility traversal when all pages are peers.
                 widget.raise_()
-            elif visible:
-                widget.setGeometry(self.rect())
 
     def resizeEvent(self, a0: QResizeEvent | None) -> None:
         super().resizeEvent(a0)

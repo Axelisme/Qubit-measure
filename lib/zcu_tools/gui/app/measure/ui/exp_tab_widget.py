@@ -589,7 +589,10 @@ class ExpTabWidget(QWidget):
     # ── populate / refresh helpers ────────────────────────────────────────
 
     def sync_analyze_form(self, snapshot: TabSnapshot) -> None:
-        """Show Primary options, or why they are missing; blank without a Run."""
+        """Show Primary options, or why they are missing; blank without a Run.
+
+        A snapshot without interaction or analysis facts is an invariant failure.
+        """
         if self._has_analysis:
             assert snapshot.interaction is not None and snapshot.analysis is not None
             _sync_options(
@@ -599,7 +602,10 @@ class ExpTabWidget(QWidget):
             )
 
     def sync_post_analyze_form(self, snapshot: TabSnapshot) -> None:
-        """Show Post options, or why they are missing; blank without a Primary."""
+        """Show Post options, or why they are missing; blank without a Primary.
+
+        A snapshot without analysis or Post facts is an invariant failure.
+        """
         if self._has_post:
             assert snapshot.analysis is not None and snapshot.post_analysis is not None
             _sync_options(
@@ -695,11 +701,18 @@ class ExpTabWidget(QWidget):
     # ── Figure container helpers (stable per-subtab identity S2) ──────────
 
     def figure_container(self, pane: str) -> FigureContainer:
-        """Borrow the stable container a plot host attaches pane's canvases to."""
+        """Borrow the stable container a plot host attaches pane's canvases to.
+
+        pane is run, analysis or post_analysis. Unknown panes raise ValueError;
+        panes this experiment does not support raise RuntimeError.
+        """
         return self._figure_area.figure_container(pane)
 
     def prepare_container(self, pane: str) -> FigureContainer:
-        """Clear pane for a new operation; a new Run clears every stage."""
+        """Clear pane for a new operation; a new Run clears every stage.
+
+        Panes and failures are as for figure_container.
+        """
         return self._figure_area.prepare_container(pane)
 
     def left_panel_width(self) -> int:
@@ -733,7 +746,8 @@ class ExpTabWidget(QWidget):
     def show_figures(self, pane: str, figures: FigureCollection | None) -> None:
         """Draw named Figures in pane, or clear it for None or an empty collection.
 
-        Showing the same collection again keeps the selected Figure.
+        Showing the same collection again keeps the selected Figure. Panes are as
+        for figure_container; attach and draw failures propagate.
         """
         self._figure_area.show_figures(pane, figures)
 

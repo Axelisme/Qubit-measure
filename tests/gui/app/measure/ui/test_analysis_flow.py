@@ -15,7 +15,6 @@ from zcu_tools.gui.app.measure.adapter import (
     ParameterWriteback,
     PostAnalysis,
 )
-from zcu_tools.gui.app.measure.services.guard import GuardError
 from zcu_tools.plotting.plots import Plots
 
 from tests.gui._qt_waits import qt_until
@@ -125,6 +124,13 @@ def _proposals(flow: ComponentDriver) -> list[str]:
     return [w.text for w in widgets if w.object_name == "writebackProposed"]
 
 
+def _empty_previews(flow: ComponentDriver) -> list[str]:
+    """Return the stages whose Data card has no figure; this Run never draws one."""
+    prefix = "previewEmpty_"
+    names = [widget.object_name for widget in flow.visible().widgets]
+    return [name.removeprefix(prefix) for name in names if name.startswith(prefix)]
+
+
 def _analyze(flow: ComponentDriver, page: str) -> None:
     flow.select_tab(page)
     press(flow, ACTIONS[page])
@@ -166,6 +172,33 @@ def test_each_stage_publishes_its_figure_and_proposals_without_moving_the_user(
             flow.select_tab(page)
             assert flow.legends().texts == (legend,)
             assert _proposals(flow) == [value]
+
+
+def test_a_figure_leaves_the_window_when_its_source_is_replaced(
+    launch, tmp_path
+) -> None:
+    with launch() as (app, flow, tab_id):
+        press(flow, "Run")
+        _analyze(flow, "Analysis")
+        _analyze(flow, "Post-Analysis")
+        _analyze(flow, "Analysis")
+        flow.select_tab("Post-Analysis")
+        assert flow.legends().texts == ()
+        flow.select_tab("Data")
+        assert _empty_previews(flow) == ["run", "post"]
+        _analyze(flow, "Post-Analysis")
+
+        flow.select_tab("Data")
+        assert _empty_previews(flow) == ["run"]
+        flow.click("Save All")
+        [saved] = tmp_path.rglob("*.h5")
+        params = {"tab_id": tab_id, "data_path": str(saved)}
+        app.invoke("connect", {"port": app.remote.port, "mode": "owner"})
+        app.invoke("rpc_call", {"method": "tab.load_data", "params": params})
+        assert _empty_previews(flow) == ["run", "analysis", "post"]
+        for page in ACTIONS:
+            flow.select_tab(page)
+            assert flow.legends().texts == ()
 
 
 def test_a_failure_says_why_and_puts_the_earlier_figure_back(launch, lab: _Lab) -> None:
@@ -257,7 +290,7 @@ def test_failed_options_block_analyze_with_their_reason_until_the_next_run(
     launch, lab: _Lab
 ) -> None:
     lab.failing = {"fit options"}
-    with launch() as (app, flow, tab_id):
+    with launch() as (_, flow, _):
         # The reason must still fit when the blank form was already laid out.
         flow.select_tab("Analysis")
         flow.select_tab("Run")
@@ -267,10 +300,6 @@ def test_failed_options_block_analyze_with_their_reason_until_the_next_run(
         assert not _enabled(flow, "Analyze")
         assert flow.observe("fit trace is empty").caption_fits
         assert not _shows(flow, NO_OPTIONS)
-        with pytest.raises(GuardError, match="fit trace is empty") as refused:
-            app.controller.run_analyze_control.analyze(tab_id, _Options())
-        assert refused.value.reason_code == "analysis_options_failed"
-        assert lab.started == []
 
         lab.failing.clear()
         flow.select_tab("Run")

@@ -119,9 +119,9 @@ def test_a_figure_added_during_the_run_keeps_the_selected_one_and_its_page(
 
     def figures(plots: Plots) -> None:
         _coloured(plots, "run", 6)
-        add.wait(20)
+        assert add.wait(20)
         draw(plots, "late")
-        finish.wait(20)
+        assert finish.wait(20)
 
     with offline_app(qapp, tmp_path, experiment(run_figures=figures)) as (
         app,
@@ -339,6 +339,20 @@ class _Breakable(Artist):
             raise RuntimeError("synthetic final draw failed")
 
 
+def test_a_pane_can_be_cleared_after_its_draw_failed(
+    area: ExperimentFigureArea,
+) -> None:
+    broken = Event()
+    broken.set()
+    figures = _named(1)
+    figures["1"].add_artist(_Breakable(broken))
+    with pytest.raises(RuntimeError, match="synthetic final draw failed"):
+        area.show_figures("run", figures)
+    area.show_figures("run", None)
+    assert area.get_current_figure_for_pane("run") is None
+    assert ComponentDriver(area).observe("(no plot yet)").visible
+
+
 def test_a_failed_final_draw_clears_the_preview_and_keeps_the_data_usable(
     qapp, tmp_path
 ) -> None:
@@ -346,7 +360,7 @@ def test_a_failed_final_draw_clears_the_preview_and_keeps_the_data_usable(
 
     def figures(plots: Plots) -> None:
         draw(plots, "live")
-        finish.wait(20)
+        assert finish.wait(20)
         plots["live"].add_artist(_Breakable(broken))
         broken.set()
 

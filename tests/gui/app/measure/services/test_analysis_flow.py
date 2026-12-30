@@ -51,6 +51,11 @@ Fact = TabInteractionFact
 class _Host(NonPresentingHost):
     def __init__(self) -> None:
         self.released: list[Figure] = []
+        self.broken = False
+
+    def refresh(self, figure: Figure, *, final: bool = False) -> None:
+        if self.broken:
+            raise RuntimeError("the last draw failed")
 
     def release(self, figure: Figure) -> None:
         self.released.append(figure)
@@ -98,6 +103,7 @@ class _Bench:
     seen: list[tuple[object, ...]] = field(default_factory=list)
     drawn: list[Figure] = field(default_factory=list)
     generated: list[Stage] = field(default_factory=list)
+    option_error: Exception | None = None
     worker: _Worker = field(default_factory=_Worker)
     handles: OperationHandles = field(default_factory=OperationHandles)
     host: _Host = field(default_factory=_Host)
@@ -136,10 +142,13 @@ class _Bench:
 
     def _options(self, stage: Stage, env: SessionEnv) -> _Options:
         self.generated.append(stage)
+        if self.option_error is not None:
+            raise self.option_error
         return _Options(_rate(env.parameters))
 
     def _work(self, plots: Plots, params: object, parameters: Any, *more: Any) -> Any:
         figure, _ = plots.subplots(num="fit")
+        figure.show()
         self.drawn.append(figure)
         self.seen.append((params, _rate(parameters), *more))
         if isinstance(self.answer, Exception):
@@ -344,6 +353,35 @@ def test_an_analysis_uses_what_its_run_and_its_start_recorded(
         assert draft.parameters is (source if recorded else None)
         assert draft.run_id == bench.run_id
         assert [item.proposed_value for item in draft.items] == [rate]
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_a_failed_cleanup_still_ends_the_analysis_and_releases_its_figure(
+    bench: _Bench, stage: Stage
+) -> None:
+    bench.publish_both()
+    bench.host.released.clear()
+    bench.host.broken = True
+    bench.answer = ValueError("fit did not converge")
+    token = bench.start(stage)
+    bench.worker.finish()
+    assert bench.status(token) == "failed"
+    assert bench.failures[-1].error_message == "fit did not converge"
+    assert not bench.state.get_tab("tab").is_analyzing
+    assert bench.host.released == bench.drawn[-1:]
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [(ValueError("no trace"), "no trace"), (ValueError(), "ValueError()")],
+)
+def test_failed_options_always_keep_a_reason(
+    bench: _Bench, error: Exception, reason: str
+) -> None:
+    options = make_tab_service(bench.state)
+    bench.option_error = error
+    assert options.prepare_result_analysis("tab").error == reason
+    assert bench.pane("analysis").options_error == reason
 
 
 def test_options_are_generated_once_for_each_result(bench: _Bench) -> None:

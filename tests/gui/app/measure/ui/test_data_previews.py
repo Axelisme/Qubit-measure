@@ -18,7 +18,7 @@ from zcu_tools.gui.app.measure.adapter import (
     AnalysisMode,
     PostAnalysis,
 )
-from zcu_tools.gui.app.measure.figure_export import SAVE_DPI
+from zcu_tools.gui.app.measure.figure_export import DATA_READING_DPI, SAVE_DPI
 from zcu_tools.gui.app.measure.ui.data_figure_preview_gallery import (
     DataFigurePreviewGallery,
 )
@@ -41,7 +41,7 @@ COLOURS = {
     "analysis": ("#2020c0", "#a020a0"),
     "post_analysis": ("#208080", "#a06020"),
 }
-LONG_NAME = "averaged_readout_demodulation_window_calibration_reference_quadrature"
+LONG_NAME = "averaged_readout_demodulation_window_calibration_reference_quadrature_with_background_and_drift"
 
 
 def _collection(figures: dict[str, Figure]) -> FigureCollection:
@@ -143,6 +143,15 @@ def test_stage_cards_follow_the_width_and_keep_whole_pictures(
                 assert picture.width() * 3 == pytest.approx(picture.height() * 4, abs=4)
 
 
+def _long_name_fits(flow: ComponentDriver) -> bool:
+    (caption,) = (
+        widget
+        for widget in flow.visible().widgets
+        if widget.text.replace("\n", "") == LONG_NAME
+    )
+    return "\n" in caption.text and caption.caption_fits and caption.fully_visible
+
+
 def test_first_pictures_line_up_and_long_names_wrap(make_gallery) -> None:
     run, (first, other) = COLOURS["run"], COLOURS["analysis"]
     flow = make_gallery(
@@ -151,26 +160,25 @@ def test_first_pictures_line_up_and_long_names_wrap(make_gallery) -> None:
     )
     assert _picture(flow, run[0]).top() == _picture(flow, first).top()
     flow.resize_window(420, 1400)
-    (caption,) = (
-        widget
-        for widget in flow.visible().widgets
-        if widget.text.replace("\n", "") == LONG_NAME
-    )
-    assert "\n" in caption.text and caption.caption_fits and caption.fully_visible
+    assert _long_name_fits(flow)
 
-    flow.resize_window(420, 700)
-    flow.click(object_name="dataFigureView/run/a")
-    width = _rect(flow, READING).width()
-    flow.press_key(Qt.Key.Key_Escape)
+    # Now the cards have no spare height, and the later rows need scrolling.
+    flow.resize_window(420, 500)
     flow.press_key(Qt.Key.Key_PageDown, object_name="previewGalleryScroll")
     flow.press_key(Qt.Key.Key_PageDown, object_name="previewGalleryScroll")
+    assert _long_name_fits(flow)
     flow.click(object_name=f"dataFigureView/analysis/{LONG_NAME}")
+    width = _rect(flow, READING).width()
     heading = next(
         widget
         for widget in flow.visible().widgets
         if widget.text.replace("\n", "") == f"Analysis — {LONG_NAME}"
     )
     assert heading.caption_fits and heading.fully_visible
+    flow.press_key(Qt.Key.Key_Escape)
+    flow.press_key(Qt.Key.Key_PageUp, object_name="previewGalleryScroll")
+    flow.press_key(Qt.Key.Key_PageUp, object_name="previewGalleryScroll")
+    flow.click(object_name="dataFigureView/run/a")
     assert _rect(flow, READING).width() == width
 
 
@@ -203,7 +211,7 @@ def _fail() -> None:
 
 
 def _is_reading(dpi: float) -> bool:
-    return round(dpi) == 100
+    return dpi == DATA_READING_DPI
 
 
 @pytest.fixture
@@ -316,11 +324,11 @@ def test_data_follows_a_live_run_and_clears_when_it_fails(qapp, tmp_path) -> Non
     start, add, fail = Event(), Event(), Event()
 
     def figures(plots: Plots) -> None:
-        start.wait(20)
+        assert start.wait(20)
         draw(plots, "first")
-        add.wait(20)
+        assert add.wait(20)
         draw(plots, "second")
-        fail.wait(20)
+        assert fail.wait(20)
         raise ValueError("synthetic acquisition failure")
 
     with offline_app(qapp, tmp_path, experiment(run_figures=figures)) as (_, flow, _):
