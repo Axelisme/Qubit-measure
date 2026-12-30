@@ -31,6 +31,12 @@ from .identifiability_presentation import (
     plot_fit_correlation,
 )
 from .loss import least_squares_cost, reduced_chi2_from_cost
+from .noise_fit import (
+    FitOptions,
+    NoiseFit,
+    Resonator,
+    fit_noise,
+)
 from .sample_merge import (
     SampleMergeResult,
     merge_sample_sources,
@@ -50,6 +56,10 @@ from .weights import (
 __all__ = [
     "CORRELATION_THRESHOLD",
     "LOG_STD_THRESHOLD",
+    "FitOptions",
+    "NoiseFit",
+    "Resonator",
+    "fit_noise",
     "FitCorrelation",
     "WeakParameter",
     "find_weak_parameters",

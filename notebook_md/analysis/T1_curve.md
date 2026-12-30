@@ -28,461 +28,237 @@ jupyter:
 
 **Readers:** operator, lab-author. Fit T1 samples with capacitive, quasiparticle, inductive and Purcell relaxation channels.
 
-The intrinsic model sums directional rates across active channels in a
-multilevel rate matrix. It swaps Gibbs populations 0 and 1 to represent a π pulse
+The notebook reads three files of one entry: the fit exported by the Fluxdep
+GUI, the fit exported by the Dispersive GUI, and the sample records.
+It ends by saving the T1 fit, which [T2 curve](T2_curve.md) reads back.
+
+The model sums directional rates across the active mechanisms in a multilevel
+rate matrix. It swaps Gibbs populations 0 and 1 to represent a π pulse
 and selects the largest signed-amplitude decay mode of `1-p0(t)`.
 Purcell adds a separate rate to this dominant lifetime.
-Single-channel dominant lifetimes do not generally add as inverse lifetimes.
+Lifetimes of single mechanisms do not generally add as inverse lifetimes.
 
-The diagnostic uses the second-largest signed amplitude, `a2/(a1+a2)`.
-One mode gives zero. Negative fractions stay negative. The fit raises for a flux
-with no decay modes. Set `secondary_threshold` in [0,1]; only strictly larger
-fractions are marked. Pointwise Q probes still invert the 0↔1 pair lifetime.
-Treat their estimates as initial guesses when Γ12/Γ10 is not small.
+Pointwise Q probes invert the 0↔1 pair lifetime. Treat their estimates as
+start values when Γ12/Γ10 is not small.
 
 # Import
 
 ```python
 %load_ext autoreload
 
+import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from IPython.display import display
-from zcu_tools.resources.qubit_params import QubitParams
 from zcu_tools.analysis.flux import DevicePeriod, FluxFrame
 from zcu_tools.resources.record_table import flux_from_frame
 
 %autoreload 2
+import zcu_tools.notebook.analysis.fit_tools as zfit
 import zcu_tools.notebook.analysis.t1_curve as zt1
-from zcu_tools.notebook.analysis.fit_tools import (
-    add_device_axis,
-    correct_flux_from_f01,
-    find_weak_parameters,
-    make_weak_parameter_table,
-    plot_fit_correlation,
-)
 ```
 
-# Project
+# Read the entry
+
+`kappa` is the resonator linewidth κ/(2π). No file stores it, so type it here.
 
 ```python
-result_dir = "../../result/Q12_2D[7]/Q4"
-samples_filename = "samples.csv"
-image_dir = None
-figure_paths = {}
+entry = Path("../../result/Q12_2D7")
+qubit = "Q4"
+image_dir = entry / "image" / "t1_curve" / qubit
+image_dir.mkdir(parents=True, exist_ok=True)
+
+fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
+dispersive = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())["params"]
+params = tuple(fluxdep["params"][name] for name in ("EJ", "EC", "EL"))  # GHz
+resonator = {"bare_rf": dispersive["bare_rf"], "g": dispersive["g"], "kappa": 14.8e-3}  # GHz
+# resonator = None  # Leave Purcell out of the probes, the fit and the figures.
+
+print("EJ, EC, EL =", params, "GHz")
+print("resonator =", resonator)
 ```
 
-# Read samples and choose flux
+# Samples and flux
 
-The author reads the CSV and supplies one normalized flux value per row.
-`flux_from_frame` is an independent option for reconstructing flux from the
-record's dotted offset, periods and device values. To use another coordinate source, replace
-that call with your own row-aligned array.
+Column names and units are listed in
+[sample columns](../../lib/zcu_tools/resources/record_table/README.md#樣本欄名).
+Rows recorded before the flux calibration have no flux and drop out of the window below.
+To supply another flux source, assign your own `samples["flux"]`.
 
 ```python
-samples = pd.read_csv(Path(result_dir) / samples_filename)
-params = QubitParams(Path(result_dir) / "params.json", readonly=True).require_fluxdep_fit()
+samples = pd.read_json(entry / "records/components" / f"{qubit}.jsonl", lines=True)
+samples = samples.drop_duplicates("run_id", keep="last")
 
 fallback_frame = None
-# For rows without a frame, explicitly choose the unit and frame:
-# fallback_frame = FluxFrame(
-#     offset=-params.flux_int / params.flux_period,
-#     devices={"bias_device": DevicePeriod(params.flux_period, "A")},
-# )
-fluxs = flux_from_frame(
-    samples, fallback_frame=fallback_frame
-)
+# For rows without a calibration, choose one explicitly. Units must match the record:
+# fallback_frame = FluxFrame(0.1, {"bias_device": DevicePeriod(8.2e-3, "A")})
+samples["flux"] = flux_from_frame(samples, fallback_frame=fallback_frame)
+print(len(samples), "rows,", int(samples["flux"].isna().sum()), "without flux")
 ```
 
 # Optional f01 correction
 
-Choose whether to correct before analysis. Missing observed frequencies use
-model f01 at the supplied flux. This tool reports its own corrections;
-analysis stages do not infer this preprocessing history.
+Move each flux to where the model f01 matches the measured one. Rows without
+`freq_mhz` keep their flux.
 
 ```python
 apply_f01_correction = False
-max_abs_flux_correction = 0.03
 
 if apply_f01_correction:
-    observed_ghz = (
-        1e-3 * samples["freq_mhz"].to_numpy(dtype=np.float64)
-        if "freq_mhz" in samples.columns else None
+    measured = samples["flux"].notna() & samples["freq_mhz"].notna()
+    correction = zfit.correct_flux_from_f01(
+        samples.loc[measured, "flux"].to_numpy(),
+        1e-3 * samples.loc[measured, "freq_mhz"].to_numpy(),
+        params,
+        max_abs_flux_correction=0.03,
     )
-    correction = correct_flux_from_f01(
-        fluxs, observed_ghz, params.params,
-        max_abs_flux_correction=max_abs_flux_correction,
+    print("skipped", correction.skipped_count, "of", int(measured.sum()))
+    samples.loc[measured, "flux"] = correction.corrected_fluxs
+```
+
+# Fit window
+
+Fluxes that differ by a whole period are equivalent, so shift each one into the window first.
+
+```python
+window = (0.48, 1.02)
+max_relative_error = 0.25
+
+samples["flux"], _, inside = zfit.align_flux_to_window(samples["flux"].to_numpy(), window)
+t1 = samples[
+    inside
+    & samples["t1_us"].notna()
+    & ~(samples["t1_err_us"] >= max_relative_error * samples["t1_us"])
+]
+print(len(t1), "of", int(samples["t1_us"].notna().sum()), "T1 rows selected")
+
+fig, ax = zt1.plot_t1(t1)
+# Add the bias of one device on top:
+# frame = fluxdep["flux"]
+# devices = {name: DevicePeriod(period, frame["unit"][name]) for name, period in frame["period"].items()}
+# zfit.add_device_axis(ax, FluxFrame(frame["offset"], devices), device_name="bias_device")
+fig.savefig(image_dir / "T1s.png")
+```
+
+# Temperature limit from Purcell
+
+Above this temperature, Purcell alone would relax at least one sample faster than measured.
+
+```python
+Temp = 60e-3  # K
+grid = np.linspace(*window, 1000)
+
+Temp_upper = 150e-3
+if resonator is not None:
+    Temp_upper = zt1.purcell_Temp_limit(t1, params, resonator, Temp_range=(20e-3, Temp_upper))
+print(f"Purcell Temp limit = {Temp_upper * 1e3:.2f} mK")
+```
+
+# Probe one mechanism
+
+Each mechanism alone explains every sample with its own Q. A flat Q against
+frequency supports the mechanism. The shaded band is ±2σ of ln Q.
+Pass `Temp_bounds=(56.6e-3, Temp_upper)` to search the temperature that makes Q flattest.
+For a trend, fit the table yourself, for example `np.polyfit(np.log(table.omega), np.log(table.Q), 1)`.
+
+```python
+probes = {}
+for noise, omega_range in {
+    "Q_cap": (None, None),  # rad/ns
+    "x_qp": (6.0, None),
+    "Q_ind": (None, 4.0),
+}.items():
+    table, probe_Temp = zt1.probe_t1(
+        t1, params, noise, Temp=Temp, purcell=resonator, omega_range=omega_range
     )
-    display(pd.DataFrame({
-        "author flux": correction.raw_fluxs,
-        "corrected flux": correction.corrected_fluxs,
-        "accepted": correction.accepted,
-        "applied correction": correction.applied_flux_corrections,
-    }))
-    fluxs = correction.corrected_fluxs
-```
+    low, probes[noise], high = zt1.spread(table, noise)
+    print(f"{noise} = {probes[noise]:.3e} ({low:.1e} to {high:.1e}) from {len(table)} rows")
 
-# Load analysis inputs
+    fig, _ = zt1.plot_probe(table, noise)
+    fig.savefig(image_dir / f"{noise}_vs_omega.png")
+    fig, _ = zt1.plot_probe_dipole(table, noise)
+    fig.savefig(image_dir / f"T1s_vs_dipole_{noise}.png")
 
-```python
-ctx = zt1.load_t1_curve_context(
-    result_dir=result_dir,
-    samples_filename=samples_filename,
-    fluxs=fluxs,
-    image_dir=image_dir,
-)
-display(ctx.params_table)
-display(ctx.samples_preview)
-```
-
-# Optional device-value axis
-
-Normalized-flux plots do not need a device frame. Enable this only when you
-want a second axis in the chosen device's A, V or native unit. The frame maps
-zero flux to `flux_int`; it does not choose a device or read hardware.
-
-```python
-show_device_axis = False
-device_axis_name = "bias_device"
-device_axis_frame = None
-if show_device_axis:
-    device_axis_frame = FluxFrame(
-        offset=-params.flux_int / params.flux_period,
-        devices={device_axis_name: DevicePeriod(params.flux_period, "A")},
+    lower, center, upper = (
+        zt1.t1_curves(params, {noise: value, "Temp": probe_Temp}, grid, purcell=resonator)
+        for value in (low, probes[noise], high)
     )
-```
-
-# Select measurement rows
-
-```python
-cal = zt1.calibrate_t1_flux(ctx)
-display(cal.summary_table)
-```
-
-# Fit Window
-
-```python
-analysis_flux_range = (0.48, 1.02)
-
-Temp_lower = 56.6e-3
-```
-
-```python
-data = zt1.prepare_t1_curve_data(
-    cal,
-    analysis_flux_range=analysis_flux_range,
-    max_rel_t1_err=0.25,
-    use_weighted_points_only=False,
-)
-# fig, _ = zt1.plot_t1_flux_calibration(data)
-# figure_paths["flux_calibration"] = zt1.save_t1_curve_figure(fig, ctx, "flux_calibration.png")
-
-fig, ax = zt1.plot_t1_curve_data(data)
-if device_axis_frame is not None:
-    add_device_axis(ax, device_axis_frame, device_name=device_axis_name)
-figure_paths["t1_samples"] = zt1.save_t1_curve_figure(fig, ctx, "T1s.png")
-```
-
-```python
-display(data.summary_table)  # observed/model f01 and integer branch shifts
-```
-
-# Purcell Effect
-
-```python
-purcell_kappa_ghz = 14.8e-3  # GHz
-
-purcell = zt1.load_t1_purcell_params(ctx, kappa_ghz=purcell_kappa_ghz)
-# purcell = None  # Disable Purcell in probe, combined fit, and plots.
-
-print("Purcell enabled =", purcell is not None)
-if purcell is not None:
-    print(f"bare_rf = {purcell.bare_rf:.6g} GHz")
-    print(f"g = {purcell.g:.6g} GHz")
-    print(f"kappa = {purcell.kappa_ghz:.6g} GHz")
-```
-
-```python
-purcell_Temp_upper = 150e-3
-if purcell is not None:
-    purcell_Temp_upper = zt1.estimate_purcell_Temp_upper_bound(
-        data,
-        purcell,
-        Temp_range=(20e-3, 150e-3),
-        tolerance=1e-3,
-        max_iter=12,
-        progress=True,
+    fig, _ = zt1.plot_t1(
+        t1,
+        center,
+        band=(lower, upper),
+        text=zt1.parameter_text({noise: probes[noise], "Temp": probe_Temp}),
     )
-
-print(f"Purcell Temp upper = {purcell_Temp_upper * 1e3:.2f} mK")
-
-if purcell is not None:
-    fig, _ = zt1.plot_purcell_Temp_upper_bound(
-        data,
-        purcell,
-        Temp=purcell_Temp_upper,
-        t_flux_count=1000,
-        flux_range=analysis_flux_range,
-    )
-    figure_paths["purcell_temp_upper"] = zt1.save_t1_curve_figure(
-        fig, ctx, "Purcell_Temp_upper.png", bbox_inches="tight"
-    )
+    fig.savefig(image_dir / f"T1s_fit_{noise}.png", bbox_inches="tight")
 ```
 
-# Capacitive-Loss Probe
+# Combined fit
+
+`init` names the mechanisms to include. Without `bounds`, each may move from
+1/100 to 100 times its start value. A name in `at_bounds` means the result is
+the bound, not a fit: widen it, or drop the mechanism.
 
 ```python
-probe_Temp_bounds = (Temp_lower, purcell_Temp_upper)
-Temp = 60e-3
-```
-
-```python
-cap_probe = zt1.analyze_t1_capacitive_limit(
-    data,
-    Temp=Temp,
-    purcell=purcell,
-    omega_range=(None, None),
-    # fit_temperature=True,
-    Temp_bounds=probe_Temp_bounds,
-    fit_constant=True,
-    statistic="median",
-    parameter_init=None,
-)
-fig, _ = zt1.plot_t1_mechanism_probe(cap_probe)
-figure_paths["Qcap_vs_omega"] = zt1.save_t1_curve_figure(
-    fig, ctx, "Qcap_vs_omega.png"
-)
-
-print(f"Q_cap probe = {cap_probe.parameter_init:.3e}")
-```
-
-```python
-fig, _ = zt1.plot_t1_mechanism_dipole(cap_probe)
-figure_paths["T1_vs_dipole_cap"] = zt1.save_t1_curve_figure(
-    fig, ctx, "T1s_vs_|d01|_cap.png"
-)
-```
-
-```python
-fig, _ = zt1.plot_t1_mechanism_limit(
-    cap_probe,
-    t_flux_count=1000,
-    flux_range=analysis_flux_range,
-    purcell=purcell,
-)
-figure_paths["T1_fit_Qcap"] = zt1.save_t1_curve_figure(
-    fig, ctx, "T1s_fit_Qcap.png", bbox_inches="tight"
-)
-```
-
-# Quasiparticle-Loss Probe
-
-```python
-qp_probe = zt1.analyze_t1_quasiparticle_limit(
-    data,
-    Temp=Temp,
-    purcell=purcell,
-    omega_range=(6.0, None),
-    # fit_temperature=True,
-    Temp_bounds=probe_Temp_bounds,
-    fit_constant=True,
-    statistic="median",
-    parameter_init=None,
-)
-fig, _ = zt1.plot_t1_mechanism_probe(qp_probe)
-figure_paths["Qqp_vs_omega"] = zt1.save_t1_curve_figure(
-    fig, ctx, "Qqp_vs_omega.png"
-)
-
-print(f"x_qp probe = {qp_probe.parameter_init:.3e}")
-```
-
-```python
-fig, _ = zt1.plot_t1_mechanism_dipole(qp_probe)
-figure_paths["T1_vs_dipole_qp"] = zt1.save_t1_curve_figure(
-    fig, ctx, "T1s_vs_|d01|_qp.png"
-)
-```
-
-```python
-fig, _ = zt1.plot_t1_mechanism_limit(
-    qp_probe,
-    t_flux_count=1000,
-    flux_range=analysis_flux_range,
-    purcell=purcell,
-)
-figure_paths["T1_fit_xqp"] = zt1.save_t1_curve_figure(
-    fig, ctx, "T1s_fit_xqp.png", bbox_inches="tight"
-)
-```
-
-# Inductive-Loss Probe
-
-```python
-ind_probe = zt1.analyze_t1_inductive_limit(
-    data,
-    Temp=Temp,
-    purcell=purcell,
-    omega_range=(None, 4.0),
-    # fit_temperature=True,
-    Temp_bounds=probe_Temp_bounds,
-    fit_constant=True,
-    statistic="median",
-    parameter_init=None,
-)
-fig, _ = zt1.plot_t1_mechanism_probe(ind_probe)
-figure_paths["Qind_vs_omega"] = zt1.save_t1_curve_figure(
-    fig, ctx, "Qind_vs_omega.png"
-)
-
-print(f"Q_ind probe = {ind_probe.parameter_init:.3e}")
-```
-
-```python
-fig, _ = zt1.plot_t1_mechanism_dipole(ind_probe)
-figure_paths["T1_vs_dipole_ind"] = zt1.save_t1_curve_figure(
-    fig, ctx, "T1s_vs_|d01|_ind.png"
-)
-```
-
-```python
-fig, _ = zt1.plot_t1_mechanism_limit(
-    ind_probe,
-    t_flux_count=1000,
-    flux_range=analysis_flux_range,
-    purcell=purcell,
-)
-figure_paths["T1_fit_Qind"] = zt1.save_t1_curve_figure(
-    fig, ctx, "T1s_fit_Qind.png", bbox_inches="tight"
-)
-```
-
-# Combined Fit
-
-```python
-active_mechanisms = ("capacitive", "inductive")
-# fix_mechanisms = ("Temp",)
-fix_mechanisms = ()
-
-fit_init = zt1.make_t1_fit_init(
-    active_mechanisms=active_mechanisms,
-    Temp=Temp,
-    # Temp=60e-3,
-    cap_probe=cap_probe,
-    qp_probe=qp_probe,
-    ind_probe=ind_probe,
-)
-fit_bounds = zt1.make_t1_fit_bounds(
-    fit_init,
-    factor=100.0,
-    Temp_bounds=probe_Temp_bounds,
-    Q_lower_floor=1.0,
-    x_qp_lower_floor=1e-12,
-    x_qp_upper_cap=1.0,
-)
-
-combined_fit = zt1.fit_t1_curve(
-    data,
-    init=fit_init,
-    purcell=purcell,
-    bounds=fit_bounds,
-    fixed=zt1.mechanisms_to_fixed_params(fix_mechanisms),
-    T1_error_policy=zt1.MeasurementErrorPolicy(
+fit = zt1.fit_t1(
+    t1,
+    params,
+    init={"Q_cap": probes["Q_cap"], "Q_ind": probes["Q_ind"], "Temp": Temp},
+    bounds={"Temp": (56.6e-3, max(Temp_upper, Temp))},
+    # fixed=("Temp",),
+    purcell=resonator,
+    errors=zt1.MeasurementErrorPolicy(
         nan_policy="bin_median",
         relative_floor=0.05,
         fallback_error=1000.0,  # ns
     ),
-    flux_weighting=zt1.FluxResidualWeighting(
-        mode="equal_flux_bin",
-        bin_width=0.01,
-        origin=analysis_flux_range[0],
+    weighting=zt1.FluxResidualWeighting(
+        mode="equal_flux_bin", bin_width=0.01, origin=window[0]
     ),
-    residual_mode="log",
-    loss="linear",
     max_nfev=10000,
-    progress=True,
-    secondary_threshold=0.1,
 )
-display(combined_fit.pointwise_table)
-
-print(zt1.t1_parameter_text(combined_fit.fit_result))
-print("fixed =", combined_fit.fit_result.fixed)
-print("free =", combined_fit.fit_result.free)
-print("flux weighting =", combined_fit.fit_result.flux_weights.mode)
-print(
-    "effective flux bins =",
-    f"{combined_fit.fit_result.flux_weights.effective_observation_count:g}",
-)
+print(fit.message, "| reduced chi2 =", fit.reduced_chi2)
+print("fixed =", fit.fixed, "| at bounds =", fit.at_bounds)
+display(pd.DataFrame({"value": fit.values, "stderr": fit.stderr}))
+display(fit.table)
 ```
 
 # Identifiability
 
-Covariance uses natural-log free parameters in `fit_result.free` order.
-The table flags |correlation| > 0.95 or σ(ln p) > 1 and lists each reason.
-Fixed and inactive parameters are not in the matrix.
+The matrix uses the natural logarithm of the free parameters.
+The table lists parameters with |correlation| > 0.95 or σ(ln p) > 1 and why.
+A standard error of `None` means the samples do not constrain the parameter.
 
 ```python
-correlation = combined_fit.fit_result.correlation
-if correlation is None:
-    print("No correlation matrix is available.")
-else:
-    print("Jacobian rank =", correlation.rank)
-    print("Column-normalized condition number =", correlation.condition_number)
-    fig, _ = plot_fit_correlation(correlation)
-    figure_paths["correlation"] = zt1.save_t1_curve_figure(
-        fig, ctx, "T1_correlation.png", bbox_inches="tight"
-    )
-
-weak_parameters = find_weak_parameters(correlation)
-display(make_weak_parameter_table(weak_parameters))
+if fit.correlation is not None:
+    fig, _ = zfit.plot_fit_correlation(fit.correlation)
+    fig.savefig(image_dir / "T1_correlation.png", bbox_inches="tight")
+display(zfit.make_weak_parameter_table(zfit.find_weak_parameters(fit.correlation)))
 ```
 
-# Channel curves
+# Model curves
 
-Orange open circles mark dense model points above the secondary threshold.
-Orange crosses mark fit samples above the same threshold.
-The table reports signed fractions before adding Purcell rates.
+Orange circles mark where the second decay mode holds more than 10% of the
+signal. A single measured T1 is ambiguous there.
 
 ```python
-channel_analysis = zt1.build_t1_channel_curves(
-    combined_fit,
-    t_flux_count=1000,
-    flux_range=analysis_flux_range,
-    purcell=purcell,
-)
-
-display(channel_analysis.pointwise_table)
-fig, ax = zt1.plot_t1_channel_analysis(channel_analysis)
-if device_axis_frame is not None:
-    add_device_axis(ax, device_axis_frame, device_name=device_axis_name)
-figure_paths["channel_overlay"] = zt1.save_t1_curve_figure(
-    fig, ctx, "T1s_fit_eff.png", bbox_inches="tight"
-)
+curves = zt1.t1_curves(params, fit.values, grid, purcell=resonator)
+fig, _ = zt1.plot_t1(t1, curves, text=zt1.parameter_text(fit.values))
+fig.savefig(image_dir / "T1s_fit_eff.png", bbox_inches="tight")
 ```
 
-# Writeback
+# Save the fit
 
 ```python
-zt1.write_t1_curve_fit(combined_fit)
-```
-
-```python
-analysis = zt1.collect_t1_curve_result(
-    context=ctx,
-    calibration=cal,
-    data=data,
-    cap_probe=cap_probe,
-    qp_probe=qp_probe,
-    ind_probe=ind_probe,
-    combined_fit=combined_fit,
-    channel_analysis=channel_analysis,
-    figure_paths=figure_paths,
-)
-analysis.figure_paths
-```
-
-```python
-
+saved = {
+    "format": "zcu.t1-curve",
+    "version": 2,
+    "params": fit.values,
+    "stderr": fit.stderr,
+    "fixed": fit.fixed,
+}
+path = entry / "t1_curve" / f"{qubit}.json"
+path.parent.mkdir(exist_ok=True)
+path.write_text(json.dumps(saved, indent=2))
 ```
