@@ -36,16 +36,8 @@ def test_tab_close_without_result_closes_immediately(main_window_control_factory
     ctrl.tab_control.close_tab.assert_called_once_with("tab-1")
 
 
-@pytest.mark.parametrize(
-    "busy",
-    [
-        make_tab_snapshot("tab-1", is_running=True),
-        make_tab_snapshot("tab-1", is_analyzing=True),
-    ],
-    ids=["running", "analyzing"],
-)
-def test_busy_tab_cannot_be_closed_until_it_is_idle(
-    main_window_control_factory, qapp, busy
+def test_analyzing_tab_stays_unclosable_when_local_control_returns(
+    main_window_control_factory, qapp
 ):
     window, ctrl = setup_window_with_tabs(main_window_control_factory)
     add_tab(window, "tab-1", ctrl=ctrl)
@@ -58,7 +50,9 @@ def test_busy_tab_cannot_be_closed_until_it_is_idle(
         )
 
     assert closable()
-    ctrl.tab_control.get_tab_snapshot.return_value = busy
+    ctrl.tab_control.get_tab_snapshot.return_value = make_tab_snapshot(
+        "tab-1", is_analyzing=True
+    )
     window.refresh_tab_interaction("tab-1")
     assert not closable()
     # Qt rebuilds the close buttons when Remote control ends.

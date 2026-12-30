@@ -97,6 +97,9 @@ def test_run_stop_displays_returned_result_or_original_core_error(
         label="core terminal delivery",
     )
     assert driver.observe("Run").enabled
+    assert next(
+        w.enabled for w in driver.visible().widgets if w.tooltip == "Close Tab"
+    )
     driver.select_tab("Analysis")
     if fails:
         qt_until(lambda: bool(driver.dialogs()), label="core failure visible")

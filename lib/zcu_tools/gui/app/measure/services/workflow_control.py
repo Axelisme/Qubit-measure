@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 class WorkflowTabSnapshot:
     """tab_id is stable per open; name may repeat; run_id/token are absent before Start.
 
-    status is native acceptance, not submission. busy includes pending owner
+    status is WorkflowController.status, None until acceptance. busy includes pending owner
     delivery and Ask lease ownership. error is the last producer failure text,
     or None when no failure was delivered. pending_question is the detached
     answerable Ask envelope, or None outside a delivered unanswered Ask.
@@ -275,7 +275,7 @@ class WorkflowControlFacet:
         )
 
     def status(self, run_id: str) -> RunStatus | None:
-        """Read native state; None means this target is still pending acceptance."""
+        """Read WorkflowController.status; None means still pending acceptance."""
         return self._run_tab(run_id).run.status()
 
     def cancel(

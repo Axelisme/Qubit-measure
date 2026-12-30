@@ -283,7 +283,7 @@ class TabInteractionState:
 
     @property
     def is_busy(self) -> bool:
-        """True while the tab runs or analyzes and therefore cannot be closed."""
+        """True while the tab runs or analyzes: it is locked and cannot be closed."""
         return self.is_running or self.is_analyzing
 
 

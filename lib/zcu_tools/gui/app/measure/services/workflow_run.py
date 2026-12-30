@@ -100,7 +100,7 @@ class _Run[F: FormModel, C]:
     """Keep binding, producer ownership and cleanup together for one native run."""
 
     binding: TunablesHost[F, C]
-    phase: Literal["starting", "producing", "finishing", "terminal"] = "starting"
+    phase: Literal["starting", "producing", "settling", "terminal"] = "starting"
     stop: StopSignal = field(default_factory=StopSignal)
     token: int | None = None
     engine: Engine[C] | None = None
@@ -228,7 +228,7 @@ class WorkflowController[F: FormModel, C]:
         native tunables through its adapter and is responsible for their match;
         this generic Controller does not validate that conversion. Mismatched
         identity raises RunMismatch, accepted bindings raise RuntimeError.
-        Pending/active/finishing replacement raises InvalidRunState before
+        Pending/active/settling replacement raises InvalidRunState before
         mutation. An undeclared script raises ValueError synchronously. Engine
         validates native values on the worker. Admission, factory and submit
         errors propagate, restore the previous run and create no native files.
@@ -313,7 +313,7 @@ class WorkflowController[F: FormModel, C]:
             run.native_error = error
 
     def _finish(self, run: _Run[F, C], error: BackgroundError | None) -> None:
-        if run.phase in {"finishing", "terminal"}:
+        if run.phase in {"settling", "terminal"}:
             return
         status = None if run.engine is None else run.engine.status()
         if run.native_error is not None:
@@ -328,7 +328,7 @@ class WorkflowController[F: FormModel, C]:
             outcome = OperationOutcome("finished")
         if run.settle is None:
             raise RuntimeError("Terminal delivery requires Runner ownership")
-        run.phase = "finishing"
+        run.phase = "settling"
         run.settle(outcome)
         run.phase = "terminal"
         self._notify(status, error)
@@ -492,11 +492,12 @@ class WorkflowController[F: FormModel, C]:
                 if batch is None:
                     return run.binding.apply(actor=actor, local_errors=local_errors)
                 return run.binding.apply_external(batch, actor=actor)
+            except InvalidRunState as error:
+                self._record_native_failure(run, error)
+                # The Engine cannot tell an ended script from a released run.
+                raise InvalidRunState(
+                    error.action, _hosted_lifecycle(run, error.lifecycle)
+                ) from error
             except Exception as error:
                 self._record_native_failure(run, error)
-                if isinstance(error, InvalidRunState):
-                    # The Engine cannot tell an ended script from a released run.
-                    raise InvalidRunState(
-                        error.action, _hosted_lifecycle(run, error.lifecycle)
-                    ) from error
                 raise
