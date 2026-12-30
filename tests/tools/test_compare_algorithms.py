@@ -178,6 +178,7 @@ def library(tmp_path: Path) -> list[str]:
     ]
 
 
+@pytest.mark.requires_subprocess
 def test_command_compares_two_versions_and_shows_the_saved_run_again(
     library: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -210,6 +211,7 @@ def test_command_compares_two_versions_and_shows_the_saved_run_again(
     assert usage.value.code == 2 and out.read_bytes() == saved
 
 
+@pytest.mark.requires_subprocess
 def test_a_timed_out_process_is_replaced_for_the_next_family(
     library: list[str], tmp_path: Path
 ) -> None:
@@ -263,6 +265,8 @@ def test_bad_options_are_usage_errors(
     assert usage.value.code == 2 and not out.exists()
 
 
+@pytest.mark.requires_subprocess
+@pytest.mark.uses_wall_clock
 def test_killing_the_controller_leaves_no_process_and_a_readable_run(
     library: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
