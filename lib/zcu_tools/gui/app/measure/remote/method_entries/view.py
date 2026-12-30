@@ -58,16 +58,6 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             ),
         ),
     ),
-    method_entry(
-        "view.snapshot",
-        "view:h_view_snapshot",
-        MethodSpec(
-            5.0,
-            "Capture view state summary",
-            readonly=True,
-        ),
-        agent=AgentMethodPolicy(exposure="internal"),
-    ),
     # ADR-0068 / ADR-0070: Qt presents named windows; both methods require holder.
     method_entry(
         "view.open_dialog",

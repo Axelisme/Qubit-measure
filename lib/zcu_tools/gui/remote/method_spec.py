@@ -17,9 +17,7 @@ own handlers, which is assignable to this one.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from enum import Enum
-from typing import Self
+from dataclasses import dataclass
 
 from .param_spec import ParamSpec
 
@@ -28,75 +26,16 @@ from .param_spec import ParamSpec
 Handler = Callable[..., Mapping[str, object]]
 
 
-class McpExposure(str, Enum):
-    """How one wire method participates in generated MCP tool exposure."""
-
-    GENERATED = "generated"
-    INTERNAL = "internal"
-    OVERRIDE = "override"
-
-
-@dataclass(frozen=True)
-class McpMethodPolicy:
-    """Agent-facing MCP exposure policy for a wire method."""
-
-    exposure: McpExposure = McpExposure.GENERATED
-    override_tool_names: tuple[str, ...] = ()
-    reason: str = ""
-
-    @classmethod
-    def generated(cls) -> Self:
-        return cls()
-
-    @classmethod
-    def internal(cls, reason: str) -> Self:
-        return cls(exposure=McpExposure.INTERNAL, reason=reason)
-
-    @classmethod
-    def override(cls, *tool_names: str, reason: str) -> Self:
-        return cls(
-            exposure=McpExposure.OVERRIDE,
-            override_tool_names=tool_names,
-            reason=reason,
-        )
-
-    def __post_init__(self) -> None:
-        # tolerated: Untyped callers must supply an enum instance, not a matching raw string.
-        if not isinstance(self.exposure, McpExposure):  # pyright: ignore[reportUnnecessaryIsInstance]
-            raise TypeError(f"unknown MCP exposure policy: {self.exposure!r}")
-        if any(
-            # tolerated: Reject non-string names from untyped callers before checking emptiness.
-            not isinstance(name, str) or not name  # pyright: ignore[reportUnnecessaryIsInstance]
-            for name in self.override_tool_names
-        ):
-            raise ValueError("override MCP tool names must be non-empty strings")
-        if (
-            self.exposure in {McpExposure.GENERATED, McpExposure.INTERNAL}
-            and self.override_tool_names
-        ):
-            raise ValueError(
-                f"{self.exposure.value} MCP policy cannot declare override tools"
-            )
-        if self.exposure is McpExposure.OVERRIDE and not self.override_tool_names:
-            raise ValueError("override MCP policy requires at least one tool name")
-        if (
-            self.exposure in {McpExposure.INTERNAL, McpExposure.OVERRIDE}
-            and not self.reason
-        ):
-            raise ValueError(f"{self.exposure.value} MCP policy requires a reason")
-
-
 @dataclass(frozen=True)
 class MethodSpec:
     """Contract for one wire method, independent of its handler.
 
     ``timeout_seconds`` is the main-thread handler budget. ``params`` is the
     parameter contract used both for runtime validation (dispatch/service) and
-    MCP ``inputSchema`` generation. ``tool_name`` overrides the
-    derived ``<prefix>_<method>`` MCP tool name when non-empty. ``readonly``
-    explicitly exempts queries from application holder checks; it defaults to
-    False, including mixed read/command methods. Control management and catalog
-    are always callable, with their own command-specific admission rules.
+    the input schema published in ``rpc.catalog``. ``readonly`` explicitly
+    exempts queries from application holder checks; it defaults to False,
+    including mixed read/command methods. Control management and catalog are
+    always callable, with their own command-specific admission rules.
 
     ``off_main_thread`` runs the handler on the IO worker instead of the State
     owner thread, so it answers while the owner is busy (e.g. ``operation.await``
@@ -108,11 +47,9 @@ class MethodSpec:
     timeout_seconds: float
     description: str
     params: tuple[ParamSpec, ...] = ()
-    tool_name: str = ""
     off_main_thread: bool = False
     # Only explicitly read-only methods bypass application control authority.
     readonly: bool = False
-    mcp: McpMethodPolicy = field(default_factory=McpMethodPolicy.generated)
 
 
 @dataclass(frozen=True)

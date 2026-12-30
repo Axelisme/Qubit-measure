@@ -184,7 +184,7 @@ Run 不自動存資料。`tab.save_artifacts` 同步將保存報告投影成 [`S
 
 ## Named dialogs
 
-`view.open_dialog(name)` 開啟或聚焦對話框，最小化時恢復；可見後才回 `{name}`。`view.dialog_screenshot(name)` 只擷取可見的視窗，回 `{name, png_b64, bytes}`，不開窗、不動焦點、不寫檔。兩者都要 holder。名稱從 [`DialogName`](dialogs.py) 產生，與 Qt registry 和 `view.snapshot.open_dialogs` 共用。Snapshot 列出最小化視窗，但不能擷取該狀態。未知名稱回 `invalid_params`；沒有 Qt、開窗後不可見或擷取關閉／隱藏／最小化視窗時回 `precondition_failed`。見 [ADR-0068〈Measure 具名視窗〉](../../../../../../docs/adr/0068-remote-transport.md#measure-具名視窗)。
+`view.open_dialog(name)` 開啟或聚焦對話框，最小化時恢復；可見後才回 `{name}`。`view.dialog_screenshot(name)` 只擷取可見的視窗，回 `{name, png_b64, bytes}`，不開窗、不動焦點、不寫檔。兩者都要 holder。名稱從 [`DialogName`](dialogs.py) 產生，與 Qt registry 共用。未知名稱回 `invalid_params`；沒有 Qt、開窗後不可見或擷取關閉／隱藏／最小化視窗時回 `precondition_failed`。見 [ADR-0068〈Measure 具名視窗〉](../../../../../../docs/adr/0068-remote-transport.md#measure-具名視窗)。
 
 ## Shutdown receipt
 

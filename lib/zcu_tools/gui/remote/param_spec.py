@@ -10,7 +10,6 @@ validate them at runtime.
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from difflib import SequenceMatcher, get_close_matches
@@ -66,76 +65,6 @@ class JsonType(str, Enum):
     OBJECT = "object"
     JSON = "json"  # any JSON-serializable value
     ARRAY = "array"  # list container; schema items are ParamSpec-owned
-    NUMBER_PAIRS = "number_pairs"  # nonempty array of finite numeric pairs
-
-
-@dataclass(frozen=True)
-class NumberPairs:
-    """Owned tuple of finite numeric pairs decoded from a nonempty JSON list.
-
-    values contains (first, second) float pairs in caller-declared units.
-    Construction validates/coerces these immutable pairs. from_wire also accepts
-    an existing validated carrier for already-decoded command dispatch. Empty or
-    malformed data, bool, nonfinite numbers and overflow raise
-    RemoteError(INVALID_PARAMS), preserving conversion causes.
-    """
-
-    values: tuple[tuple[float, float], ...]
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "values", _owned_number_pairs(self.values))
-
-    @classmethod
-    def from_wire(cls, value: object) -> NumberPairs:
-        """Decode JSON list or retain validated carrier; INVALID_PARAMS rejects others."""
-        if isinstance(value, cls):
-            return value
-        if not isinstance(value, list) or not value:
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS, "number pairs must be a nonempty JSON list"
-            )
-        pairs: list[tuple[float, float]] = []
-        for pair in value:
-            if not isinstance(pair, list) or len(pair) != 2:
-                raise RemoteError(
-                    ErrorCode.INVALID_PARAMS,
-                    "each number pair must be a two-number JSON list",
-                )
-            pairs.append((_pair_number(pair[0]), _pair_number(pair[1])))
-        return cls(tuple(pairs))
-
-
-def _pair_number(value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "number pairs require numeric values"
-        )
-    try:
-        number = float(value)
-    except (OverflowError, ValueError) as exc:
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "number pairs require finite values"
-        ) from exc
-    if not math.isfinite(number):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "number pairs require finite values"
-        )
-    return number
-
-
-def _owned_number_pairs(value: object) -> tuple[tuple[float, float], ...]:
-    if not isinstance(value, tuple) or not value:
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "number pairs must be a nonempty tuple"
-        )
-    pairs: list[tuple[float, float]] = []
-    for pair in value:
-        if not isinstance(pair, tuple) or len(pair) != 2:
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS, "each number pair must have two values"
-            )
-        pairs.append((_pair_number(pair[0]), _pair_number(pair[1])))
-    return tuple(pairs)
 
 
 def _validate_string_enum(values: tuple[object, ...]) -> None:
@@ -153,9 +82,9 @@ class ParamSpec:
     requires the key. nullable admits explicit null as None when True; False
     keeps legacy null handling (required rejects, optional delivers default).
     Absent optional keys use default unless omit_when_missing is True.
-    description documents the input. mcp_hidden omits it only from MCP schemas.
+    description documents the input.
     enum restricts STRING membership. array_item_type declares ARRAY schema
-    items (string by default, number, or path_segment for names and indexes),
+    items (string by default, or path_segment for names and indexes),
     without changing handler validation.
     minimum/maximum declare inclusive numeric schema limits; None omits a limit.
     Domain handlers own range validation, including dependent ranges.
@@ -170,13 +99,10 @@ class ParamSpec:
     required: bool = True
     default: object = None
     description: str = ""
-    # When True, validate and pass this wire parameter to the handler as usual,
-    # but omit it from the agent-facing MCP inputSchema.
-    mcp_hidden: bool = False
     enum: tuple[str, ...] | None = None
     # ARRAY schema element kind, not element validation. Other kinds keep string.
     # Domain handlers still own element type, shape, finite values and reasons.
-    array_item_type: Literal["string", "number", "path_segment"] = "string"
+    array_item_type: Literal["string", "path_segment"] = "string"
     minimum: float | None = None
     maximum: float | None = None
     omit_when_missing: bool = False
@@ -185,8 +111,8 @@ class ParamSpec:
     def __post_init__(self) -> None:
         if self.omit_when_missing and (self.required or self.default is not None):
             raise ValueError("omit_when_missing requires optional with default=None")
-        if self.array_item_type not in ("string", "number", "path_segment"):
-            raise ValueError("array_item_type must be string, number, or path_segment")
+        if self.array_item_type not in ("string", "path_segment"):
+            raise ValueError("array_item_type must be string or path_segment")
         if self.json_type is not JsonType.ARRAY and self.array_item_type != "string":
             raise ValueError("array_item_type requires an ARRAY parameter")
         if self.enum is None:
@@ -306,8 +232,6 @@ def _coerce_supplied_value(spec: ParamSpec, value: object) -> object:
                 f"'{spec.name}' must be a list, got {type(value).__name__}",
             )
         return value
-    if jt is JsonType.NUMBER_PAIRS:
-        return NumberPairs.from_wire(value)
     if jt is JsonType.JSON:
         try:
             json.dumps(value)
@@ -425,17 +349,6 @@ def schema_property(spec: ParamSpec) -> SchemaProperty:
             prop["items"] = {"type": ["string", "integer"], "minimum": 0}
         else:
             prop["items"] = {"type": spec.array_item_type}
-    elif spec.json_type is JsonType.NUMBER_PAIRS:
-        prop.update(
-            type="array",
-            minItems=1,
-            items={
-                "type": "array",
-                "minItems": 2,
-                "maxItems": 2,
-                "items": {"type": "number"},
-            },
-        )
     elif spec.json_type is not JsonType.JSON:
         scalar_types: dict[JsonType, SchemaJsonType] = {
             JsonType.STRING: "string",
@@ -461,14 +374,9 @@ def schema_property(spec: ParamSpec) -> SchemaProperty:
 
 
 def build_input_schema(specs: tuple[ParamSpec, ...]) -> InputSchema:
-    """Render a method's ParamSpec tuple as a JSON-schema object.
-
-    ``mcp_hidden`` params are wire-only (mcp-filled) and excluded from the
-    agent-facing schema.
-    """
-    visible = tuple(spec for spec in specs if not spec.mcp_hidden)
-    properties = {spec.name: schema_property(spec) for spec in visible}
-    required = [spec.name for spec in visible if spec.required]
+    """Render a method's ParamSpec tuple as a JSON-schema object."""
+    properties = {spec.name: schema_property(spec) for spec in specs}
+    required = [spec.name for spec in specs if spec.required]
     schema: InputSchema = {"type": "object", "properties": properties}
     if required:
         schema["required"] = required

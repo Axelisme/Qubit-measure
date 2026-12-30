@@ -47,7 +47,6 @@ def test_active_point_label_and_real_window_follow_published_target_not_aliases(
             label.objectName() == "current_point" and label.text() == point
             for label in labels
         )
-        assert application.result("view.snapshot", {}) == snapshot
         assert (
             application.result("tab.list_all", {})["active_tab_id"]
             == snapshot["active_tab_id"]

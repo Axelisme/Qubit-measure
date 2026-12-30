@@ -722,7 +722,7 @@ class Controller:
         )
 
     def resources_versions(self) -> dict[str, int]:
-        """Full resource-version snapshot (the resources.versions RPC payload)."""
+        """Full resource-version snapshot, keyed by resource."""
         return self._state.version.snapshot()
 
     # ------------------------------------------------------------------

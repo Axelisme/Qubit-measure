@@ -208,8 +208,6 @@ class LoopbackGui:
             }
         elif method == "rpc.catalog":
             result = {"methods": self._catalog["methods"]}
-        elif method == "resources.versions":
-            result = {"versions": {}}
         elif method == "operation.active":
             result = {"operations": [{"op": 1, "tab": None, "kind": "device"}]}
         elif method == "operation.await":
@@ -371,7 +369,6 @@ def overview_rpc(method: str, params: dict[str, Any]) -> dict[str, Any]:
         "device.list": {"devices": []},
         "predictor.info": {"loaded": False},
         "operation.active": {"operations": []},
-        "view.snapshot": {"active_tab_id": None},
     }
     return replies[method]
 

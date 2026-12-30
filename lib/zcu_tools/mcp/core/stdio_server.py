@@ -1,4 +1,4 @@
-"""MCP stdio server: tool generation from method specs and the JSON-RPC loop.
+"""MCP stdio server: the tool table types and the JSON-RPC loop.
 
 Every MCP server in this repo speaks the same stdio protocol to its host
 (Claude / Gemini / VS Code). This module owns that protocol and the generic tool
@@ -7,8 +7,6 @@ surface, independent of any GUI connection:
   - :class:`McpServerConfig` carries the tool prefix, display name, and
     instructions. In-process servers need only this; GUI bridges
     extend it with launch knobs in :mod:`zcu_tools.mcp.core.bridge`.
-  - ``coerce_arg`` / ``make_forwarder`` / ``generate_tools`` build one MCP tool per
-    wire method spec; ``assemble_tools`` merges hand-written overrides.
   - ``build_initialize_result`` / ``run_stdio_loop`` run the MCP stdio protocol
     until stdin closes. Calls start in arrival order on the main thread; a call
     that returns ``DeferredReply`` finishes on its own thread.
@@ -28,128 +26,27 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, TextIO
 
-from zcu_tools.gui.remote.param_spec import JsonType, build_input_schema
 from zcu_tools.mcp.core.reply import DeferredReply, ToolReply
 from zcu_tools.mcp.core.rpc import GuiInvocationError
 
-_GENERATED_RPC_TRANSPORT_SLACK_SECONDS = 1.0
-
-# The type of a generated/override MCP tool entry.
+# The type of one MCP tool entry.
 Tool = dict[str, Any]
 ToolTable = dict[str, Tool]
-# Issue one GUI RPC and return the result dict, or raise on error.
-SendFn = Callable[..., dict[str, Any]]
 # Finish one deferred tool call: block until its reply is ready, then encode it.
 type _WaitingCall = Callable[[], dict[str, Any] | _WaitingCall]
 
 
 @dataclass(frozen=True)
 class McpServerConfig:
-    """The minimal config the stdio loop + tool generation need.
+    """The minimal config every MCP server needs.
 
-    ``tool_prefix`` is prepended to generated tool names; Measure leaves it
-    empty. :class:`MCPBridgeConfig` adds GUI launch fields.
+    ``tool_prefix`` precedes the tool names that bridge messages mention;
+    Measure leaves it empty. :class:`MCPBridgeConfig` adds GUI launch fields.
     """
 
     tool_prefix: str
     server_display_name: str
     server_instructions: str
-
-
-# ---------------------------------------------------------------------------
-# Tool generation from a method-spec table (the wire SSOT)
-# ---------------------------------------------------------------------------
-
-
-# GUI admission owns scalar validation; forwarding retains original JSON types.
-def coerce_arg(value: Any, json_type: JsonType) -> object:
-    """Preserve decoded JSON types for GUI-owned primitive validation.
-
-    ARRAY must be a list and is detached; all other values pass through, including
-    invalid scalar types. The GUI rejects them rather than accepting a lossy MCP
-    conversion (for example bool to integer identity or string to boolean).
-    """
-    if value is None:
-        return None
-    if json_type is JsonType.ARRAY:
-        # param_spec.validate_params enforces this on the wire path, but the
-        # forwarder calls coerce_arg directly, so the list guard lives here too.
-        if not isinstance(value, list):
-            raise TypeError(
-                f"expected list for ARRAY param, got {type(value).__name__!r}"
-            )
-        return list(value)
-    return value
-
-
-def generated_rpc_timeout_seconds(spec: Any) -> float:
-    """Transport ceiling for generated tools: handler budget plus wire slack."""
-
-    return float(spec.timeout_seconds) + _GENERATED_RPC_TRANSPORT_SLACK_SECONDS
-
-
-def make_forwarder(method: str, spec, send_fn: SendFn):
-    """Build an MCP forwarder that projects arguments into RPC params per spec.
-
-    ``send_fn`` issues the RPC through the app's error-raising bridge wrapper.
-    Parameter defaults and primitive validation remain with the GUI owner;
-    forwarded scalar values are not normalized to another JSON type.
-    """
-    rpc_timeout = generated_rpc_timeout_seconds(spec)
-
-    def _forwarder(arguments: dict[str, Any]) -> dict[str, Any]:
-        rpc_params: dict[str, Any] = {}
-        for p in spec.params:
-            if p.required:
-                if p.name not in arguments or arguments[p.name] is None:
-                    raise ValueError(f"missing {p.name!r}")
-                rpc_params[p.name] = coerce_arg(arguments[p.name], p.json_type)
-            elif arguments.get(p.name) is not None:
-                rpc_params[p.name] = coerce_arg(arguments[p.name], p.json_type)
-        return send_fn(method, rpc_params, timeout_seconds=rpc_timeout)
-
-    return _forwarder
-
-
-def generate_tools(
-    config: McpServerConfig,
-    method_specs: dict[str, Any],
-    non_generated: frozenset[str],
-    send_fn: SendFn,
-) -> ToolTable:
-    """Generate one MCP tool per method spec (skipping ``non_generated``).
-
-    The spec description becomes the agent-facing tool description verbatim.
-    Raises ``ValueError`` when a generated method has a blank description.
-    """
-    out: ToolTable = {}
-    for method, spec in method_specs.items():
-        if method in non_generated:
-            continue
-        tool_name = spec.tool_name or config.tool_prefix + method.replace(".", "_")
-        if not spec.description.strip():
-            raise ValueError(
-                f"generated MCP tool {tool_name!r} for {method!r} has no description"
-            )
-        out[tool_name] = {
-            "handler": make_forwarder(method, spec, send_fn),
-            "description": spec.description,
-            "inputSchema": build_input_schema(spec.params),
-        }
-    return out
-
-
-def assemble_tools(
-    generated: ToolTable, overrides: ToolTable, override_names: frozenset[str]
-) -> ToolTable:
-    """Merge generated + selected override tools; fail-fast on name collision."""
-    selected = {
-        name: spec for name, spec in overrides.items() if name in override_names
-    }
-    collisions = set(generated) & set(selected)
-    if collisions:
-        raise RuntimeError(f"override/generated tool collision: {sorted(collisions)}")
-    return {**generated, **selected}
 
 
 # ---------------------------------------------------------------------------
@@ -471,15 +368,9 @@ def _tool_error_text(name: str | None, exc: Exception) -> str:
 
 __all__ = [
     "McpServerConfig",
-    "SendFn",
     "StdioLoopHooks",
     "Tool",
     "ToolTable",
-    "assemble_tools",
     "build_initialize_result",
-    "coerce_arg",
-    "generate_tools",
-    "generated_rpc_timeout_seconds",
-    "make_forwarder",
     "run_stdio_loop",
 ]

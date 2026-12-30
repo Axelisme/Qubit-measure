@@ -1,4 +1,4 @@
-"""Regression tests for ARRAY params in generate_tools / param_spec.
+"""Regression tests for ARRAY params in param_spec.
 
 Root cause: J.JSON emits no "type" key in the MCP inputSchema, so MCP clients
 stringify the whole array.  J.ARRAY must emit {"type": "array", "items":
@@ -6,14 +6,12 @@ stringify the whole array.  J.ARRAY must emit {"type": "array", "items":
 
 Two invariants pinned here:
   1. build_input_schema emits {"type": "array"} for ARRAY params.
-  2. A generate_tools forwarder passes a multi-element list through to the
-     handler intact (no char-split).
+  2. validate_params rejects a stringified array instead of splitting it.
 """
 
 from __future__ import annotations
 
 import pytest
-from zcu_tools.gui.remote.method_spec import MethodSpec
 from zcu_tools.gui.remote.param_spec import (
     JsonType,
     ParamSpec,
@@ -61,42 +59,11 @@ def test_build_input_schema_marks_array_param():
 
 
 # ---------------------------------------------------------------------------
-# Invariant 2: generate_tools forwarder passes list through intact
+# Invariant 2: a stringified array is rejected
 # ---------------------------------------------------------------------------
 
 
-def test_forwarder_passes_list_intact():
-    """A multi-element list sent to a ARRAY-typed forwarder must reach the
-    handler as-is — no char-split, no stringify."""
-    from zcu_tools.mcp.core.stdio_server import make_forwarder
-
-    received: list[tuple[object, float]] = []
-
-    def _send(
-        method: str, params: dict[str, object], *, timeout_seconds: float
-    ) -> dict[str, object]:
-        received.append((params.get("paths"), timeout_seconds))
-        return {"ok": True}
-
-    spec = MethodSpec(
-        5.0,
-        "dummy",
-        params=(
-            ParamSpec("paths", JsonType.ARRAY),
-            ParamSpec("mode", JsonType.STRING, required=False, default="write"),
-        ),
-    )
-    forwarder = make_forwarder("claim", spec, _send)
-
-    paths = ["lib/foo", "lib/bar", "lib/baz"]
-    forwarder({"paths": paths})
-
-    assert len(received) == 1
-    assert received[0][0] == paths, f"expected {paths!r}, got {received[0][0]!r}"
-    assert received[0][1] == pytest.approx(6.0)
-
-
-def test_forwarder_does_not_char_split_serialised_array_string():
+def test_array_param_rejects_a_stringified_array():
     """If MCP somehow sends a stringified array (the pre-fix failure mode),
     validate_params with ARRAY must reject it, not silently char-split."""
     specs = (ParamSpec("paths", JsonType.ARRAY),)

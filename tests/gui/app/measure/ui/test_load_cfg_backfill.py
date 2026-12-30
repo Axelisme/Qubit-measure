@@ -23,11 +23,7 @@ from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui.app.measure._load_support import write_native_file
 from tests.gui.app.measure._native_save_support import SavingAdapter
 from tests.gui.app.measure._reload_fakes import Loader
-from tests.gui.app.measure.remote._helpers import (
-    call,
-    mcp_client,
-    open_client,
-)
+from tests.gui.app.measure.remote._helpers import mcp_client
 from tests.gui.app.measure.ui._qt_interactions import modal_action
 
 
@@ -170,10 +166,7 @@ def test_failed_mcp_load_restores_non_neighbor_visible_tab(
             )
         assert tuple(ctrl.tab_control.list_tab_ids()) == old_tabs
         assert state.active_tab_id == focused
-        with open_client(port) as sock:
-            snapshot = call(sock, "view.snapshot", {})
-            assert snapshot["ok"], snapshot
-            assert snapshot["result"]["active_tab_id"] == focused
+        assert window.get_view_snapshot()["active_tab_id"] == focused
         assert tabs.currentIndex() == 0
     finally:
         bridge.disconnect()
