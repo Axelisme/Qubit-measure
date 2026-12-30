@@ -64,7 +64,6 @@ def test_main_rejects_ambiguous_or_nonfinite_override_values_before_registration
         ("parent_before_child", "Overlapping override"),
         ("child_before_parent", "Overlapping override"),
         ("invalid_override", "overrides.0.path"),
-        ("blank_exclusion", "ftf_exclusion"),
         ("missing_metric", "scenes.0.metric"),
         ("unknown_selector", "unknown scene ID or adapter family"),
         ("duplicate_selector", "duplicate selector"),
@@ -99,8 +98,6 @@ def test_invalid_manifest_or_selector_fails_before_registration(
         )
     elif issue == "invalid_override":
         scene["overrides"] = [override | {"path": ["tones", -1]}]
-    elif issue == "blank_exclusion":
-        scene["ftf_exclusion"] = " "
     elif issue == "missing_metric":
         del scene["metric"]
     _write_scenes(

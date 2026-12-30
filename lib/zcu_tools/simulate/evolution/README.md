@@ -8,7 +8,7 @@
 | 查一段的候選與拒收 | [選路查詢](#dispatch-inspection)、[選路圖](#decision-graph)、[family 適用域](#kernel-summary) |
 | 核對實際執行 | [路由 telemetry](#routing-telemetry)、[Engine capture](#engine-capture)、[存檔](#capture-persistence) |
 | 重建凍結輸入或讀參考解 | [凍結數值與參考解](#frozen-numeric-inputs-and-references) |
-| 查過去的比較或重測 | [歷史工作負載](#recorded-real-workload-evidence)、[重測單一場景](../../../../tools/simulation-benchmark.md#single-scenario-remeasurement)、[成對計時](../../../../tools/simulation-benchmark.md#paired-engine-benchmark) |
+| 查過去的比較或重測 | [歷史工作負載](#recorded-real-workload-evidence)、[比較算法和版本](../../../../tools/simulation-benchmark.md#比較算法和版本) |
 | 新增或修理 family | [Kernel 維護入口](kernels/README.md)，按選路、放行、接縫和準備壽命查找 |
 
 [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md) 定義公開邊界、選路、guard 與演化改動准入。[ADR-0096](../../../../docs/adr/0096-simulation-validation.md) 定義驗證、family 去留與場景庫。

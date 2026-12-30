@@ -333,45 +333,18 @@ def test_prefix_adopters_reuse_representative_across_batches_but_not_evolves(
     assert batches[2]["prefix_adoptions"] == []
 
 
-@pytest.mark.parametrize(
-    ("options", "differences"),
-    [
-        ([], []),
-        (["--budget", "0.000001", "--families", "null"], []),
-        (["--budget", "0.000002"], ["budget"]),
-        (["--families", '["direct"]'], ["families"]),
-        (["--families", "[]"], ["families"]),
-        (["--source-identity", "another-source"], ["source_identity"]),
-        (["--segment-numeric-version", "new-version"], ["segment_numeric_version"]),
-        (["--frozen-physical-version", "2"], ["frozen_physical_version"]),
-    ],
-)
-def test_condition_comparison_labels_differences_without_replacing_recorded_routes(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    metadata: CaptureMetadata,
-    options: list[str],
-    differences: list[str],
+def test_recorded_conditions_and_routes_are_shown_and_the_capture_is_untouched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], metadata: CaptureMetadata
 ) -> None:
     capture = tmp_path / "capture-conditions.json.gz"
     write_capture(capture, metadata)
     before = capture.read_bytes()
-    assert (
-        inspector.main(
-            [
-                str(capture),
-                "--telemetry-directory",
-                str(tmp_path),
-                *options,
-            ]
-        )
-        == 0
-    )
+    assert inspector.main([str(capture), "--telemetry-directory", str(tmp_path)]) == 0
     batch = json.loads(capsys.readouterr().out)["captures"][0]["batches"][0]
-    assert batch["condition_differences"] == differences
-    assert batch["evaluation_status"]
-    assert batch["routes_status"]
     assert batch["budget"] == 1e-6
     assert batch["families"] is None
+    assert batch["source_identity"] == "synthetic-source"
+    assert batch["segment_numeric_version"] == "recorded-version"
+    assert batch["frozen_physical_version"] == 1
     assert batch["routes"] == metadata["routes"]
     assert capture.read_bytes() == before

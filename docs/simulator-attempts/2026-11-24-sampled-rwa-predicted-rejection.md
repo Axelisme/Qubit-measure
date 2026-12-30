@@ -40,11 +40,13 @@ superseded_by: null
 
 ### 重建正例
 
-1. 以量測版 `234bf075f` 的 [`tools/family_pareto_scenarios.py`](../../tools/family_pareto_scenarios.py) 為準。複製 `FTF_MODEL`，把 `numerics.truncation.retained_levels` 從 32 設為 24，保留 `numerics.seed=123`。僅在建輸入期間，用副本替代該模組的 `FTF_MODEL`。
+這個場景的產生器已在 2026-12-30 刪除，現行程式無法重建它。以下是當時的做法。
+
+1. 以量測版 `234bf075f` 的 `tools/family_pareto_scenarios.py` 為準。複製 `FTF_MODEL`，把 `numerics.truncation.retained_levels` 從 32 設為 24，保留 `numerics.seed=123`。僅在建輸入期間，用副本替代該模組的 `FTF_MODEL`。
 2. 以 `simultaneous_drive_input().build()` 建立 source 和 batch。產生器停用 drift，設 `time_scale=0`，用同步 F1/F2 Gaussian 脈衝與共用 gain 掃描。保留原來的 24 點，gain 由 0.01 到 0.1。確認 source 的密度矩陣維度和 batch 點數都是 24。
 3. 用 `Engine(1, backend="cpu")` 對這一個 batch 呼叫一次 `evolve`，傳 `budget=1e-3` 和 `telemetry=True`。不要傳 family allowlist。讀 `result.paths.routing["multitone_rwa"].rows` 確認實際採用的 logical rows。若要核對群與 spot 判決，在同一次 evolve 傳 `capture=CaptureBuffer()` 並保留 buffer，從 [capture 的 `sampled_rwa_admissions`](../../lib/zcu_tools/simulate/evolution/README.md#engine-capture) 查 `accepted`，不另跑探針。這次一個 spot 通過，路由選了 24 個 RWA logical rows。
 
-這是從 tracked 產生器重建的正例，不是[歷史 ABBA 輸入](2026-11-18-sampled-multitone-rwa-admission.md#實測)的逐位重播，也沒有量 ABBA 的 before/after。
+這是從當時的 tracked 產生器重建的正例，不是[歷史 ABBA 輸入](2026-11-18-sampled-multitone-rwa-admission.md#實測)的逐位重播，也沒有量 ABBA 的 before/after。
 
 ## 為何採用或否決
 

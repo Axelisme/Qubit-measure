@@ -7,30 +7,38 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from pydantic import Field, StrictFloat, TypeAdapter
+from pydantic import Field, StrictFloat, StringConstraints, TypeAdapter
 
-# ADR-0078: simulator speed targets in seconds per Run or per point.
+# ADR-0096: simulator speed targets in seconds per Run or per point.
 _SHOTS_TARGET_S = 180.0
 _POINT_TARGET_S = 0.1
 
 
-type MetricKind = Literal["shots", "scan", "evaluation"]
+type MetricKind = Literal["shots", "scan"]
 
 
 class PlannedScene(TypedDict):
     """Exact adapter and journal location for one planned scene."""
 
     adapter: str
-    directory: str
+    # A resumed batch deletes unfinished case directories, so accept no other path.
+    directory: Annotated[str, StringConstraints(pattern=r"^cases/\d+$")]
     metric_kind: MetricKind
 
 
 class BatchPlan(TypedDict):
-    """Revision, input identities and planned scene journals."""
+    """Everything a batch needs to finish: revision, inputs, settings and scenes.
 
-    format_version: Literal[4]
+    inputs maps each input file, relative to the data directory, to its SHA-256.
+    workers is the parallel FTF workers per experiment. row_timeout_s is the
+    deadline in seconds from each Run dispatch.
+    """
+
+    format_version: Literal[5]
     commit: str
     inputs: dict[str, str]
+    workers: int
+    row_timeout_s: float
     manifest_scenes: int
     scenes: dict[str, PlannedScene]
 
@@ -48,7 +56,6 @@ type RowStatus = Literal[
     "missing_breakdown",
     "missing_defaults",
     "missing_adapter",
-    "not_runnable",
     "not_run",
     "incomplete",
     "timeout",
@@ -56,20 +63,12 @@ type RowStatus = Literal[
 ]
 
 
-class ExtrapolationFactors(TypedDict):
-    """Full-to-measured workload ratios and full point count, if applicable."""
-
-    axis_scale: Annotated[float, Field(ge=1, allow_inf_nan=False)]
-    rounds_scale: Annotated[float, Field(ge=1, allow_inf_nan=False)]
-    point_count: Annotated[int, Field(strict=True, ge=0)] | None
-
-
 class Row(TypedDict):
     """One report row and its measured or unavailable Run facts.
 
     scene_id identifies the workload; adapter records its exact experiment key.
-    case_directory is relative to the output (or absolute for retained evidence),
-    or None when there are no case artifacts. Timestamps are UTC ISO-8601 strings;
+    case_directory is relative to the output, or None when there are no case
+    artifacts. Timestamps are UTC ISO-8601 strings;
     wall_s is exact measured seconds, and wall_s_lower_bound is used instead for
     timed-out Runs. An incomplete row has only the pre-dispatch started_at and
     neither duration. Breakdown is complete, partial, missing, or None if not
@@ -79,19 +78,15 @@ class Row(TypedDict):
     sum of the five stages for a complete Run breakdown. For an incomplete
     breakdown, core_s_lower_bound sums only acquires with all stages measured
     and their matched deferred work, or is None if none qualify. point_count
-    holds the number of acquired evaluations or Result grid points, or None
-    when no per-point denominator is available. rejected_evaluations did not
-    acquire; unreached_evaluations were not visited. Both are None when unknown
-    or inapplicable. extrapolation records the separate workload ratios only
-    for complete measured core durations with a declared reduction.
-    workload_issue explains why the denominator could not be established.
+    holds the number of Result grid points, or None for a shots Run or a Run
+    without a Result.
     Status distinguishes complete, missing
     data/defaults, unsupported, failed, timed-out and uncompleted rows. Reason
     explains an exclusion, unresolved defaults or a failure, when applicable.
     failure_record is present on failed Runs and names the diagnostic relative
     to case_directory. cold_start is true
     for the first dispatch in its process, false for later Runs and None for
-    unstarted rows. reused is true when this batch retained another batch's row.
+    unstarted rows. A resumed batch has one such row per process.
     """
 
     scene_id: str
@@ -111,16 +106,11 @@ class Row(TypedDict):
     core_s: StrictFloat | None
     core_s_lower_bound: StrictFloat | None
     point_count: Annotated[int, Field(strict=True, ge=0)] | None
-    rejected_evaluations: Annotated[int, Field(strict=True, ge=0)] | None
-    unreached_evaluations: Annotated[int, Field(strict=True, ge=0)] | None
-    extrapolation: ExtrapolationFactors | None
-    workload_issue: str | None
     remainder_s: float | None
     status: RowStatus
     reason: str | None
     failure_record: NotRequired[str]
     cold_start: bool | None
-    reused: bool
 
 
 type CoreJudgement = Literal[
@@ -129,19 +119,11 @@ type CoreJudgement = Literal[
 
 
 class ReportRow(Row):
-    """Journal facts with measured and extrapolated speeds and verdicts.
-
-    The measured metric uses 180 s per shots Run or 0.1 s per point. Extrapolated
-    values are separate; each is None when there is no complete estimate.
-    """
+    """Journal facts with the speed verdict: 180 s per shots Run or 0.1 s per point."""
 
     metric_kind: MetricKind
     core_s_per_point: float | None
     core_judgement: CoreJudgement
-    extrapolated_point_count: int | None
-    extrapolated_core_s: float | None
-    extrapolated_core_s_per_point: float | None
-    extrapolated_core_judgement: CoreJudgement | None
 
 
 def new_row(
@@ -170,15 +152,10 @@ def new_row(
         "core_s": None,
         "core_s_lower_bound": None,
         "point_count": None,
-        "rejected_evaluations": None,
-        "unreached_evaluations": None,
-        "extrapolation": None,
-        "workload_issue": None,
         "remainder_s": None,
         "status": status,
         "reason": reason,
         "cold_start": None,
-        "reused": False,
     }
 
 
@@ -210,7 +187,6 @@ def _summary_row(row: ReportRow) -> str:
         "missing_breakdown": "分項缺",
         "missing_defaults": "推不出預設",
         "missing_adapter": "missing_adapter",
-        "not_runnable": "FTF 不能跑",
         "not_run": "not_run",
         "incomplete": "incomplete",
         "timeout": "timeout",
@@ -226,26 +202,12 @@ def _summary_row(row: ReportRow) -> str:
     wall = _seconds(row["wall_s"])
     if lower_bound is not None:
         wall = f">{lower_bound}"
-    source = (
-        ", ".join(
-            note
-            for note, applies in (
-                ("cold start", row["cold_start"]),
-                ("reused", row["reused"]),
-            )
-            if applies
-        )
-        or "—"
-    )
+    source = "cold start" if row["cold_start"] else "—"
     points = _count(row["point_count"])
     return (
         f"| {row['scene_id']} | {row['adapter']} | {wall} | {stages} | {core} | "
         f"{remainder} | {acquires} | {status} | {source} | {row['metric_kind']} | "
-        f"{points} | {_seconds(row['core_s_per_point'])} | {row['core_judgement']} | "
-        f"{_count(row['rejected_evaluations'])} | {_count(row['unreached_evaluations'])} | "
-        f"{_count(row['extrapolated_point_count'])} | {_seconds(row['extrapolated_core_s'])} | "
-        f"{_seconds(row['extrapolated_core_s_per_point'])} | {row['extrapolated_core_judgement'] or '—'} | "
-        f"{row['workload_issue'] or '—'} |\n"
+        f"{points} | {_seconds(row['core_s_per_point'])} | {row['core_judgement']} |\n"
     )
 
 
@@ -263,35 +225,18 @@ def _report_row(row: Row, metric_kind: MetricKind) -> ReportRow:
     core, bound = row["core_s"], row["core_s_lower_bound"]
     points = row["point_count"]
     average = core / points if core is not None and points else None
-    projected_core = projected_average = projected_points = None
-    if (factors := row["extrapolation"]) is not None and core is not None:
-        projected_core = core * factors["axis_scale"] * factors["rounds_scale"]
-        projected_points = factors["point_count"]
-        if average is not None:
-            # More outer-axis points add total work, not work per point.
-            projected_average = average * factors["rounds_scale"]
 
-    # ADR-0078: apply the same metric to measured and extrapolated core time.
+    # ADR-0096: a shots Run is judged as a whole, a scan per grid point.
     if metric_kind == "shots":
-        measured, measured_bound, projected = core, bound, projected_core
-        target = _SHOTS_TARGET_S
+        measured, measured_bound, target = core, bound, _SHOTS_TARGET_S
     else:
-        measured, projected = average, projected_average
+        measured, target = average, _POINT_TARGET_S
         measured_bound = bound / points if bound is not None and points else None
-        target = _POINT_TARGET_S
     return {
         **row,
         "metric_kind": metric_kind,
         "core_s_per_point": average,
         "core_judgement": _core_judgement(measured, measured_bound, target),
-        "extrapolated_point_count": projected_points,
-        "extrapolated_core_s": projected_core,
-        "extrapolated_core_s_per_point": projected_average,
-        "extrapolated_core_judgement": (
-            _core_judgement(projected, None, target)
-            if projected_core is not None
-            else None
-        ),
     }
 
 
@@ -318,8 +263,8 @@ def _write_report(
         f"Coverage: {resolved}/{len(rows)} selected scenes resolved; "
         f"{plan['manifest_scenes']} manifest scenes.\n\n"
         + _run_summary(rows)
-        + "| Scene | Adapter | Run (s) | Compile (s) | Model (s) | Evolve (s) | Readout (s) | Materialize (s) | Measured core (s) | Remainder (s) | Acquires | Status | Source | Metric | Points | Measured core (s/point) | Measured judgement | Rejected evaluations | Unreached evaluations | Extrapolated points | Extrapolated core (s) | Extrapolated core (s/point) | Extrapolated judgement | Workload issue |\n"
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |\n"
+        + "| Scene | Adapter | Run (s) | Compile (s) | Model (s) | Evolve (s) | Readout (s) | Materialize (s) | Measured core (s) | Remainder (s) | Acquires | Status | Source | Metric | Points | Measured core (s/point) | Measured judgement |\n"
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | ---: | --- |\n"
         + "".join(map(_summary_row, reported))
         + _core_summary(reported)
         + _failure_list(rows),
@@ -392,7 +337,7 @@ def read_plan(output: Path) -> BatchPlan:
     document = json.loads(raw)
     if isinstance(document, dict) and (
         ("format_version" not in document and "cases" in document)
-        or document.get("format_version") in (2, 3)
+        or document.get("format_version") in (2, 3, 4)
     ):
         commit = document.get("commit")
         original = f" ({commit})" if isinstance(commit, str) else ""
@@ -422,41 +367,28 @@ def _read_row(location: Path, scene_id: str, adapter: str) -> Row | None:
     return row
 
 
-class JournalUsageError(ValueError):
-    """The supplied arguments cannot recover or reuse a wall-time journal."""
+def batch_changes(batch: BatchPlan, current: BatchPlan) -> list[str]:
+    """Name what differs between two plans: the commit, then each input file."""
+    changes: list[str] = []
+    if batch["commit"] != current["commit"]:
+        changes.append(f"commit (batch {batch['commit']}, now {current['commit']})")
+    # A file that only one side has differs too.
+    files = batch["inputs"].items() ^ current["inputs"].items()
+    return changes + sorted({name for name, _ in files})
 
 
-def reusable_rows(
-    source: Path, plan: BatchPlan, available: dict[str, str]
-) -> dict[str, Row]:
-    """Read resolved rows from the source batch for the new plan.
+def unresolved_scenes(output: Path, plan: BatchPlan) -> list[str]:
+    """List the planned scenes that still need a Run, in batch order.
 
-    The source and plan must have the same commit and input hashes, or raise
-    JournalUsageError. Missing or malformed journal data propagate errors.
-    Supply available as the mapping from current scene IDs to their exact
-    registered adapter keys. Silently skip rows whose scene is absent from
-    that mapping or whose adapter differs. Paths in retained rows refer to
-    the original artifacts.
+    That is a scene never started, stopped halfway or without its adapter.
+    Malformed journal data propagate.
     """
-    previous = read_plan(source)
-    if previous["commit"] != plan["commit"]:
-        raise JournalUsageError(
-            "resume source commit differs from the current Git HEAD"
-        )
-    if previous["inputs"] != plan["inputs"]:
-        raise JournalUsageError(
-            "resume source input SHA-256 differs from the current inputs"
-        )
-    rows: dict[str, Row] = {}
-    for scene_id, scene in previous["scenes"].items():
-        adapter = scene["adapter"]
-        row = _read_row(source / scene["directory"], scene_id, adapter)
-        if row is not None and _resolved(row) and available.get(scene_id) == adapter:
-            if (artifact := row["case_directory"]) is not None:
-                row["case_directory"] = (source.resolve() / artifact).as_posix()
-            row["reused"] = True
-            rows[scene_id] = row
-    return rows
+    pending = []
+    for scene_id, scene in plan["scenes"].items():
+        row = _read_row(output / scene["directory"], scene_id, scene["adapter"])
+        if row is None or not _resolved(row):
+            pending.append(scene_id)
+    return pending
 
 
 def _resolved(row: Row) -> bool:

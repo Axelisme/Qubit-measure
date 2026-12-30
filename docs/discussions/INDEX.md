@@ -114,7 +114,7 @@
 
 - 2026-11-16 [樣本允許零秒，成對比值要求正總和](2026-11-16-measurement-sample-durations.md)：值域取捨。樣本保留有限非負秒數；成對統計另驗兩側總和為正。
 
-- 2026-11-16 [成對 Engine 計時的 process、身份與統計](2026-11-16-paired-engine-timing.md)：跨 process 計時。當時 warm 保留 child，first／cold 每筆新開；校準兩側、兩鐘後才共同開 telemetry。
+- 2026-11-16 [成對 Engine 計時的 process、身份與統計](2026-11-16-paired-engine-timing.md)：跨 process 計時。當時 warm 保留 child，first／cold 每筆新開；校準兩側、兩鐘後才共同開 telemetry。2026-12-30 工具刪除，由單一比較命令接替。
 
 - 2026-11-16 [共用模擬器計時與 reference 必填](2026-11-16-shared-simulator-measurement.md)：計時歸屬。當時量表共用了 session 與時計管理，但保留 reference 檢查、結果與摘要。
 
@@ -154,7 +154,7 @@
 
 - 2026-11-13 [Family 支配以最終精度合格為前提](2026-11-13-family-dominance-within-tolerance.md)：取捨。合格者只比耗時；刪除前須有同型態長序列證據並經使用者確認。
 
-- 2026-11-14 [Family 量表的單場景重量與摘要](2026-11-14-family-pareto-remeasurement.md)：資料入庫。參考解與完整結果留在共用本機儲存，每場景的一次量測摘要入庫；原單命令凍結流程後改為整批 cache-only。
+- 2026-11-14 [Family 量表的單場景重量與摘要](2026-11-14-family-pareto-remeasurement.md)：資料入庫。參考解與完整結果留在共用本機儲存，每場景的一次量測摘要入庫；原單命令凍結流程後改為整批 cache-only。2026-12-30 起摘要不再入庫。
 
 - 2026-10-13 [FTF 模擬量測環境與 preset 的早期選項（已取代）](2026-10-13-simulation-environment-ftf-preset.md)：原型。Conditional Ramsey 的 I/Q 支持繼續設計 FTF preset；環境組裝由 [ADR-0097](../adr/0097-simulation-environment.md) 承接，現行支援判準見 [ADR-0086](../adr/0086-simulator-charter.md)，各機制限制見[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)。
 - 2026-10-15 [離線建庫與插值重用（已取代）](2026-10-15-offline-propagator-library.md)：重用。原擬離線建檔、runtime 載入插值，後改為 runtime 按需建立含耗散的分段傳播子。

@@ -8,11 +8,11 @@ status: accepted
 
 **規則。** `simulate.evolution` 持有凍結數值的 codec、身分與 reference I/O，只接顯式路徑。Tools 選場景、解讀 metadata 並管理量測與比較；`tests` 持有獨立 solver 和參考解 producer。Producer 依顯式的場景與 solver 對應寫檔，不猜、不在失敗時切換 solver。Consumer 整批查齊輸入與參考解後才建 policy 或 Engine，缺件就列出待補的身分，不自行重算。Full-L 參考解須用獨立、已核對相同物理且證明完整 density 收斂的 solver。缺參考解時，producer 若沒有支援凍結模型物理的 solver，就拒絕求解，不發佈結果。[Evolution 凍結數值介面](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)列出容器欄位與單位、身分核對及拒絕條件；[凍結場景與 capture 的格式歷程](../storage-format-history/2026-12-19-simulator-physical-v4.md)說明如何讀取歷史資料。
 
-凍結資料及參考解預設留在 worktree 共用快取，Git 釘名稱與身分。重建對不上 pin 就停止，不能用新資料冒充原比較。[Physical v3 重建的例子](../discussions/2026-12-06-secular-coherence-transfer.md#凍結場景與留下的問題)區分符合原 pin、物理改變須換 pin、以及對不上舊 pin 而不發布的場景。只有[共用特徵場景庫](#場景庫)的輸入數值入庫，參考解仍留快取。入庫場景保住輸入 pin，快取遺失時只須補解，不必重做整套舊比較。[場景凍結與 pin](../../tools/simulation-benchmark.md#freeze-numeric-scenes)說明 producer、重建及檔案位置；[整批參考解預查](../../tools/simulation-benchmark.md#整批參考解預查)說明如何預查與判讀缺件報表。
+凍結資料及參考解預設留在 worktree 共用快取，Git 釘名稱與身分。重建對不上 pin 就停止，不能用新資料冒充原比較。[Physical v3 重建的例子](../discussions/2026-12-06-secular-coherence-transfer.md#凍結場景與留下的問題)區分符合原 pin、物理改變須換 pin、以及對不上舊 pin 而不發布的場景。只有[共用特徵場景庫](#場景庫)的輸入數值入庫，參考解仍留快取。入庫場景保住輸入 pin，快取遺失時只須補解，不必重做整套舊比較。[場景凍結與 pin](../../tools/simulation-benchmark.md#freeze-numeric-scenes)說明 producer、重建及檔案位置；[比較算法和版本](../../tools/simulation-benchmark.md#比較算法和版本)說明如何預查與補件。
 
-`tools.simulator_measurement` 只計準備好的 session，照錄實測零值。`tools.paired_benchmark` 才管理跨 process 的成對比較、ABBA 和 telemetry 的 IQR 校準；不得把無效的區塊放進比值。分開後，單筆讀值不用為了比值運算補值。見[共用計時](../../tools/simulation-benchmark.md#shared-simulator-measurement)與[成對計時](../../tools/simulation-benchmark.md#paired-engine-benchmark)。
+`tools.compare_algorithms` 管算法與版本的比較，包含跨 process 的鏡像順序取樣。計時的演化不開 telemetry，選路統計另跑一次取得，所以不必校準 telemetry 的開銷。兩版樣本數不同的輪次不進比值。各表只從逐筆紀錄算出，中途停止時已量到的部分仍可用。見[怎麼取樣](../../tools/simulation-benchmark.md#怎麼取樣)。
 
-**依據。** 使用者 2026-11-16 裁定[凍結數值的責任分工與已撤回的 gzip 入庫方案](../discussions/2026-11-16-frozen-simulator-inputs.md#結論)、[快取存放](../discussions/2026-11-16-frozen-scene-storage.md)，2026-12-02 裁定隔離舊格式，避免舊 reader 靜默丟掉群組，重播時遺失相干轉移（當時 ADR-0078 的記載見 Git `15f1ba46a`）；2026-12-11 核准共用特徵場景庫的數值入庫。見[零值判讀](../discussions/2026-11-16-measurement-sample-durations.md)及[成對計時的跨程序取捨](../discussions/2026-11-16-paired-engine-timing.md)。
+**依據。** 使用者 2026-11-16 裁定[凍結數值的責任分工與已撤回的 gzip 入庫方案](../discussions/2026-11-16-frozen-simulator-inputs.md#結論)、[快取存放](../discussions/2026-11-16-frozen-scene-storage.md)，2026-12-02 裁定隔離舊格式，避免舊 reader 靜默丟掉群組，重播時遺失相干轉移（當時 ADR-0078 的記載見 Git `15f1ba46a`）；2026-12-11 核准共用特徵場景庫的數值入庫。使用者 2026-12-30 裁定算法比較與版本比較合成一個入口，一次執行出一張表。先前分成兩個工具的取捨見[零值判讀](../discussions/2026-11-16-measurement-sample-durations.md)及[成對計時](../discussions/2026-11-16-paired-engine-timing.md)。
 
 ## 模擬器的測試與量測分層，不做 e2e
 
@@ -24,21 +24,21 @@ status: accepted
 
 ## 場景庫
 
-**規則。** 比較與迭代用有物理意義的特徵場景。先按耦合、失諧、時長、包絡、tone 間距、讀出事件或能態數等約化軸定覆蓋，再檢查實驗座標是否已被覆蓋。凍結 pulse 的能態對見[工具的場景宣告契約](../../tools/simulation-benchmark.md#fixed-scenarios-companions-and-reference-cache)。例如 AC Stark 與 FTF mux 的兩個恆幅 tone 可共用三軸：耦合乘時長、耦合除以失諧、耦合平方乘時長再除以失諧。若約化遺漏會改變結果的物理，就補物理軸，不為單一實驗命名新場景。序列按 gate 種類與數量宣告；RB 型場景用隨機相位，不用會抵消部分近似誤差的固定循環。固定場景、測試與一次性研究可讀哪些 lab 設定，見 [ADR-0072〈使用者空間的依賴原則〉](0072-module-boundaries.md#使用者空間的依賴原則)。
+**規則。** 比較與迭代用有物理意義的特徵場景。先按耦合、失諧、時長、包絡、tone 間距、讀出事件或能態數等約化軸定覆蓋，再檢查實驗座標是否已被覆蓋。凍結 pulse 的能態對見[工具的場景宣告契約](../../tools/simulation-benchmark.md#新增一個場景)。例如 AC Stark 與 FTF mux 的兩個恆幅 tone 可共用三軸：耦合乘時長、耦合除以失諧、耦合平方乘時長再除以失諧。若約化遺漏會改變結果的物理，就補物理軸，不為單一實驗命名新場景。序列按 gate 種類與數量宣告；RB 型場景用隨機相位，不用會抵消部分近似誤差的固定循環。固定場景、測試與一次性研究可讀哪些 lab 設定，見 [ADR-0072〈使用者空間的依賴原則〉](0072-module-boundaries.md#使用者空間的依賴原則)。
 
-Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物理條件相同、只差實驗名的列只留一列；缺少主要成本或優勢場景就補列，不覆寫舊 pin 或基線。舊列留在 index 供顯式選取，不列入預設。遷移批用同一庫做前後對照。只有遷移批與整項工作收尾才跑整庫，不當每次改動的回歸。預設選集見 [Pareto〈Owner 與用途〉](../../tools/data/family_pareto/README.md#owner-與用途)。落選範例見[〈Dyson 的其他候選〉](../../tools/data/family_pareto/README.md#dyson-的其他候選)、[〈Floquet 的其他候選〉](../../tools/data/family_pareto/README.md#floquet-的其他候選)及[〈歷史場景〉](../../tools/data/family_pareto/README.md#歷史場景)。
+Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物理條件相同、只差實驗名的列只留一列；缺少主要成本或優勢場景就補列，不覆寫已發布的物理與參考解 pin。用不到的場景連同宣告、index 和數值檔一起刪除，不留著供查。落選但仍用得到的對照列可留在 index，不列入預設。遷移批用同一庫做前後對照。只有遷移批與整項工作收尾才跑整庫，不當每次改動的回歸。預設選集見 [Pareto〈Owner 與用途〉](../../tools/data/family_pareto/README.md#owner-與用途)。落選範例見[〈Dyson 的其他候選〉](../../tools/data/family_pareto/README.md#dyson-的其他候選)和[〈Floquet 的其他候選〉](../../tools/data/family_pareto/README.md#floquet-的其他候選)。
 
-開工與收尾如何使用完整 Run，見[模擬維護流程](../../lib/zcu_tools/simulate/maintenance.md)。兩個時機內都可為了配對或估噪音而重跑；[成對 Engine 計時](../../tools/simulation-benchmark.md#paired-engine-benchmark)是另一項量測，不替代完整 Run。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086〈成本關與數值精度〉](0086-simulator-charter.md#成本關與數值精度)的速度成本仍量完整 Run。
+開工與收尾如何使用完整 Run，見[模擬維護流程](../../lib/zcu_tools/simulate/maintenance.md)。兩個時機內都可為了配對或估噪音而重跑；[算法與版本的比較](../../tools/simulation-benchmark.md#比較算法和版本)是另一項量測，不替代完整 Run。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086〈成本關與數值精度〉](0086-simulator-charter.md#成本關與數值精度)的速度成本仍量完整 Run。
 
-**依據。** 使用者 2026-11-14 裁定約化覆蓋，不堆疊個別實驗場景；[同日的 RB 場景取捨](../discussions/2026-11-14-random-gate-sequence-workloads.md)說明隨機相位的理由。2026-12-07 裁定共用特徵場景庫及完整 Run 的量測時機。直接以物理量宣告，避免比較隨實驗編譯結果漂移，也不用每次等完整 Run。
+**依據。** 使用者 2026-11-14 裁定約化覆蓋，不堆疊個別實驗場景；[同日的 RB 場景取捨](../discussions/2026-11-14-random-gate-sequence-workloads.md)說明隨機相位的理由。2026-12-07 裁定共用特徵場景庫及完整 Run 的量測時機。直接以物理量宣告，避免比較隨實驗編譯結果漂移，也不用每次等完整 Run。2026-12-30 裁定刪除用不到的場景，因為約 70 個只剩宣告、沒有現行數值檔的場景已不能量，卻仍要維護。
 
 ## 模擬器速度目標
 
-**規則。** 正常參數下，[核心耗時](#模擬器的測試與量測分層不做-e2e)平均每個 Result 掃描格點或每次實際 acquire 的候選評估不超過 **0.1 秒**。格點數是各掃描軸長度的乘積，不乘 reps 或 software rounds。候選評估即使量多個 seed 也只計一次。未取數就拒絕的候選與還沒走到的候選各報數量，不進分母。無掃描軸、只取 shots 的場景仍以整次 Run 核心耗時 **180 秒** 為目標。
+**規則。** 正常參數下，[核心耗時](#模擬器的測試與量測分層不做-e2e)平均每個 Result 掃描格點或每次實際 acquire 的候選評估不超過 **0.1 秒**。格點數是各掃描軸長度的乘積，不乘 reps 或 software rounds。候選評估即使量多個 seed 也只計一次，沒取數的候選不進分母。無掃描軸、只取 shots 的場景仍以整次 Run 核心耗時 **180 秒** 為目標。
 
 核心耗時是編譯、建物理模型、演化、讀出和 raw materialize 五段的和。建物理模型獨立一欄，才看得出一次 Run 花多少時間重建模型。它包含 FTF 縮小維度的模型，不含沿用現有模型的時間。
 
-正常場景用現行 reps 和 rounds 的 Form 預設；等距掃描[以每軸至少 31 點作為 Form 初值](../discussions/2026-11-23-scan-defaults-min-31-odd.md#結論)，不是輸入限制；離散掃描按實際軸長。為降低量測成本，可明示縮減外層掃描軸或 rounds，按完整值與實測值的比例線性外推，但只從量完的核心耗時推，不從逾時前綴推。分開報實測與外推；已知分母的耗時下限只可證明超標，不能證明達標。[逐點速度的分母與外推報表](../../tools/simulation-run.md#實驗-run-牆鐘)說明 manifest 與判定欄。
+正常場景用現行 reps 和 rounds 的 Form 預設；等距掃描[以每軸至少 31 點作為 Form 初值](../discussions/2026-11-23-scan-defaults-min-31-odd.md#結論)，不是輸入限制；離散掃描按實際軸長。為降低量測成本，可明示縮減外層掃描軸或 rounds，按完整值與實測值的比例線性外推，但只從量完的核心耗時推，不從逾時前綴推。外推值要註明，不和實測混用。已知分母的耗時下限只可證明超標，不能證明達標。[逐點速度的分母與換算方法](../../tools/simulation-run.md#實驗-run-牆鐘)說明 manifest、判定欄和換算。報表只列實測。場景清單沒有逐次評估的實驗，所以工具不計候選數，要量時再補。
 
 **依據。** 使用者 2026-11-23 裁定[按掃描格點或評估計而非整次計](../discussions/2026-11-23-simulator-speed-per-point.md)，因為逐次評估及掃描的工作量取決於點數。同意從完成的縮減場景外推，保留只取 shots 的 180 秒例外。2026-12-23 裁定建物理模型計入核心耗時並獨立一欄，因為換 DC 點或損耗漂移都要重建，不計會低估這類掃描；同日裁定 FTF 縮小維度的模型一起計入。兩項都長期適用整個 repo。
 
@@ -54,11 +54,11 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 **規則。** 留用的 family 須在共用庫有一列優勢場景。遷移或擴充前，用公開 guard 診斷與 `routing.inspect_dispatch` 掃數值格點，找出放行範圍，再從中選有結構優勢的座標。要到執行期才有狀態的列，不能只憑查詢算放行。跑完整序列，最終 density 對獨立參考解的最大絕對差不超過 `2e-3` 才合格。單段誤差和逐段預算不能代替這項證據。
 
-合格後只比耗時。在同一個已宣告的 `first_evolve` 或 `warm` 模式，process CPU 和 wall 的中位耗時都須比每個合格對手少超過 10%，差距也須超過同版、同 VM 的 A/A 波動。對手含適用的 family 及預設選路；預設全走目標 family 時只作對照。[Pareto 量法](../../tools/simulation-benchmark.md#engine-family-pareto-table)按模式和時計列格；單格支配不能代替這裡的去留門檻。[優勢場景證據](../../tools/data/family_pareto/README.md#family-優勢場景)有 A/A 對照與以舊 guard 量的案例，不可直接用舊數字裁定去留。
+合格後只比耗時。只比暖跑，process CPU 和 wall 的中位耗時都須比每個合格對手少超過 10%，差距也須超過同版、同 VM 的 A/A 波動。對手含適用的 family 及預設選路；預設全走目標 family 時只作對照。[比較表](../../tools/simulation-benchmark.md#怎麼讀判定)列兩種時計；單格支配不能代替這裡的去留門檻。[優勢場景證據](../../tools/data/family_pareto/README.md#family-優勢場景)有 A/A 對照與以舊 guard 量的案例，不可直接用舊數字裁定去留。
 
 沒有優勢列就先不遷移。考慮刪除前，先在實驗可能遇到的座標做一次場景調查。找到新優勢列就追加到預設集合，不覆寫歷史資料。若仍無優勢，把放行範圍、試過的座標、誤差、耗時或未完成原因交使用者決定是否刪除。刪除被支配候選前，須有同型態、gate 數遠多於 24 的序列，證明支配者仍合格。獨占適用域的 `t4`、`adiabatic_map`、`flux_dop853`，保底的 `dop853` 以及 plateau 的保底算法 `t6` 不必找優勢列。`slow_envelope` 是低載波專用算法，但 [15 MHz 場景的 `dop853` 也合格](../../tools/data/family_pareto/README.md#b7-候選配對)，所以用優勢列證明價值。這是 family 去留的證據，不改環境的支援格。
 
-**依據。** 使用者 2026-11-13 裁定[精度合格後只比耗時與長序列證據](../discussions/2026-11-13-family-dominance-within-tolerance.md)，2026-12-06 裁定 family 去留的比較；2026-12-12 要求每個保留的 family 有優勢列，並在刪除前先查可能漏掉的場景（Git `15f1ba46a` 的 ADR-0078）。現有表缺少某個 family 擅長的場景，不能據此判定它沒有用。
+**依據。** 使用者 2026-11-13 裁定[精度合格後只比耗時與長序列證據](../discussions/2026-11-13-family-dominance-within-tolerance.md)，2026-12-06 裁定 family 去留的比較；2026-12-12 要求每個保留的 family 有優勢列，並在刪除前先查可能漏掉的場景（Git `15f1ba46a` 的 ADR-0078）；2026-12-30 裁定只比暖跑。現有表缺少某個 family 擅長的場景，不能據此判定它沒有用。
 
 ## 先求效率，正確性事後補
 
