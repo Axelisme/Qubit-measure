@@ -1,4 +1,4 @@
-"""Append-only, entry-bound record rows; CSV is only an export format."""
+"""Append-only, entry-bound record rows."""
 
 import logging
 from datetime import datetime, timedelta, timezone
