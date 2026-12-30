@@ -26,6 +26,6 @@ basis:
 
 ## 後來套用到十三張表
 
-後續十三張表以 `3545520dd`、tree `c9f484253` 量測；每張表內獨立比較，不跨表或跨時段裁定快慢。[歷史表入口](../../tools/simulation-benchmark.md#historical-tables)可查場景摘要並辨認 A 列的後來重測；[kernel 證據表](../../lib/zcu_tools/simulate/evolution/README.md#recorded-real-workload-evidence)另列模式、clock 和伴隨算法組合的比較限制。
+後續十三張表以 `3545520dd`、tree `c9f484253` 量測；每張表內獨立比較，不跨表或跨時段裁定快慢。歷史表入口（`6374a1368` 時的 `tools/data/family_pareto/README.md`〈歷史場景〉，該節與摘要已刪除）可查場景摘要並辨認 A 列的後來重測；[kernel 證據表](../../lib/zcu_tools/simulate/evolution/README.md#recorded-real-workload-evidence)另列模式、clock 和伴隨算法組合的比較限制。
 
 當時 `gate_cache` 在 A、S、S-long 已量且合格的格子被支配；A 的 clear-history 未量，不算證據。`period_table` 在 O2 不被支配；`shaped_sambe` 在 A、S、S-long 有不被支配的已量合格格子；`floquet_period` 在 F、I、F-bias045、N-bias045 也有。A 型 gain sweep 和 L 型變長 plateau 仍缺對應長序列，C、P、X 當時未量。這批比較沒有刪除 family，仍待使用者看過數據確認；不能以短序列合格代替刪除所需的長序列實測和使用者覆核。[單場景重量的討論](2026-11-14-family-pareto-remeasurement.md)說明當時為什麼保存摘要而不入庫完整矩陣。

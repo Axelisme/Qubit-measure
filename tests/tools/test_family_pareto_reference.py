@@ -13,25 +13,30 @@ from tests.tools.family_pareto_support import (
     write_static_reference,
     write_test_index,
 )
-from tools.family_pareto_inputs import Input, Scene, select_inputs
-from tools.family_pareto_reference import ReferenceCache, load_references
+from tools.family_pareto_inputs import (
+    Input,
+    SceneCategory,
+    SceneDeclaration,
+    select_inputs,
+)
+from tools.family_pareto_reference import load_references
 
 
 def test_preflight_reports_every_missing_reference_at_once(tmp_path: Path) -> None:
-    def build(offset: float) -> Scene:
+    def build(offset: float) -> SceneDeclaration:
         scene = make_scene("idle_coherence")
         return replace(
             scene, batch=replace(scene.batch, end_ns=scene.batch.end_ns + offset)
         )
 
     inputs = [
-        Input("hit", lambda: build(0), "cached"),
-        Input("missing-second", lambda: build(1), "missing"),
-        Input("missing-third", lambda: build(2), "missing"),
+        Input("hit", lambda: build(0)),
+        Input("missing-second", lambda: build(1)),
+        Input("missing-third", lambda: build(2)),
     ]
     write_static_reference(inputs[0], tmp_path)
     with pytest.raises(FileNotFoundError, match="reference cache miss") as failure:
-        load_references(inputs, ReferenceCache(tmp_path))
+        load_references(inputs, tmp_path)
     for item in inputs[1:]:
         scene = item.build()
         with closing(scene.source):
@@ -44,17 +49,17 @@ def test_preflight_reports_every_missing_reference_at_once(tmp_path: Path) -> No
     [("synthetic", "--converged"), ("real", "--interaction")],
 )
 def test_a_missing_reference_names_the_command_that_solves_it(
-    tmp_path: Path, category: str, solver_option: str
+    tmp_path: Path, category: SceneCategory, solver_option: str
 ) -> None:
     name, index = "idle fixture", tmp_path / "indexed scenes.json"
     write_test_index(
-        [Input(name, lambda: make_scene("idle_coherence"), "tiny", category=category)],
+        [Input(name, lambda: make_scene("idle_coherence"), category=category)],
         index,
     )
     scenes, empty = tmp_path / "scenes", tmp_path / "developer's empty cache"
     inputs = select_inputs(index=index, scene_cache=scenes)
     with pytest.raises(FileNotFoundError) as failure:
-        load_references(inputs, ReferenceCache(empty))
+        load_references(inputs, empty)
     (command,) = [
         split(line)
         for line in str(failure.value).splitlines()
@@ -76,7 +81,7 @@ def test_a_missing_reference_names_the_command_that_solves_it(
 def test_scenes_that_differ_only_in_model_identity_share_one_reference(
     tmp_path: Path,
 ) -> None:
-    def alternate_scene() -> Scene:
+    def alternate_scene() -> SceneDeclaration:
         scene = make_scene("linear_shaped")
         with closing(scene.source):
             model = replace(scene.source.model((0,)), identity="independent-namespace")
@@ -84,10 +89,10 @@ def test_scenes_that_differ_only_in_model_identity_share_one_reference(
         return replace(scene, source=source)
 
     inputs = [
-        Input("linear", lambda: make_scene("linear_shaped"), "original"),
-        Input("alternate", alternate_scene, "same physics, different model identity"),
+        Input("linear", lambda: make_scene("linear_shaped")),
+        Input("alternate", alternate_scene),
     ]
     write_static_reference(inputs[0], tmp_path)
-    first, second = load_references(inputs, ReferenceCache(tmp_path))
+    first, second = load_references(inputs, tmp_path)
     assert first.physical_sha256 != second.physical_sha256
     assert first.reference is second.reference

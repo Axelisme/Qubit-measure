@@ -25,7 +25,7 @@ from zcu_tools.simulate.evolution import Engine, EvolutionResult, NoValidKernel
 
 from tools._compare_report import ACCURACY_LIMIT, RefusalStatus, Work
 from tools.family_pareto_inputs import select_inputs
-from tools.family_pareto_reference import ReferenceCache, load_references
+from tools.family_pareto_reference import load_references
 
 
 class ChildJob(BaseModel):
@@ -159,7 +159,7 @@ class _Session:
         (item,) = select_inputs(
             (request.scene,), index=job.index, scene_cache=job.scenes
         )
-        (prepared,) = load_references([item], ReferenceCache(job.references))
+        (prepared,) = load_references([item], job.references)
         self.identity = prepared.physical_sha256
         self._reference = prepared.reference.density
         self._family, self._budget = request.family, job.budget

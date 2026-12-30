@@ -15,23 +15,23 @@ from zcu_tools.simulate.evolution import (
 )
 
 from tests.simulate.evolution.contract.accuracy_cases import accuracy_case
-from tools.family_pareto_inputs import Input, Scene, freeze_records
+from tools.family_pareto_inputs import Input, SceneDeclaration, freeze_record
 
 
-def static_density(scene: Scene) -> NDArray[np.complex128]:
+def static_density(scene: SceneDeclaration) -> NDArray[np.complex128]:
     """Repeat the initial density for tests that do not need numerical evolution."""
     return np.repeat(
         scene.source.initial_density[None], len(scene.batch.points), axis=0
     )
 
 
-def make_scene(name: str) -> Scene:
+def make_scene(name: str) -> SceneDeclaration:
     """Build a tool-owned record for a small accuracy fixture; caller closes source."""
     case = accuracy_case(name)
-    return Scene(case.name, case.source, case.batch, case.families)
+    return SceneDeclaration(case.source, case.batch)
 
 
-def engine_reference(scene: Scene) -> ReferenceResult:
+def engine_reference(scene: SceneDeclaration) -> ReferenceResult:
     """Return small consumer-test data, not an independent accuracy oracle.
 
     Use a fixed exact-family fixture policy, independent of consumer --families.
@@ -77,7 +77,7 @@ def write_test_index(inputs: list[Input], path: Path) -> None:
     write_frozen_index(
         path,
         (
-            write_scene_record(path.parent / "scenes", record)
-            for record in freeze_records(inputs)
+            write_scene_record(path.parent / "scenes", freeze_record(item))
+            for item in inputs
         ),
     )

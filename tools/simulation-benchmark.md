@@ -62,36 +62,41 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --exclusive \
 
 每量到一筆就寫進 `--out` 指定的檔，已存在的檔不覆寫。被中斷或強制終止後，用 `--show` 印出已量到的部分，表頭會標明未完成。未經授權不要自動重跑。舊工具的矩陣和報表怎麼讀，見[格式歷程](../docs/storage-format-history/2026-12-30-compare-algorithms.md)。
 
-### 入庫的摘要
+### 新增一個場景
 
-#### Library baseline
+在 [Single／Integer](family_pareto_feature_scenes.py) 或 [FTF](family_pareto_ftf_scenes.py) 場景檔加一個函式。名稱、用途和內容都只寫在這裡，docstring 說明為什麼要有這個場景：
 
-[共用庫基線](data/family_pareto/summaries/library-baseline.md)附逐場景 JSON 和 Markdown 及量測身分。[優勢場景](data/family_pareto/README.md#family-優勢場景)還有另行補量的證據。JSON 是數字來源，Markdown 是閱讀版。不要跨場景或分次量測直接比較時間。
+```python
+@published_scene("feature_weak_plateau")
+def weak_plateau() -> SceneDeclaration:
+    """One weak detuned plateau."""
+    pulse = FeaturePulse("charge", (0, 1), 0.0005, 0.01, 0.0, 0.0, 16.0, _CONSTANT)
+    return fixed_scene(_SINGLE, ((pulse,),), 16.0)
+```
 
-#### Historical tables
+名稱重複時，匯入就報錯。加上 `default=True`，不指定場景的比較也會量它。接著[發布](#freeze-numeric-scenes)、[補算參考解](#補算參考解)、[比較](#比較算法和版本)。
 
-[歷史表入口](data/family_pareto/README.md#歷史場景)可找原十三張表、兩個隨機相位報表與另次重測的 A 列。它們不屬於現行預設場景集合，也不靠現行 CLI 重算歷史支配。
-
-### Dedicated DOP853 segments
-
-[`dop853_segment_input(Dop853Coordinates(...))`](dop853_segment.py) 建同 support 的兩 tone，無 readout、無 companion。用同一座標比較，一次只改 duration、levels、knots、repeats 或 points。Repetition 接續播放，重新起 pulse-local phase；不把 points 乘上 repeats。`profile_inputs(scenario=NAME)` 接完整座標名，如 `dop853_segment-gaussian-d20-l8-k9-r1-p64`，可查[曾量的 worker profile 及限制](../docs/discussions/2026-11-17-dop853-speed-route-summary.md#多-worker-的配對結果)。宣告本身不填 index 或 cache，也不改 Pareto 預設。先依下節凍結單列和準備同座標參考，再用 `routing.evolve` 固定 `dop853` 量整個 Engine。`apply_cpu_s / rows` 是每個邏輯 row 的攤提，不是一次 apply 或冷建置成本。
-
-### Fixed scenarios, companions and reference cache
-
-[`family_pareto_features.py`](family_pareto_features.py) 的 pulse 直接寫 port、能態對、單位 envelope 的共旋耦合（GHz）、失諧、shot 起點相位、ns support 和 pulse-local 包絡。從實驗取代表量時，用 gain 乘該 flux 的矩陣元求耦合，失諧取 tone 頻率與最近相關躍遷的差。固定場景的物理藉[場景範圍](data/family_pareto/README.md#場景範圍)選取；凍結 producer 的固定模型值在 [`family_pareto_settings.py`](family_pareto_settings.py)，不是 lab 校準值。
-
-有多種 support 的歷史列可用 `Input.companions_by_target` 取代指定 target 的共同 companions；空 tuple 表示只准 target。宣告完整 policy 的每個 family 預期 rows 與累計 ns，量測檢查兩者。相同累計 ns 不能證明逐段歸屬。歷史 O1／O2 的編譯、phase 與 target 分工請查 [`overlapping_constant_tones_input`、`overlapping_shaped_tones_input`](family_pareto_scenarios.py)，不要從歷史 companion 推定現行選路。
+[`FeaturePulse`](family_pareto_features.py) 直接寫 port、能態對、單位 envelope 的共旋耦合（GHz）、失諧、shot 起點相位、ns support 和 pulse-local 包絡。從實驗取代表量時，用 gain 乘該 flux 的矩陣元求耦合，失諧取 tone 頻率與最近相關躍遷的差。模型參數寫在場景檔，FTF 晶片的固定值在 [`family_pareto_settings.py`](family_pareto_settings.py)，都不是 lab 校準值。先看[場景範圍](data/family_pareto/README.md#場景範圍)，避免加入物理條件重複的場景。已量過的結果見[基線場景的算法比較](data/family_pareto/README.md#基線場景的算法比較)和[優勢場景](data/family_pareto/README.md#family-優勢場景)。
 
 ### Freeze numeric scenes
 
-先按 [ADR-0096 的 codec／producer 分工](../docs/adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)選工作。場景有入庫的 builder 才能進 index。要 cold-check 已釘單列，指定空的絕對目錄，不加 `--update-index`；pin 不符就停：
+場景先有宣告才能發布。發布一個場景，或接受它的新數值：
+
+```bash
+uv run --directory . --no-sync -- python -m tools.family_pareto_scenarios \
+  --scenario feature_weak_plateau --update-index --scene-cache "$scenes"
+```
+
+要入庫時，`$scenes` 指向[資料 README 所列目錄](data/family_pareto/README.md#數值與容器契約)的絕對路徑，gzip 與 index 一起審查。不給 `--scene-cache` 時，數值寫進各 worktree 共用的快取，不進 checkout，也不隨任務清除。
+
+要核對已發布的數值，指定空的絕對目錄，不加 `--update-index`。識別碼不符就停，不寫檔。省略 `--scenario` 則核對兩份 index 的全部場景：
 
 ```bash
 uv run --directory . --no-sync -- python -m tools.family_pareto_scenarios \
   --scenario idle_coherence --scene-cache "$scenes"
 ```
 
-新列先宣告 builder，再用 `--update-index --scenario NAME` 發布該列；更新未選列不在這個命令的範圍。不指定 `--scenario` 時，只建兩份 index 列出的場景。完整重建在 snapshot 前核對每類的 exact name set，不從缺列推導刪除或搬類。指定 `--scene-cache` 為核准的輸出目錄，若是要入庫的共用庫列，指向[資料 README 所列目錄](data/family_pareto/README.md#數值與容器契約)，一起審查 gzip 與 index。預設 producer 的共用 cache 不在 tracked library，也不是 task scratch，不隨任務清除。以同樣 native-thread 和 `OPENBLAS_CORETYPE` 重建；覆核[保留舊 pin 的列](data/family_pareto/README.md#數值與容器契約)，勿以不同物理重寫舊證據。
+核對要在和發布時同類的 CPU 上做，見[重建為何會差最後一位](data/family_pareto/README.md#數值與容器契約)。刪除場景時，同時刪掉宣告、index 的那一列和數值檔。分工的理由見 [ADR-0096](../docs/adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。
 
 #### 補算參考解
 

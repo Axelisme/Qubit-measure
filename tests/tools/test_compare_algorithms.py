@@ -176,7 +176,7 @@ def test_versions_must_read_the_same_scene() -> None:
 @pytest.fixture
 def library(tmp_path: Path) -> list[str]:
     """Publish one tiny scene with its reference; return the options that select it."""
-    items = [Input("tiny", lambda: make_scene("idle_coherence"), "fixture")]
+    items = [Input("tiny", lambda: make_scene("idle_coherence"))]
     index, references = tmp_path / "index.json", tmp_path / "references"
     write_test_index(items, index)
     write_test_cache(items, references)

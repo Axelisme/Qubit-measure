@@ -43,7 +43,7 @@ from tools._compare_report import (
     render,
 )
 from tools.family_pareto_inputs import UnknownScene, select_inputs
-from tools.family_pareto_reference import ReferenceCache, load_references
+from tools.family_pareto_reference import load_references
 from tools.family_pareto_storage import local_data_directory
 from tools.git_provenance import read_tested_state
 
@@ -402,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     references = (args.references or local_data_directory() / "references").resolve()
     try:
         inputs = select_inputs(args.scene, index=index, scene_cache=scenes)
-        prepared = load_references(inputs, ReferenceCache(references))
+        prepared = load_references(inputs, references)
     except UnknownScene as unknown:
         parser.error(str(unknown))
     except FileNotFoundError as missing:

@@ -17,7 +17,7 @@ from zcu_tools.simulate.evolution import (
 )
 
 from tools.family_pareto_features import FeaturePulse, feature_batch
-from tools.family_pareto_scenarios import make_real_inputs
+from tools.family_pareto_scenarios import published_scenes
 
 
 def test_physical_pulses_set_matrix_element_detuning_phase_and_idle_support() -> None:
@@ -46,7 +46,7 @@ def test_physical_pulses_set_matrix_element_detuning_phase_and_idle_support() ->
             np.diag(np.full(3, 1 / 3, dtype=np.complex128)), lambda level: model
         )
     ) as source:
-        batch = feature_batch(source, pulses, level=(3,), end_ns=12.0)
+        batch = feature_batch(source, (pulses,), level=(3,), end_ns=12.0)
 
     first, second = batch.tracks
     np.testing.assert_allclose([first.amplitude[0], second.amplitude[0]], [0.25, 0.5])
@@ -81,7 +81,7 @@ def test_continuous_flux_batch_preserves_waveform_and_span() -> None:
         ModelSource(np.diag([1.0, 0.0]), lambda _: model, expansion)
     ) as source:
         batch = feature_batch(
-            source, (), level=(0,), end_ns=7.0, flux_waveform=waveform
+            source, ((),), level=(0,), end_ns=7.0, flux_waveform=waveform
         )
 
     samples = batch.flux_waveform
@@ -114,8 +114,8 @@ def test_scan_points_keep_complete_independent_pulse_coordinates() -> None:
     ) as source:
         batch = feature_batch(
             source,
-            (FeaturePulse("x", (0, 1), 0.1, -0.2, 0.3, 0.0, 2.0, plateau),),
-            additional_points=(
+            (
+                (FeaturePulse("x", (0, 1), 0.1, -0.2, 0.3, 0.0, 2.0, plateau),),
                 (FeaturePulse("x", (0, 1), 0.2, 0.4, 0.7, 1.0, 3.0, shaped),),
             ),
             level=(0,),
@@ -165,8 +165,7 @@ def test_period_table_band_reuse_builds_independent_resonant_gaussians() -> None
 def _built_feature(
     name: str, level: tuple[int, ...] = (0,)
 ) -> tuple[SecularModel, TimelineBatch]:
-    (item,) = make_real_inputs(name)
-    scene = item.build()
+    scene = published_scenes()[name].build()
     with closing(scene.source):
         return scene.source.model(level), scene.batch
 

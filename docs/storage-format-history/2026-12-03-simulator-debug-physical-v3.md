@@ -9,8 +9,8 @@ v3 後續路徑見 [guard 計數存檔格式](2026-12-08-simulator-debug-routing
 Capture 不會自動清除，可跨任務保留。
 
 v3 reader 遇到 v2 manifest 會報 `unsupported frozen manifest version`。
-要檢視舊檔，從使用 physical v2 的 checkout（例如 `5d54864c8`）執行 `tools/inspect_simulator_capture.py`，傳入原 capture 路徑。
-沒有 v2 到 v3 的 capture 轉換器。需要重看含共同浴的 v3 capture 時，用 [v3 checkout](2026-12-19-simulator-physical-v4.md#舊檔怎麼讀)讀取。
+現行工具讀不了 v2 和 v3 的 capture，也沒有轉換器。
+Git 歷史還在時，可從 `5d54864c8` 的 checkout 執行 `tools/inspect_simulator_capture.py`，傳入原 capture 路徑來讀 v2。v3 見 [physical v4 的說明](2026-12-19-simulator-physical-v4.md#舊檔怎麼讀)。
 可由 producer 重建的凍結量測場景與 debug capture 不同；場景重建見 [Frozen Engine scenes](../../tools/data/family_pareto/README.md)。
 
 容器版本的裁定見 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。
