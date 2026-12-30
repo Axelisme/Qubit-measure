@@ -2,7 +2,6 @@
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import BaseResult
 
@@ -15,41 +14,36 @@ from migrations.native import (
 )
 from migrations.run_values import RunValueSpec
 from zcu_lab.v2.chain.amp_rabi.core import (
-    ReadoutChainAmpRabiCfg,
     ReadoutChainAmpRabiResult,
 )
 from zcu_lab.v2.chain.len_rabi.core import (
-    ReadoutChainLenRabiCfg,
     ReadoutChainLenRabiResult,
 )
 from zcu_lab.v2.chain.ro_optimize.auto.core import (
-    ReadoutTuneAutoCfg,
     ReadoutTuneAutoResult,
 )
-from zcu_lab.v2.chain.t1.core import ReadoutChainT1Cfg, ReadoutChainT1Result
-from zcu_lab.v2.chain.t2echo.core import ReadoutChainT2EchoCfg, ReadoutChainT2EchoResult
+from zcu_lab.v2.chain.t1.core import ReadoutChainT1Result
+from zcu_lab.v2.chain.t2echo.core import ReadoutChainT2EchoResult
 from zcu_lab.v2.chain.t2ramsey.core import (
-    ReadoutChainT2RamseyCfg,
     ReadoutChainT2RamseyResult,
 )
 from zcu_lab.v2.chain.x180_t1.core import (
-    ReadoutChainX180T1Cfg,
     ReadoutChainX180T1Result,
 )
 from zcu_lab.v2.twotone.ro_optimize._stats import ReadoutStats
-from zcu_lab.v2.twotone.ro_optimize.auto.data import AutoOptCfg, AutoOptResult
+from zcu_lab.v2.twotone.ro_optimize.auto.data import AutoOptResult
 
 
-def _chain[R: BaseResult, C: ConfigBase](
+def _chain[
+    R: BaseResult,
+](
     tag: str,
-    cfg_type: type[C],
-    version: str,
     result_type: type[R],
     field: str,
     axis: VariableAxisSpec,
     *run_values: RunValueSpec,
-) -> GroupedAxesSpec[R, C]:
-    def restore(data: GroupedLoadData[C]) -> R:
+) -> GroupedAxesSpec[R]:
+    def restore(data: GroupedLoadData) -> R:
         sums = data.variable("sums")
         counts = {name: data.variable(name) for name in ("block_counts", "pair_counts")}
         if any(not np.array_equal(sums.axes[1], c.axes[0]) for c in counts.values()):
@@ -85,8 +79,6 @@ def _chain[R: BaseResult, C: ConfigBase](
             ),
         ),
         result_type=result_type,
-        cfg_type=cfg_type,
-        cfg_schema_version=version,
         tag=tag,
         result_builder=restore,
         result_validator=result_type.validate,
@@ -107,32 +99,24 @@ def _detune() -> RunValueSpec:
 CHAIN_SWEEPS = (
     _chain(
         "chain/amp_rabi",
-        ReadoutChainAmpRabiCfg,
-        "2.0",
         ReadoutChainAmpRabiResult,
         "amps",
         VariableAxisSpec(label="Gain", unit=""),
     ),
     _chain(
         "chain/len_rabi",
-        ReadoutChainLenRabiCfg,
-        "2.0",
         ReadoutChainLenRabiResult,
         "lengths",
         VariableAxisSpec(label="Length", unit="s", scale=1e-6),
     ),
     _chain(
         "chain/t1",
-        ReadoutChainT1Cfg,
-        "4.1",
         ReadoutChainT1Result,
         "delays",
         VariableAxisSpec(label="Delay", unit="s", scale=1e-6),
     ),
     _chain(
         "chain/t2echo",
-        ReadoutChainT2EchoCfg,
-        "2.0",
         ReadoutChainT2EchoResult,
         "times",
         VariableAxisSpec(label="Time", unit="s", scale=1e-6),
@@ -140,8 +124,6 @@ CHAIN_SWEEPS = (
     ),
     _chain(
         "chain/t2ramsey",
-        ReadoutChainT2RamseyCfg,
-        "2.0",
         ReadoutChainT2RamseyResult,
         "times",
         VariableAxisSpec(label="Time", unit="s", scale=1e-6),
@@ -149,8 +131,6 @@ CHAIN_SWEEPS = (
     ),
     _chain(
         "chain/x180_t1",
-        ReadoutChainX180T1Cfg,
-        "2.0",
         ReadoutChainX180T1Result,
         "times",
         VariableAxisSpec(label="Time", unit="s", scale=1e-6),
@@ -158,14 +138,12 @@ CHAIN_SWEEPS = (
 )
 
 
-def _confirmed[C: ConfigBase](data: GroupedLoadData[C], name: str) -> float | None:
+def _confirmed(data: GroupedLoadData, name: str) -> float | None:
     saved = data.variables.get(DataVariable(f"confirm_{name}"))
     return None if saved is None else float(saved.z)
 
 
-def _confirmed_sums[C: ConfigBase](
-    data: GroupedLoadData[C], name: str
-) -> NDArray[np.float64] | None:
+def _confirmed_sums(data: GroupedLoadData, name: str) -> NDArray[np.float64] | None:
     saved = data.variables.get(DataVariable(name))
     return None if saved is None else saved.z
 
@@ -236,7 +214,7 @@ def _search_variables(
 
 
 def _restore_chain_search(
-    data: GroupedLoadData[ReadoutTuneAutoCfg],
+    data: GroupedLoadData,
 ) -> ReadoutTuneAutoResult:
     confirmed = [_confirmed(data, name) for name in ("freq", "gain", "length")]
     present = [value for value in confirmed if value is not None]
@@ -255,7 +233,7 @@ def _restore_chain_search(
     )
 
 
-def _restore_ge_search(data: GroupedLoadData[AutoOptCfg]) -> AutoOptResult:
+def _restore_ge_search(data: GroupedLoadData) -> AutoOptResult:
     confirmed = _confirmed_sums(data, "confirm_ge_sums")
     return AutoOptResult(
         freqs=data.variable("point_freq").z,
@@ -282,8 +260,6 @@ READOUT_SEARCHES = (
             rounds="Round",
         ),
         result_type=ReadoutTuneAutoResult,
-        cfg_type=ReadoutTuneAutoCfg,
-        cfg_schema_version="3.0",
         tag="readout_tune_auto",
         result_builder=_restore_chain_search,
         result_validator=ReadoutTuneAutoResult.validate,
@@ -300,8 +276,6 @@ READOUT_SEARCHES = (
             rounds="Completed iteration",
         ),
         result_type=AutoOptResult,
-        cfg_type=AutoOptCfg,
-        cfg_schema_version="4.0",
         tag="twotone/ge/ro_optimize/auto",
         result_builder=_restore_ge_search,
         result_validator=AutoOptResult.validate,

@@ -61,7 +61,6 @@ from zcu_lab.v2.support.mux import MuxFitFailure
 from zcu_lab.v2.support.mux_coherence import (
     MuxCoherenceResult,
     MuxCoherenceToneCfg,
-    validate_coherence_result,
     validate_coherence_scan,
 )
 from zcu_lab.v2.support.mux_coherence_analysis import (
@@ -410,7 +409,7 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
         """
         # 1. Omit the first requested point before removing missing IQ.
         data = source.result
-        validate_coherence_result(data)
+        data.validate()
         sums = None if data.stats is None else data.stats.sums
         signals = data.signals
         validate_iq_moments(sums, signals)

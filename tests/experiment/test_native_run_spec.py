@@ -175,3 +175,12 @@ def test_native_boundary_validates_manual_result_arrays_and_requires_cfg(
         experiment.save_run(
             replace(record, cfg=None), tmp_path / "no-cfg.h5", spec=spec
         )
+
+
+def test_labber_selection_must_name_declared_arrays() -> None:
+    with pytest.raises(
+        ValueError, match=r"labber_variables not declared: \['Sginal'\]"
+    ):
+        experiment.RunSpec(
+            tag="scan", result_type=Scan, cfg_type=Cfg, labber_variables=("Sginal",)
+        )

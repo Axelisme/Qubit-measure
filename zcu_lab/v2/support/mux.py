@@ -50,35 +50,26 @@ class MuxSweepResult:
     signals: NDArray[np.complex128]
 
 
-def validate_mux_result(result: MuxSweepResult | MuxRabiResult) -> None:
-    """Reject inconsistent array shapes, indices and nonfinite coordinates.
+def validate_tone_grid(
+    tone_indices: NDArray[np.int64], coordinates: NDArray[np.float64]
+) -> None:
+    """Raise ValueError unless a declared (K,), (K,P) grid can hold a sweep.
 
-    Accept NaN IQ for partial runs. Require unique nonnegative original int64
-    indices (K,), K>0, coordinates and signals (K,P), P>0. No data is changed.
-    Raises ValueError; this is a source-contract check, not a numerical fit.
+    Require K,P>0, unique nonnegative original indices and finite coordinates.
     """
-    indices = result.tone_indices
+    validate_tone_indices(tone_indices)
+    if not coordinates.size or not np.all(np.isfinite(coordinates)):
+        raise ValueError("coordinates must be nonempty and finite")
+
+
+def validate_tone_indices(tone_indices: NDArray[np.int64]) -> None:
+    """Raise ValueError unless the original readout indices are usable labels."""
     if (
-        indices.ndim != 1
-        or indices.dtype != np.dtype(np.int64)
-        or not indices.size
-        or np.any(indices < 0)
-        or len(np.unique(indices)) != len(indices)
+        not tone_indices.size
+        or np.any(tone_indices < 0)
+        or np.unique(tone_indices).size != tone_indices.size
     ):
         raise ValueError("tone_indices must be nonempty unique nonnegative integers")
-    signals = result.signals
-    if (
-        result.coordinates.ndim != 2
-        or result.coordinates.dtype != np.dtype(np.float64)
-        or signals.dtype != np.dtype(np.complex128)
-        or result.coordinates.shape[0] != len(indices)
-        or result.coordinates.shape[1] == 0
-        or signals.shape != result.coordinates.shape
-        or not np.all(np.isfinite(result.coordinates))
-    ):
-        raise ValueError(
-            "coordinates float64 and signals complex128 must be (K,P), with finite coordinates"
-        )
 
 
 @dataclass(frozen=True)
@@ -102,9 +93,10 @@ class MuxRabiResult(BaseResult):
     def validate(self) -> None:
         """Raise ValueError for an invalid tone grid, IQ source or shot moments."""
         super().validate()
-        validate_mux_result(self)
+        validate_tone_grid(self.tone_indices, self.coordinates)
+        signals = self.signals
         if self.stats is not None:
-            validate_iq_moments(self.stats.sums, self.signals)
+            validate_iq_moments(self.stats.sums, signals)
 
     @property
     def signals(self) -> NDArray[np.complex128]:

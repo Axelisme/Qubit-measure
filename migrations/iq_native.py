@@ -2,7 +2,6 @@
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import BaseResult
 from zcu_tools.program.v2.read_axes import ProductSums
@@ -76,16 +75,16 @@ def _signal(*axes: VariableAxisSpec, mean_field: str = "average") -> VariableSpe
     )
 
 
-def _trace[R: BaseResult, C: ConfigBase](
+def _trace[
+    R: BaseResult,
+](
     tag: str,
-    cfg_type: type[C],
     result_type: type[R],
     stats_type: type[ProductSums],
     signal: VariableSpec,
     *run_values: RunValueSpec,
-    version: str = "3.0",
-) -> GroupedAxesSpec[R, C]:
-    def restore(data: GroupedLoadData[C]) -> R:
+) -> GroupedAxesSpec[R]:
+    def restore(data: GroupedLoadData) -> R:
         mean = data.variable("data")
         average, stats = restore_iq(
             mean, data.variables.get(DataVariable("iq_moments")), stats_type
@@ -102,8 +101,6 @@ def _trace[R: BaseResult, C: ConfigBase](
     return GroupedAxesSpec(
         variables=(signal, moments_variable(signal.axes)),
         result_type=result_type,
-        cfg_type=cfg_type,
-        cfg_schema_version=version,
         tag=tag,
         result_builder=restore,
         result_validator=result_type.validate,
@@ -140,7 +137,6 @@ def _flux_switches() -> tuple[VariableAxisSpec, VariableAxisSpec]:
 
 MIST_GAIN = _trace(
     "mist/gain",
-    mist_gain_core.PowerDepCfg,
     mist_gain_core.PowerDepResult,
     PowerDepStats,
     _signal(
@@ -150,7 +146,6 @@ MIST_GAIN = _trace(
 )
 ALLXY = _trace(
     "twotone/ge/allxy",
-    allxy_core.AllXYCfg,
     allxy_core.AllXY_Result,
     ControlReadoutStats,
     _signal(
@@ -159,7 +154,6 @@ ALLXY = _trace(
 )
 LEN_RABI = _trace(
     "twotone/ge/rabi_length",
-    len_rabi_core.LenRabiCfg,
     len_rabi_core.LenRabiResult,
     ControlReadoutStats,
     _signal(
@@ -168,7 +162,6 @@ LEN_RABI = _trace(
 )
 ZIGZAG = _trace(
     "twotone/ge/zigzag",
-    zigzag_core.ZigZagCfg,
     zigzag_core.ZigZagResult,
     ControlReadoutStats,
     _signal(
@@ -179,39 +172,32 @@ ZIGZAG = _trace(
 )
 T1 = _trace(
     "twotone/ge/t1",
-    t1_core.T1Cfg,
     t1_core.T1Result,
     LifetimeStats,
     _signal(
         VariableAxisSpec(label="Time", unit="s", field_name="times", scale=1e-6),
     ),
-    version="4.0",
 )
 ECHO = _trace(
     "twotone/ge/t2echo",
-    echo_core.T2EchoCfg,
     echo_core.T2EchoResult,
     LifetimeStats,
     _signal(
         VariableAxisSpec(label="Time", unit="s", field_name="times", scale=1e-6),
     ),
     _detune(),
-    version="4.0",
 )
 RAMSEY = _trace(
     "twotone/ge/t2ramsey",
-    ramsey_core.T2RamseyCfg,
     ramsey_core.T2RamseyResult,
     LifetimeStats,
     _signal(
         VariableAxisSpec(label="Time", unit="s", field_name="times", scale=1e-6),
     ),
     _detune(),
-    version="4.0",
 )
 BATH_LENGTH = _trace(
     "twotone/reset/bath/length",
-    bath_length_core.LengthCfg,
     bath_length_core.LengthResult,
     ResetStats,
     _signal(
@@ -223,7 +209,6 @@ BATH_LENGTH = _trace(
 )
 BATH_PHASE = _trace(
     "twotone/reset/bath/phase",
-    bath_phase_core.PhaseCfg,
     bath_phase_core.PhaseResult,
     ResetStats,
     _signal(
@@ -232,7 +217,6 @@ BATH_PHASE = _trace(
 )
 DUAL_TONE_LENGTH = _trace(
     "twotone/reset/dual_tone/length",
-    dual_tone_length_core.LengthCfg,
     dual_tone_length_core.LengthResult,
     ResetStats,
     _signal(
@@ -242,7 +226,6 @@ DUAL_TONE_LENGTH = _trace(
 # The two flux scans have direct offline readers, not storage-import identities.
 FLUX_GAIN = _trace(
     "twotone/reset/flux/gain",
-    flux_gain_core.GainCfg,
     flux_gain_core.GainResult,
     ResetStats,
     _signal(
@@ -252,7 +235,6 @@ FLUX_GAIN = _trace(
 )
 FLUX_LENGTH = _trace(
     "twotone/reset/flux/length",
-    flux_length_core.LengthCfg,
     flux_length_core.LengthResult,
     ResetStats,
     _signal(
@@ -265,7 +247,7 @@ FLUX_LENGTH = _trace(
 
 
 def _restore_rabi_check(
-    data: GroupedLoadData[rabi_check_core.RabiCheckCfg],
+    data: GroupedLoadData,
 ) -> rabi_check_core.RabiCheckResult:
     mean = data.variable("data")
     average, stats = restore_iq(
@@ -286,15 +268,12 @@ RESET_RABI_SIGNAL = _signal(
 RABI_CHECK = GroupedAxesSpec(
     variables=(RESET_RABI_SIGNAL, moments_variable(RESET_RABI_SIGNAL.axes)),
     result_type=rabi_check_core.RabiCheckResult,
-    cfg_type=rabi_check_core.RabiCheckCfg,
-    cfg_schema_version="3.0",
     tag="twotone/reset/rabi_check",
     result_builder=_restore_rabi_check,
     result_validator=rabi_check_core.RabiCheckResult.validate,
 )
 SINGLE_TONE_LENGTH = _trace(
     "twotone/reset/single_tone/length",
-    single_tone_length_core.LengthCfg,
     single_tone_length_core.LengthResult,
     ResetStats,
     _signal(

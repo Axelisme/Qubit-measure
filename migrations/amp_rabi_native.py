@@ -1,11 +1,10 @@
-"""Native 3 Amp Rabi declaration, independent of new acquisitions."""
-
-from dataclasses import dataclass
+"""Native 3 Amp Rabi declaration and the one-shot stand-in for mean-only runs."""
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import DataVariable, JsonObject
 
+from migrations.iq_native import moments_variable, restore_iq
 from migrations.native import (
     GroupedAxesSpec,
     GroupedLoadData,
@@ -13,34 +12,45 @@ from migrations.native import (
     VariableSpec,
     VariableZSpec,
 )
-from zcu_lab.v2.twotone.rabi.amp_rabi.core import AmpRabiCfg
+from zcu_lab.v2.twotone.rabi.amp_rabi.core import (
+    AmpRabiResult,
+    AmpRabiStats,
+)
+
+# Stored with every run whose sums come from one_shot_sums.
+ONE_SHOT_NOTE: JsonObject = {
+    "placeholder_shot_count": 1,
+    "note": (
+        "The major 3 file stored only the mean IQ. Each measured gain is written "
+        "as one shot at that mean. The count and second moments were not measured."
+    ),
+}
 
 
-@dataclass(frozen=True)
-class _HistoricalResult:
-    amps: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    iq_moments: NDArray[np.float64] | None
+def one_shot_sums(mean: NDArray[np.complex128]) -> NDArray[np.float64]:
+    """Return IQ sums of one shot at each mean, on a new last axis of length 6.
+
+    The columns are 1, I, Q, I², IQ and Q². The mean reads back unchanged and
+    its SEM is undefined. A mean that is not finite gives an all-NaN row.
+    """
+    i, q = mean.real, mean.imag
+    sums = np.stack([np.ones_like(i), i, q, i * i, i * q, q * q], axis=-1)
+    sums[~np.isfinite(mean)] = np.nan
+    return sums
 
 
-def _restore(data: GroupedLoadData[AmpRabiCfg]) -> _HistoricalResult:
-    signal = data.variable("data")
-    gains = signal.axes[0]
+def _restore(data: GroupedLoadData) -> AmpRabiResult:
+    mean = data.variable("data")
     moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return _HistoricalResult(gains, signal.z, None)
-    columns, moment_gains = moments.axes
-    if not np.array_equal(gains, moment_gains):
-        raise ValueError("/vars/iq_moments: Gain axis must equal /vars/data Gain axis")
-    if not np.array_equal(columns, np.arange(6)):
-        raise ValueError(
-            "/vars/iq_moments: Moment axis must contain columns 0 through 5"
-        )
-    return _HistoricalResult(gains, signal.z, moments.z)
+    _, stats = restore_iq(mean, moments, AmpRabiStats)
+    if stats is None:
+        stats = AmpRabiStats(one_shot_sums(mean.z))
+    # The writer computed the mean from these sums, so only rounding may differ.
+    elif not np.allclose(mean.z, stats.iq.mean, rtol=1e-9, atol=0, equal_nan=True):
+        raise ValueError("/vars/data: does not match the mean of /vars/iq_moments")
+    return AmpRabiResult(amps=mean.axes[0], stats=stats)
 
 
-# Reading validates the original mean and optional moments. It does
-# not choose either as a replacement for the other or construct modern shots.
 AMP_RABI_V3 = GroupedAxesSpec(
     variables=(
         VariableSpec(
@@ -48,19 +58,10 @@ AMP_RABI_V3 = GroupedAxesSpec(
             (VariableAxisSpec(field_name="amps", label="Gain", unit=""),),
             VariableZSpec("signals", label="Signal", unit="a.u.", dtype=np.complex128),
         ),
-        VariableSpec(
-            "iq_moments",
-            (
-                VariableAxisSpec(label="Moment", unit="", values=tuple(range(6))),
-                VariableAxisSpec(field_name="amps", label="Gain", unit=""),
-            ),
-            VariableZSpec("iq_moments", label="IQ moments", unit=""),
-            required=False,
-        ),
+        moments_variable((VariableAxisSpec(field_name="amps", label="Gain", unit=""),)),
     ),
-    result_type=_HistoricalResult,
-    cfg_type=AmpRabiCfg,
-    cfg_schema_version="3.0",
+    result_type=AmpRabiResult,
     tag="twotone/ge/rabi_gain",
     result_builder=_restore,
+    result_validator=AmpRabiResult.validate,
 )

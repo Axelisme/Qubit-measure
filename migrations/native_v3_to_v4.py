@@ -8,6 +8,7 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 import h5py as h5
 import numpy as np
@@ -17,6 +18,7 @@ from zcu_tools.experiment import BaseResult
 from zcu_tools.experiment.metadata import RunMetadataContent
 
 from migrations import container_v3
+from migrations.amp_rabi_native import AMP_RABI_V3, ONE_SHOT_NOTE
 from migrations.native_specs import NATIVE_3_SPECS
 
 SPECS = {spec.tag: spec for spec in NATIVE_3_SPECS}
@@ -26,10 +28,15 @@ MAX_BYTES = 2 * 1024**3
 
 @dataclass(frozen=True)
 class Outcome:
-    """What happened to one data.h5; reason is None unless it stays major 3."""
+    """What happened to one data.h5.
+
+    converted: replaced by major 4. convertible: a preview succeeded. skipped:
+    the header is not major 3. failed: still major 3. reason explains the last
+    two and is None for the others.
+    """
 
     path: Path
-    status: str
+    status: Literal["converted", "convertible", "skipped", "failed"]
     reason: str | None = None
 
 
@@ -39,6 +46,8 @@ def restore_result(stored: v3_models.Container) -> BaseResult:
     Raise ValueError for an experiment without a declaration, content the
     declaration does not cover, or data the current Result cannot hold.
     """
+    if "metadata" not in stored.docs:
+        raise ValueError("/docs/metadata is missing")
     tag = RunMetadataContent(stored.docs["metadata"]).experiment
     if tag not in SPECS:
         raise ValueError(f"no major 3 declaration for experiment {tag!r}")
@@ -47,10 +56,7 @@ def restore_result(stored: v3_models.Container) -> BaseResult:
     unknown |= _run_value_names(stored.docs) - {v.wire_name for v in spec.run_values}
     if unknown:
         raise ValueError(f"content without a declaration: {sorted(unknown)}")
-    result = spec.restore(stored)
-    if not isinstance(result, BaseResult):
-        raise ValueError(f"{tag}: the current Result cannot hold a mean without counts")
-    return result
+    return spec.restore(stored)
 
 
 def convert_container(stored: v3_models.Container, result: BaseResult) -> Container:
@@ -58,10 +64,16 @@ def convert_container(stored: v3_models.Container, result: BaseResult) -> Contai
 
     The arrays are what the Result saves. All documents, opaque groups and root
     attributes are kept, except docs/run_values, whose entries are now arrays.
+    A mean-only Amp Rabi run gets docs/native_v3_to_v4, which says that its shot
+    counts are placeholders.
     """
+    docs = {name: doc for name, doc in stored.docs.items() if name != "run_values"}
+    tag = RunMetadataContent(stored.docs["metadata"]).experiment
+    if tag == AMP_RABI_V3.tag and "iq_moments" not in stored.vars:
+        docs["native_v3_to_v4"] = ONE_SHOT_NOTE
     return Container(
         vars=result.save(),
-        docs={name: doc for name, doc in stored.docs.items() if name != "run_values"},
+        docs=docs,
         groups=stored.groups,
         attrs=replace(stored.attrs, format_version="4.0"),
     )
@@ -155,8 +167,10 @@ def _convert_one(
 
 def _replace_file(path: Path, kept: Path) -> None:
     converted = path.with_name(f"{path.name}.v4")
-    convert_file(path, converted)
     try:
+        # A killed run may have left its unfinished output under this name.
+        converted.unlink(missing_ok=True)
+        convert_file(path, converted)
         # An interrupted earlier run may have left an identical backup.
         if not kept.exists():
             kept.parent.mkdir(parents=True, exist_ok=True)

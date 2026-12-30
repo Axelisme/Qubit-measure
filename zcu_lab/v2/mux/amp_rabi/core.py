@@ -115,12 +115,11 @@ from zcu_tools.program.v2.modules import (
 from zcu_tools.program.v2.read_axes import IQStats
 from zcu_tools.program.v2.utils import sweep2param
 
-from zcu_lab.v2.mux._moments import MuxIQStats, project_iq, validate_iq_moments
+from zcu_lab.v2.mux._moments import MuxIQStats, project_iq
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.mux import (
     MuxAmpRabiResult,
     MuxFitFailure,
-    validate_mux_result,
 )
 from zcu_lab.v2.support.mux_persistence import mux_rabi_run_spec
 from zcu_lab.v2.support.mux_sweep_cfg import (
@@ -477,10 +476,9 @@ class MuxAmpRabiExp(Experiment[MuxAmpRabiResult, MuxAmpRabiCfg]):
         """
         # 1. Validate saved gain/IQ axes before calibrating the original participant tones.
         result = source.result
-        validate_mux_result(result)
+        result.validate()
         moments = None if result.stats is None else result.stats.sums
         signals = result.signals
-        validate_iq_moments(moments, signals)
         outcomes: list[MuxAmpRabiFit | MuxFitFailure] = []
         # 2. Analyze each tone on its own acquired grid after the requested leading-point skip.
         for row, raw_index in enumerate(result.tone_indices):

@@ -13,7 +13,7 @@ from zcu_tools.experiment import (
     RunSpec,
 )
 
-from .mux import MuxRabiResult, MuxSweepResult, validate_mux_result
+from .mux import MuxRabiResult, MuxSweepResult, validate_tone_grid
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,7 @@ class MuxFreqResult(MuxSweepResult, BaseResult):
     def validate(self) -> None:
         """Reject invalid tone indices, empty or nonfinite sweeps or mismatched IQ."""
         super().validate()
-        validate_mux_result(self)
+        validate_tone_grid(self.tone_indices, self.coordinates)
 
 
 def _labber_sweep(

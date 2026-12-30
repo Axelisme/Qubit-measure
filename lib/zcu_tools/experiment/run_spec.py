@@ -9,7 +9,7 @@ from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import Variable
 from zcu_tools.resources.entry import SaveContext, default_save_stem
 
-from .result_data import BaseResult
+from .result_data import BaseResult, declared_array_names
 
 ResultT = TypeVar("ResultT")
 CfgT = TypeVar("CfgT", bound=ConfigBase)
@@ -31,7 +31,8 @@ class RunSpec(Generic[ResultT, CfgT]):
     labber_layout declares common or independent export grids.
     These options do not affect the Native arrays or invoke Labber on save_run.
 
-    Invalid versions or conflicting export options raise ValueError.
+    Invalid versions, conflicting export options and labber_variables that the
+    Result does not declare raise ValueError.
     """
 
     tag: str
@@ -63,3 +64,8 @@ class RunSpec(Generic[ResultT, CfgT]):
                 self.labber_variables
             ):
                 raise ValueError("labber_variables must be nonempty with unique names")
+            unknown = set(self.labber_variables) - declared_array_names(
+                self.result_type
+            )
+            if unknown:
+                raise ValueError(f"labber_variables not declared: {sorted(unknown)}")

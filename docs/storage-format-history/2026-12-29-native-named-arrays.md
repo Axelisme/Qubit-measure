@@ -18,7 +18,7 @@
 不要只改檔頭。[轉檔工具](../../migrations/README.md#convert-native-major-3-to-major-4)先備份，再逐檔轉成 major 4。被拒絕的檔保留原樣，可用當時支援該版面的程式讀取副本。下列情形另有處理方式：
 
 - [只有平均的 One-tone 窄掃](../../migrations/README.md#reanalyze-mean-spectra-offline)可用歷史版本重做擬合，不補發數或矩。
-- [只有平均的 Gain Amp Rabi](../../migrations/README.md#amp-rabi-mean-only-csv-export)可以另存 CSV，不產生新版 Native。
+- [只有平均的 Gain Amp Rabi](2026-12-29-gain-amp-rabi.md#舊檔怎麼讀)會轉成每點一發，並註明發數是補的。
 - 整樹匯入與 [ZigZag gain 轉換](../../migrations/README.md#legacy-zigzag-gain-to-native)已[退役](2026-12-30-migration-baseline.md)。它們產生的 Run 是 major 3，同樣用轉檔工具升級。
 
 [回到歷程](INDEX.md)

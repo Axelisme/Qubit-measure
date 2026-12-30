@@ -16,8 +16,9 @@
 
 ## 舊檔怎麼讀
 
-現行一般 Load 不接受本實驗的 major 3，包括舊校準檔。[major 4 轉檔工具](../../migrations/README.md#convert-native-major-3-to-major-4)也拒絕這些檔，原檔保持不變。
+現行一般 Load 不接受本實驗的 major 3。用 [major 4 轉檔工具](../../migrations/README.md#convert-native-major-3-to-major-4)升級。它只處理名為 `data.h5` 的檔案，不處理校準的 `amp-rabi.h5`。
 
-- 舊檔只有 `data` 時，用 [Amp Rabi CSV 匯出](../../migrations/README.md#amp-rabi-mean-only-csv-export)另存 gain、平均 I、平均 Q。不能用平均還原發數、二階總和或 shot SEM。Tag 為 `TimeDomain/amp_rabi` 的檔案不在此匯出範圍。
-- 舊檔也有 `iq_moments` 時，保留原檔。若要另存新格式，先核對 gain 座標、原欄序、IQ 校正和兩份平均的一致性，再明定浮點容差並驗證新 Load。證據不足不轉換。
-- [原版面對照](../../migrations/amp_rabi_native.py)只讀出平均和選填的六矩，不依現行 Result 猜欄位。
+- 舊檔只有 `data` 時，每個量過的 gain 寫成一發，值等於原平均。平均不變，誤差無法計算。發數和二階總和是補的，不是量到的。`/docs/native_v3_to_v4` 記下這件事。
+- Tag 為 `TimeDomain/amp_rabi` 的檔案沒有對照，工具拒絕轉換。
+- 舊檔也有 `iq_moments` 時，直接沿用這份總和。Gain 座標、欄序或平均不一致就拒絕，平均的相對容差是 1e-9。
+- [原版面對照](../../migrations/amp_rabi_native.py)明寫舊檔的變數和軸，不從現行 Result 推導。

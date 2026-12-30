@@ -142,12 +142,11 @@ from zcu_tools.program.v2.modules import (
 from zcu_tools.program.v2.read_axes import IQStats
 from zcu_tools.utils.process import rotate2real
 
-from zcu_lab.v2.mux._moments import MuxIQStats, project_iq, validate_iq_moments
+from zcu_lab.v2.mux._moments import MuxIQStats, project_iq
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.mux import (
     MuxFitFailure,
     MuxLenRabiResult,
-    validate_mux_result,
 )
 from zcu_lab.v2.support.mux_persistence import mux_rabi_run_spec
 from zcu_lab.v2.support.mux_sweep_cfg import (
@@ -614,10 +613,9 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
         """
         # 1. Fit acquired length points per tone, with optional damping and a fixed or free phase.
         result = source.result
-        validate_mux_result(result)
+        result.validate()
         moments = None if result.stats is None else result.stats.sums
         signals = result.signals
-        validate_iq_moments(moments, signals)
         outcomes: list[MuxLenRabiFit | MuxFitFailure] = []
         # 2. Drop missing IQ per tone without substituting points from another length grid.
         for row, raw_index in enumerate(result.tone_indices):

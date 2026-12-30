@@ -7,7 +7,7 @@
 | Input | What to do |
 | --- | --- |
 | Native major 4 `data.h5` | Use the current experiment's Load. A missing typed cfg does not invalidate the measured data. |
-| Native major 3 `data.h5` | [Convert it to major 4](#convert-native-major-3-to-major-4). For a mean-only Amp Rabi run, [export a CSV](#amp-rabi-mean-only-csv-export). |
+| Native major 3 `data.h5` | [Convert it to major 4](#convert-native-major-3-to-major-4). |
 | Archived `legacy.h5` | Leave the file in its Run directory. Use the [format history](../docs/storage-format-history/INDEX.md) to select a compatible offline reader. Renaming it back is not a conversion. |
 | Parameters, file names, predictors or component records | Use the [parameter upgrade guide](../docs/parameter-upgrades.md). Preview first. |
 | Older imports and retired converters | See the [baseline change](../docs/storage-format-history/2026-12-30-migration-baseline.md). Those commands belong to Git revision `c8cde6520`, not this checkout. |
@@ -34,27 +34,16 @@ To replace the files, name a backup directory outside the root. Each source is c
 uv run --directory . --no-sync -- python -m migrations.native_v3_to_v4 /path/to/Database --backup /path/to/backup
 ```
 
-The converted file keeps the metadata, cfg, other documents, opaque groups and modification time. A file is replaced only if the current Result reads the new one. Rerun the same command after an interruption: converted files are skipped. Exit code 1 means that at least one file stayed major 3, and each is listed with its reason.
+The converted file keeps the metadata, cfg, other documents, opaque groups and modification time. A file is replaced only if the current Result reads the new one. Rerun the same command after an interruption: converted files are skipped, and an unfinished `data.h5.v4` is replaced. Exit code 1 means that at least one file stayed major 3, and each is listed with its reason.
 
 - Unit conversion can change the last digit of a coordinate.
 - If a run has both a mean and `iq_moments`, the mean comes from the moments. Points without moments keep their stored mean.
 - Index axes such as `Shot Index` must equal 0, 1, 2, … and become dimension names. A file with other values is refused.
 - `twotone/reset/rabi_check` files with two branches get an unmeasured third branch filled with NaN.
 - MIST, T1 tone sweep, Raman and STIRAP runs stored class numbers only. The converted counts have class names but no confusion matrix; the original classifier stays in cfg.
-- Mean-only Gain Amp Rabi and `onetone/freq` files are refused, because a mean does not determine the shot counts that major 4 stores.
+- Mean-only Gain Amp Rabi files are written as one shot per measured gain. The mean is unchanged and has no error bar. The document `/docs/native_v3_to_v4` says that the counts are placeholders. A file that also has `iq_moments` keeps those sums, and is refused if its mean disagrees with them.
+- Mean-only `onetone/freq` files are refused, because a mean does not determine the shot counts that major 4 stores.
 - Files above 2 GiB are refused unless `--max-bytes` allows them. Conversion needs several times the file size in memory.
-
-## Amp Rabi mean-only CSV export
-
-From the checkout root, pass one historical file and a new CSV path to [`migrations.amp_rabi_csv`](amp_rabi_csv.py):
-
-```bash
-uv run --directory . --no-sync -- python -m migrations.amp_rabi_csv /path/to/old/data.h5 /path/to/mean.csv
-```
-
-The exporter checks the Native major-3 header and the experiment tag `twotone/ge/rabi_gain`. It accepts only a `data` variable containing complex mean IQ in `a.u.` on a single unitless `Gain` axis. It does not reconstruct the run cfg. Files tagged `TimeDomain/amp_rabi` or containing shot moments are outside this export path.
-
-The CSV has three columns, `gain`, `mean_i`, and `mean_q`, in the stored scan order. The tool leaves the source untouched and refuses an existing output path. It does not produce shot counts, second moments, SEM, or a replacement Native file.
 
 ## Legacy result/Database → Native storage
 

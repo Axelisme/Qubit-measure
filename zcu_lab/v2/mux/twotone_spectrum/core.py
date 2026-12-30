@@ -114,7 +114,6 @@ from zcu_lab.v2.support import live_line
 from zcu_lab.v2.support.mux import (
     MuxFitFailure,
     averaged_mux_signal,
-    validate_mux_result,
 )
 from zcu_lab.v2.support.mux_persistence import MuxFreqResult, mux_frequency_run_spec
 from zcu_lab.v2.support.mux_sweep_cfg import (
@@ -464,7 +463,7 @@ class MuxFreqExp(Experiment[MuxFreqResult, MuxFreqCfg]):
         """
         # 1. Retain acquired IQ on each tone's actual frequency grid for independent line-shape fits.
         result = source.result
-        validate_mux_result(result)
+        result.validate()
 
         # Each qubit keeps its own frequency grid and can fail independently.
         outcomes: list[MuxFreqFit | MuxFitFailure] = []

@@ -8,7 +8,6 @@ from typing import Generic, Literal, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike
-from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
     DataVariable,
     Variable,
@@ -25,7 +24,6 @@ from migrations.run_values import (
 )
 
 T_Result = TypeVar("T_Result")
-T_Config = TypeVar("T_Config", bound=ConfigBase)
 
 
 @dataclass(frozen=True)
@@ -83,13 +81,13 @@ class LoadedVariableData:
 
 
 @dataclass(frozen=True)
-class GroupedLoadData(Generic[T_Config]):
+class GroupedLoadData:
     """Validated grouped arrays used to rebuild an experiment Result.
 
     variables maps each present DataVariable identity to its memory-unit loaded
     arrays. Absent optional variables have no entry. run_values contains the
     fixed values already decoded and converted to memory units. Result builders
-    reconstruct from these inputs before typed cfg validation.
+    reconstruct from these inputs alone.
     """
 
     variables: Mapping[DataVariable, LoadedVariableData]
@@ -192,22 +190,19 @@ class VariableSpec:
 
 
 @dataclass(frozen=True)
-class GroupedAxesSpec(Generic[T_Result, T_Config]):
-    """One historical tag, cfg identity and typed reconstruction from disk logs.
+class GroupedAxesSpec(Generic[T_Result]):
+    """One historical tag and typed reconstruction from disk logs.
 
     variables declares required and optional inputs in disk order. run_values
     names fixed inputs in docs/run_values. result_builder receives decoded
-    values and must return result_type; result_validator may reject a result
-    before the concrete cfg is restored.
+    values and must return result_type; result_validator may reject a result.
     """
 
     variables: tuple[VariableSpec, ...]
     result_type: type[T_Result]
-    cfg_type: type[T_Config]
     tag: str
-    result_builder: Callable[[GroupedLoadData[T_Config]], T_Result]
+    result_builder: Callable[[GroupedLoadData], T_Result]
     result_validator: Callable[[T_Result], None] | None = None
-    cfg_schema_version: str = "1.0"  # declaration-owned cfg major.minor
     run_values: tuple[RunValueDeclaration, ...] = field(default=(), kw_only=True)
 
     def restore(self, stored: Container) -> T_Result:

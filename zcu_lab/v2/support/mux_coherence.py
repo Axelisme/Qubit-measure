@@ -14,6 +14,7 @@ from zcu_tools.program.v2 import Pulse, SweepCfg
 from zcu_lab.v2.mux._moments import MuxIQStats
 from zcu_lab.v2.support.iq_mean import mean_iq
 
+from .mux import validate_tone_indices
 from .mux_sweep_cfg import MuxAcquisition, MuxDriveToneCfg, validate_mux_tones
 
 
@@ -101,58 +102,22 @@ class MuxCoherenceResult(BaseResult):
     ] = None
 
     def validate(self) -> None:
-        """Raise ValueError for invalid tone, delay, IQ or detune data."""
+        """Raise ValueError for invalid tone, delay, IQ or detune data.
+
+        Require K,P>0, unique nonnegative indices and finite nonnegative delays.
+        Unfinished IQ and unknown detunes are NaN, never infinite.
+        """
         super().validate()
-        validate_coherence_result(self)
+        validate_tone_indices(self.tone_indices)
+        times = self.times
+        if not times.size or not np.all(np.isfinite(times)) or np.any(times < 0):
+            raise ValueError("times must be nonempty, finite and nonnegative")
+        if np.any(np.isinf(self.signals)):
+            raise ValueError("signals may contain NaN partial data, not infinity")
+        if np.any(np.isinf(self.actual_detunes)):
+            raise ValueError("actual_detunes must be finite or NaN")
 
     @property
     def signals(self) -> NDArray[np.complex128]:
         """Return the current mean IQ on the common requested delay grid."""
         return mean_iq(None if self.stats is None else self.stats.iq, self.average)
-
-
-def validate_coherence_result(result: MuxCoherenceResult) -> None:
-    """Check Ramsey/Echo delay, IQ and applied detune array shapes and dtypes.
-
-    Require K,P>0, unique nonnegative indices and nonnegative finite requested
-    times. Actual detunes may be NaN when the
-    owner cannot estimate a rate, but not infinite. Raises ValueError, never fits or
-    changes data; callers must not turn source-contract errors into fit failures.
-    """
-    # Keep original readout indices paired with the requested delay grid.
-    indices, times = result.tone_indices, result.times
-    if (
-        indices.dtype != np.dtype(np.int64)
-        or indices.ndim != 1
-        or not indices.size
-        or np.any(indices < 0)
-        or np.unique(indices).size != indices.size
-    ):
-        raise ValueError("tone_indices must be unique nonnegative int64 (K,)")
-    if (
-        times.dtype != np.dtype(np.float64)
-        or times.ndim != 1
-        or not times.size
-        or not np.all(np.isfinite(times))
-        or np.any(times < 0)
-    ):
-        raise ValueError("times must be finite nonnegative float64 (P,) µs")
-
-    # Partial acquisition may leave NaN IQ, but never infinite samples.
-    signals = result.signals
-    if signals.dtype != np.dtype(np.complex128) or signals.shape != (
-        indices.size,
-        times.size,
-    ):
-        raise ValueError("signals must be complex128 (K,P)")
-    if np.any(np.isinf(signals)):
-        raise ValueError("signals may contain NaN partial data, not infinity")
-
-    # An unavailable rounded detune stays NaN.
-    detunes = result.actual_detunes
-    if (
-        detunes.dtype != np.dtype(np.float64)
-        or detunes.shape != indices.shape
-        or np.any(np.isinf(detunes))
-    ):
-        raise ValueError("actual_detunes must be float64 (K,), finite or NaN")

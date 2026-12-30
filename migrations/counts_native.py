@@ -5,7 +5,6 @@ from collections.abc import Callable
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_classes import ReadoutClasses
-from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.experiment import BaseResult
 from zcu_tools.program.v2.read_axes import ProductSums
 
@@ -18,86 +17,69 @@ from migrations.native import (
     VariableZSpec,
 )
 from migrations.run_values import ReadoutClassesSpec
-from zcu_lab.v2.singleshot.ac_stark.core import AcStarkCfg, AcStarkResult, AcStarkStats
-from zcu_lab.v2.singleshot.mist.freq.core import FreqCfg, FreqResult
-from zcu_lab.v2.singleshot.mist.power.core import PowerCfg, PowerResult
-from zcu_lab.v2.singleshot.mist.power_freq.core import FreqPowerCfg, FreqPowerResult
-from zcu_lab.v2.singleshot.mist.pre_freq.core import PreFreqCfg, PreFreqResult
+from zcu_lab.v2.singleshot.ac_stark.core import AcStarkResult, AcStarkStats
+from zcu_lab.v2.singleshot.mist.freq.core import FreqResult
+from zcu_lab.v2.singleshot.mist.power.core import PowerResult
+from zcu_lab.v2.singleshot.mist.power_freq.core import FreqPowerResult
+from zcu_lab.v2.singleshot.mist.pre_freq.core import PreFreqResult
 from zcu_lab.v2.singleshot.mist.statistics import MISTStats
 from zcu_lab.v2.singleshot.reset_check.core import (
-    ResetCheckCfg,
     ResetCheckResult,
     ResetCheckStats,
 )
-from zcu_lab.v2.singleshot.t1.core import T1Cfg, T1Result, T1Stats
+from zcu_lab.v2.singleshot.t1.core import T1Result, T1Stats
 from zcu_lab.v2.singleshot.t1_tone.core import (
-    T1WithToneCfg,
     T1WithToneResult,
     T1WithToneStats,
 )
 from zcu_lab.v2.singleshot.t1_tone_sweep.core import T1WithToneSweepStats
 from zcu_lab.v2.singleshot.t1_tone_sweep.freq import (
-    T1WithToneSweepFreqCfg,
     T1WithToneSweepFreqResult,
 )
 from zcu_lab.v2.singleshot.t1_tone_sweep.gain import (
-    T1WithToneSweepGainCfg,
     T1WithToneSweepGainResult,
 )
 from zcu_lab.v2.two_qubit._readout import HeraldedPairStats, PairStats
-from zcu_lab.v2.two_qubit.chevron.core import ChevronCfg, ChevronResult
+from zcu_lab.v2.two_qubit.chevron.core import ChevronResult
 from zcu_lab.v2.two_qubit.conditional_phase.core import (
-    ConditionalPhaseCfg,
     ConditionalPhaseResult,
-)
-from zcu_lab.v2.two_qubit.conditional_phase_heralded.config import (
-    ConditionalPhaseHeraldedCfg,
 )
 from zcu_lab.v2.two_qubit.conditional_phase_heralded.core import (
     ConditionalPhaseHeraldedResult,
 )
 from zcu_lab.v2.two_qubit.conditional_spectroscopy.core import (
-    SpectroscopyCfg,
     SpectroscopyResult,
 )
 from zcu_lab.v2.two_qubit.conditional_spectroscopy_flux_dep.core import (
-    SpectroscopyFluxDepCfg,
     SpectroscopyFluxDepResult,
 )
 from zcu_lab.v2.two_qubit.conditional_spectroscopy_flux_dep_heralded.core import (
-    HeraldedSpectroscopyFluxDepCfg,
     HeraldedSpectroscopyFluxDepResult,
 )
 from zcu_lab.v2.two_qubit.conditional_spectroscopy_heralded.core import (
-    HeraldedSpectroscopyCfg,
     HeraldedSpectroscopyResult,
 )
 from zcu_lab.v2.two_qubit.constructive_phase.core import (
-    ConstructivePhaseCfg,
     ConstructivePhaseResult,
 )
-from zcu_lab.v2.two_qubit.cz_amplitude.core import CZAmplitudeCfg, CZAmplitudeResult
-from zcu_lab.v2.two_qubit.idle_zz.core import IdleZZCfg, IdleZZResult
+from zcu_lab.v2.two_qubit.cz_amplitude.core import CZAmplitudeResult
+from zcu_lab.v2.two_qubit.idle_zz.core import IdleZZResult
 from zcu_lab.v2.two_qubit.idle_zz_flux_dep.core import (
-    IdleZZFluxDepCfg,
     IdleZZFluxDepResult,
 )
-from zcu_lab.v2.two_qubit.local_z.core import LocalZCfg, LocalZResult
+from zcu_lab.v2.two_qubit.local_z.core import LocalZResult
 from zcu_lab.v2.two_qubit.local_z_heralded.core import (
-    LocalZHeraldedCfg,
     LocalZHeraldedResult,
 )
-from zcu_lab.v2.two_qubit.rb.core import RBCfg, RBResult
-from zcu_lab.v2.two_qubit.rb_heralded.core import RBHeraldedCfg, RBHeraldedResult
+from zcu_lab.v2.two_qubit.rb.core import RBResult
+from zcu_lab.v2.two_qubit.rb_heralded.core import RBHeraldedResult
 from zcu_lab.v2.twotone._centroid3_counts import STATE_LABELS, Centroid3Counts
-from zcu_lab.v2.twotone.raman_gf.core import RamanGFCfg, RamanGFResult
+from zcu_lab.v2.twotone.raman_gf.core import RamanGFResult
 from zcu_lab.v2.twotone.stirap.amplitude.core import (
-    StirapAmplitudeCfg,
     StirapAmplitudeResult,
 )
-from zcu_lab.v2.twotone.stirap.delay.core import StirapDelayCfg, StirapDelayResult
+from zcu_lab.v2.twotone.stirap.delay.core import StirapDelayResult
 from zcu_lab.v2.twotone.stirap.detuning.core import (
-    StirapDetuningCfg,
     StirapDetuningResult,
 )
 
@@ -112,17 +94,17 @@ def _grid_fields(
     }
 
 
-def _counts[R: BaseResult, C: ConfigBase](
+def _counts[
+    R: BaseResult,
+](
     tag: str,
-    cfg_type: type[C],
-    version: str,
     result_type: type[R],
     stats_type: type[ProductSums],
     variable: VariableSpec,
-) -> GroupedAxesSpec[R, C]:
+) -> GroupedAxesSpec[R]:
     """Declare one count grid whose file records its readout classes."""
 
-    def restore(data: GroupedLoadData[C]) -> R:
+    def restore(data: GroupedLoadData) -> R:
         counts = data.variable(variable.data_variable)
         classes = data.run_values.readout_classes("stats.classes")
         fields = _grid_fields(variable, counts)
@@ -132,8 +114,6 @@ def _counts[R: BaseResult, C: ConfigBase](
     return GroupedAxesSpec(
         variables=(variable,),
         result_type=result_type,
-        cfg_type=cfg_type,
-        cfg_schema_version=version,
         tag=tag,
         result_builder=restore,
         result_validator=result_type.validate,
@@ -141,21 +121,21 @@ def _counts[R: BaseResult, C: ConfigBase](
     )
 
 
-def _numbered_counts[R: BaseResult, C: ConfigBase](
+def _numbered_counts[
+    R: BaseResult,
+](
     tag: str,
-    cfg_type: type[C],
-    version: str,
     result_type: type[R],
     stats: Callable[[NDArray[np.float64]], ProductSums],
     variable: VariableSpec,
-) -> GroupedAxesSpec[R, C]:
+) -> GroupedAxesSpec[R]:
     """Declare one count grid whose file only numbers its classes.
 
     stats names the columns. The calibration stayed in cfg, so the restored
     classes have no confusion matrix.
     """
 
-    def restore(data: GroupedLoadData[C]) -> R:
+    def restore(data: GroupedLoadData) -> R:
         counts = data.variable(variable.data_variable)
         fields = _grid_fields(variable, counts)
         fields["stats"] = stats(counts.z)
@@ -164,8 +144,6 @@ def _numbered_counts[R: BaseResult, C: ConfigBase](
     return GroupedAxesSpec(
         variables=(variable,),
         result_type=result_type,
-        cfg_type=cfg_type,
-        cfg_schema_version=version,
         tag=tag,
         result_builder=restore,
         result_validator=result_type.validate,
@@ -185,14 +163,14 @@ def _centroid3_stats(sums: NDArray[np.float64]) -> Centroid3Counts:
     return Centroid3Counts(sums, classes=(ReadoutClasses(STATE_LABELS, None),))
 
 
-def _pair[R: BaseResult, C: ConfigBase](
+def _pair[
+    R: BaseResult,
+](
     tag: str,
-    cfg_type: type[C],
-    version: str,
     result_type: type[R],
     label: str,
     *scan_axes: VariableAxisSpec,
-) -> GroupedAxesSpec[R, C]:
+) -> GroupedAxesSpec[R]:
     sums = VariableSpec(
         "sums",
         (
@@ -202,14 +180,12 @@ def _pair[R: BaseResult, C: ConfigBase](
         ),
         VariableZSpec("stats.sums", label=label, unit=""),
     )
-    return _counts(tag, cfg_type, version, result_type, PairStats, sums)
+    return _counts(tag, result_type, PairStats, sums)
 
 
 PAIR_EXPERIMENTS = (
     _pair(
         "two_qubit/chevron",
-        ChevronCfg,
-        "7.2",
         ChevronResult,
         "Terminal class counts",
         VariableAxisSpec(
@@ -224,8 +200,6 @@ PAIR_EXPERIMENTS = (
     ),
     _pair(
         "two_qubit/conditional_phase",
-        ConditionalPhaseCfg,
-        "9.2",
         ConditionalPhaseResult,
         "Joint class counts",
         VariableAxisSpec(
@@ -243,8 +217,6 @@ PAIR_EXPERIMENTS = (
     ),
     _pair(
         "two_qubit/conditional_spectroscopy",
-        SpectroscopyCfg,
-        "10.1",
         SpectroscopyResult,
         "Joint class counts",
         VariableAxisSpec(
@@ -259,8 +231,6 @@ PAIR_EXPERIMENTS = (
     ),
     _pair(
         "two_qubit/constructive_phase",
-        ConstructivePhaseCfg,
-        "7.2",
         ConstructivePhaseResult,
         "Terminal class counts",
         VariableAxisSpec(
@@ -274,16 +244,12 @@ PAIR_EXPERIMENTS = (
     ),
     _pair(
         "two_qubit/cz_amplitude",
-        CZAmplitudeCfg,
-        "8.2",
         CZAmplitudeResult,
         "Joint class counts",
         VariableAxisSpec(label="Common gain scale", unit="", field_name="scales"),
     ),
     _pair(
         "two_qubit/idle_zz",
-        IdleZZCfg,
-        "9.1",
         IdleZZResult,
         "Class counts",
         VariableAxisSpec(label="Delay", unit="s", field_name="delays", scale=1e-6),
@@ -293,8 +259,6 @@ PAIR_EXPERIMENTS = (
     ),
     _pair(
         "two_qubit/local_z",
-        LocalZCfg,
-        "8.1",
         LocalZResult,
         "Joint class counts",
         VariableAxisSpec(
@@ -309,8 +273,6 @@ PAIR_EXPERIMENTS = (
     ),
     _pair(
         "two_qubit/rb",
-        RBCfg,
-        "9.1",
         RBResult,
         "Joint class counts",
         VariableAxisSpec(
@@ -322,13 +284,13 @@ PAIR_EXPERIMENTS = (
 )
 
 
-def _heralded[R: BaseResult, C: ConfigBase](
+def _heralded[
+    R: BaseResult,
+](
     tag: str,
-    cfg_type: type[C],
-    version: str,
     result_type: type[R],
     *scan_axes: VariableAxisSpec,
-) -> GroupedAxesSpec[R, C]:
+) -> GroupedAxesSpec[R]:
     sums = VariableSpec(
         "sums",
         (
@@ -346,7 +308,7 @@ def _heralded[R: BaseResult, C: ConfigBase](
         ),
         VariableZSpec("stats.sums", label="Herald × terminal class counts", unit=""),
     )
-    return _counts(tag, cfg_type, version, result_type, HeraldedPairStats, sums)
+    return _counts(tag, result_type, HeraldedPairStats, sums)
 
 
 def _dc_values() -> VariableAxisSpec:
@@ -364,8 +326,6 @@ def _probe_frequency() -> VariableAxisSpec:
 FLUX_AND_HERALDED_PAIRS = (
     _pair(
         "two_qubit/conditional_spectroscopy_flux_dep",
-        SpectroscopyFluxDepCfg,
-        "1.1",
         SpectroscopyFluxDepResult,
         "Joint class counts",
         _probe_frequency(),
@@ -379,8 +339,6 @@ FLUX_AND_HERALDED_PAIRS = (
     ),
     _pair(
         "two_qubit/idle_zz_flux_dep",
-        IdleZZFluxDepCfg,
-        "1.1",
         IdleZZFluxDepResult,
         "Class counts",
         VariableAxisSpec(label="Delay", unit="s", field_name="delays", scale=1e-6),
@@ -391,8 +349,6 @@ FLUX_AND_HERALDED_PAIRS = (
     ),
     _heralded(
         "two_qubit/conditional_phase_heralded",
-        ConditionalPhaseHeraldedCfg,
-        "7.1",
         ConditionalPhaseHeraldedResult,
         VariableAxisSpec(
             label="Common CZ frequency", unit="Hz", field_name="frequencies", scale=1e6
@@ -406,23 +362,17 @@ FLUX_AND_HERALDED_PAIRS = (
     ),
     _heralded(
         "two_qubit/conditional_spectroscopy_flux_dep_heralded",
-        HeraldedSpectroscopyFluxDepCfg,
-        "1.1",
         HeraldedSpectroscopyFluxDepResult,
         _probe_frequency(),
         _dc_values(),
     ),
     _heralded(
         "two_qubit/conditional_spectroscopy_heralded",
-        HeraldedSpectroscopyCfg,
-        "6.1",
         HeraldedSpectroscopyResult,
         _probe_frequency(),
     ),
     _heralded(
         "two_qubit/local_z_heralded",
-        LocalZHeraldedCfg,
-        "4.1",
         LocalZHeraldedResult,
         VariableAxisSpec(
             label="CZ gate count", unit="", field_name="gate_counts", dtype=np.int64
@@ -436,8 +386,6 @@ FLUX_AND_HERALDED_PAIRS = (
     ),
     _heralded(
         "two_qubit/rb_heralded",
-        RBHeraldedCfg,
-        "7.1",
         RBHeraldedResult,
         VariableAxisSpec(
             label="Clifford depth", unit="", field_name="depths", dtype=np.int64
@@ -467,8 +415,6 @@ def _population(
 
 AC_STARK = _counts(
     "singleshot/ac_stark",
-    AcStarkCfg,
-    "4.0",
     AcStarkResult,
     AcStarkStats,
     _population(
@@ -480,13 +426,11 @@ AC_STARK = _counts(
 )
 
 
-def _mist[R: BaseResult, C: ConfigBase](
-    tag: str, cfg_type: type[C], result_type: type[R], *axes: VariableAxisSpec
-) -> GroupedAxesSpec[R, C]:
+def _mist[
+    R: BaseResult,
+](tag: str, result_type: type[R], *axes: VariableAxisSpec) -> GroupedAxesSpec[R]:
     return _numbered_counts(
         tag,
-        cfg_type,
-        "4.0",
         result_type,
         _mist_stats,
         _population("Counts", "shots", *axes, fixed=True),
@@ -507,26 +451,22 @@ def _t1_grid() -> VariableSpec:
 SINGLESHOT_COUNTS = (
     _mist(
         "singleshot/mist/freq",
-        FreqCfg,
         FreqResult,
         VariableAxisSpec(field_name="freqs", label="Drive Freq", unit="Hz", scale=1e6),
     ),
     _mist(
         "singleshot/mist/power",
-        PowerCfg,
         PowerResult,
         VariableAxisSpec(field_name="gains", label="Drive gain", unit="a.u."),
     ),
     _mist(
         "singleshot/mist/power_freq",
-        FreqPowerCfg,
         FreqPowerResult,
         VariableAxisSpec(field_name="freqs", label="Drive Freq", unit="Hz", scale=1e6),
         VariableAxisSpec(field_name="gains", label="Drive gain", unit="a.u."),
     ),
     _mist(
         "singleshot/mist/pre_freq",
-        PreFreqCfg,
         PreFreqResult,
         VariableAxisSpec(
             field_name="freqs", label="PrePulse frequency", unit="Hz", scale=1e6
@@ -534,8 +474,6 @@ SINGLESHOT_COUNTS = (
     ),
     _counts(
         "singleshot/reset_check",
-        ResetCheckCfg,
-        "4.0",
         ResetCheckResult,
         ResetCheckStats,
         _population(
@@ -547,11 +485,9 @@ SINGLESHOT_COUNTS = (
             VariableAxisSpec(field_name="gains", label="Gain", unit="a.u."),
         ),
     ),
-    _counts("singleshot/t1", T1Cfg, "5.0", T1Result, T1Stats, _t1_grid()),
+    _counts("singleshot/t1", T1Result, T1Stats, _t1_grid()),
     _counts(
         "singleshot/t1/t1_with_tone",
-        T1WithToneCfg,
-        "5.0",
         T1WithToneResult,
         T1WithToneStats,
         _t1_grid(),
@@ -559,13 +495,11 @@ SINGLESHOT_COUNTS = (
 )
 
 
-def _tone_sweep[R: BaseResult, C: ConfigBase](
-    tag: str, cfg_type: type[C], result_type: type[R], outer: VariableAxisSpec
-) -> GroupedAxesSpec[R, C]:
+def _tone_sweep[
+    R: BaseResult,
+](tag: str, result_type: type[R], outer: VariableAxisSpec) -> GroupedAxesSpec[R]:
     return _numbered_counts(
         tag,
-        cfg_type,
-        "6.0",
         result_type,
         _tone_sweep_stats,
         _population(
@@ -584,20 +518,18 @@ def _tone_sweep[R: BaseResult, C: ConfigBase](
 T1_TONE_SWEEPS = (
     _tone_sweep(
         "singleshot/t1_tone_sweep/freq",
-        T1WithToneSweepFreqCfg,
         T1WithToneSweepFreqResult,
         VariableAxisSpec(field_name="xs", label="Sweep Value", unit="Hz", scale=1e6),
     ),
     _tone_sweep(
         "singleshot/t1_tone_sweep/gain",
-        T1WithToneSweepGainCfg,
         T1WithToneSweepGainResult,
         VariableAxisSpec(field_name="xs", label="Sweep Value", unit="a.u."),
     ),
 )
 
 
-def _restore_raman(data: GroupedLoadData[RamanGFCfg]) -> RamanGFResult:
+def _restore_raman(data: GroupedLoadData) -> RamanGFResult:
     return RamanGFResult(
         stats=_centroid3_stats(data.variable("counts").z),
         detunings=data.variable("detuning").z,
@@ -634,8 +566,6 @@ RAMAN_GF = GroupedAxesSpec(
         _raman_point("gain", VariableZSpec("gains", label="Drive gain", unit="a.u.")),
     ),
     result_type=RamanGFResult,
-    cfg_type=RamanGFCfg,
-    cfg_schema_version="5.0",
     tag="twotone/raman_gf",
     result_builder=_restore_raman,
     result_validator=RamanGFResult.validate,
@@ -645,8 +575,6 @@ RAMAN_GF = GroupedAxesSpec(
 STIRAP = (
     _numbered_counts(
         "twotone/stirap/amplitude",
-        StirapAmplitudeCfg,
-        "3.0",
         StirapAmplitudeResult,
         _centroid3_stats,
         VariableSpec(
@@ -665,8 +593,6 @@ STIRAP = (
     ),
     _numbered_counts(
         "twotone/stirap/delay",
-        StirapDelayCfg,
-        "3.0",
         StirapDelayResult,
         _centroid3_stats,
         VariableSpec(
@@ -687,8 +613,6 @@ STIRAP = (
     ),
     _numbered_counts(
         "twotone/stirap/detuning",
-        StirapDetuningCfg,
-        "3.0",
         StirapDetuningResult,
         _centroid3_stats,
         VariableSpec(

@@ -11,7 +11,7 @@ from migrations.native import (
     VariableSpec,
     VariableZSpec,
 )
-from zcu_lab.v2.onetone.freq.core import FreqCfg, FreqResult, FreqStats
+from zcu_lab.v2.onetone.freq.core import FreqResult, FreqStats
 
 
 class _MomentVariable(VariableSpec):
@@ -30,7 +30,7 @@ class _MomentVariable(VariableSpec):
         return super().loaded_from_variable(variable, context=context)
 
 
-def _restore_sums(data: GroupedLoadData[FreqCfg]) -> FreqResult:
+def _restore_sums(data: GroupedLoadData) -> FreqResult:
     saved = data.variable("sums")
     result = FreqResult(freqs=saved.axes[-1], stats=FreqStats(saved.z))
     # Apply the same sweep-direction and moment checks as a measured sweep.
@@ -52,8 +52,6 @@ ONETONE_FREQ = GroupedAxesSpec(
         ),
     ),
     result_type=FreqResult,
-    cfg_type=FreqCfg,
-    cfg_schema_version="3.0",
     tag="onetone/freq",
     result_builder=_restore_sums,
 )

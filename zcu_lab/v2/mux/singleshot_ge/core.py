@@ -77,7 +77,7 @@ from zcu_tools.program.v2.modules import (
     Pulse,
 )
 
-from zcu_lab.v2.support.mux import MuxFitFailure
+from zcu_lab.v2.support.mux import MuxFitFailure, validate_tone_indices
 from zcu_lab.v2.support.mux_sweep_cfg import (
     MuxDriveToneCfg,
     validate_participants,
@@ -117,9 +117,20 @@ class MuxGEResult(BaseResult):
     tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
 
     def validate(self) -> None:
-        """Raise ValueError for invalid axes or unpaired shots across tones."""
+        """Raise ValueError for invalid axes or unpaired shots across tones.
+
+        A missing preparation must be wholly NaN across all tones and shots.
+        """
         super().validate()
-        validate_ge_result(self)
+        validate_tone_indices(self.tone_indices)
+        if not self.signals.size:
+            raise ValueError("signals must hold at least one shot per tone")
+        for preparation in range(2):
+            row = self.signals[:, preparation, :]
+            if not (np.isfinite(row).all() or np.isnan(row).all()):
+                raise ValueError(
+                    "each preparation must be wholly finite or wholly missing"
+                )
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -544,39 +555,6 @@ def _validate_fixed_pulse(pulse: Pulse.Cfg) -> None:
         raise ValueError("pulse length must be fixed")
 
 
-def validate_ge_result(result: MuxGEResult) -> None:
-    """Raise ValueError for malformed raw axes or broken cross-tone shot availability.
-
-    Require (K,2,S) complex128, K,S>0, unique original nonnegative
-    int64 indices. Missing preparation rows must be wholly NaN across all
-    tones/shots; finite rows stay unfiltered.
-    Raises ValueError; no cfg, fitting, mutation or hardware access occurs.
-    """
-    indices = result.tone_indices
-    if (
-        indices.ndim != 1
-        or indices.dtype != np.int64
-        or not indices.size
-        or np.any(indices < 0)
-        or len(np.unique(indices)) != len(indices)
-    ):
-        raise ValueError(
-            "tone_indices must be unique nonnegative int64 in participant order"
-        )
-    signals = result.signals
-    if (
-        signals.dtype != np.complex128
-        or signals.ndim != 3
-        or signals.shape[:2] != (indices.size, 2)
-        or signals.shape[2] == 0
-    ):
-        raise ValueError("signals must be complex128 (K,2,S), K,S>0")
-    for preparation in range(2):
-        row = signals[:, preparation, :]
-        if np.isinf(row).any() or not (np.isfinite(row).all() or np.isnan(row).all()):
-            raise ValueError("each preparation must be wholly finite or wholly missing")
-
-
 def _raw_signal(
     prog: TimelineProgramV2,
     readout: MuxReadout,
@@ -599,7 +577,7 @@ def _validate_source(source: RunRecord[MuxGECfg, MuxGEResult]) -> None:
     then compare original tone order and shot count when cfg exists. Return None
     without mutating source or drawing.
     """
-    validate_ge_result(source.result)
+    source.result.validate()
     if source.cfg is not None:
         cfg = source.cfg.model_copy(deep=True)
         indices = list(cfg.participants)

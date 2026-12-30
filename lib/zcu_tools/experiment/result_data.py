@@ -6,8 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass, replace
 from types import UnionType
 from typing import (
-    TYPE_CHECKING,
     Annotated,
+    NamedTuple,
     Self,
     Union,
     get_args,
@@ -18,6 +18,7 @@ from typing import (
 import numpy as np
 
 from zcu_tools.datafile import DataArray, validate_data_arrays
+from zcu_tools.program.v2.read_axes import ProductSums
 
 from .data_meta import (
     DataMeta,
@@ -32,9 +33,13 @@ from .data_meta import (
     storage_unit,
     to_storage,
 )
-
-if TYPE_CHECKING:
-    from zcu_tools.program.v2.read_axes import ProductSums
+from .stats_data import (
+    batch_dims,
+    decode_product_sums,
+    encode_product_sums,
+    product_sum_array_names,
+    validate_product_sums,
+)
 
 
 class BaseResult:
@@ -200,13 +205,9 @@ class _StatsField:
     optional: bool
 
     def dims(self, meta: DataMeta) -> tuple[str, ...]:
-        from .stats_data import batch_dims
-
         return batch_dims(self.stats_type, meta)
 
     def validate(self, value: object, meta: DataMeta, lengths: dict[str, int]) -> None:
-        from .stats_data import validate_product_sums
-
         if type(value) is not self.stats_type:
             raise ValueError(f"expected {self.stats_type.__name__}")
         validate_product_sums(value, meta, lengths)
@@ -214,30 +215,24 @@ class _StatsField:
     def encode(self, value: object, meta: DataMeta) -> dict[str, DataArray]:
         if not isinstance(value, self.stats_type):
             raise ValueError(f"expected {self.stats_type.__name__}")
-        from .stats_data import encode_product_sums
-
         return encode_product_sums(value, meta)
 
     def decode(self, data: Mapping[str, DataArray], meta: DataMeta) -> ProductSums:
-        from .stats_data import decode_product_sums
-
         return decode_product_sums(data, self.stats_type, meta)
 
     def array_names(self, meta: DataMeta) -> tuple[str, ...]:
-        from .stats_data import product_sum_array_names
-
         return product_sum_array_names(self.stats_type, meta)
 
 
 def _field_codec(hint: object, *, optional: bool) -> _ArrayField | _StatsField:
     if (codec := _array_field(hint, optional=optional)) is not None:
         return codec
-    if isinstance(hint, type):
-        # Ordinary Result persistence does not need the QICK read-axis module.
-        from zcu_tools.program.v2.read_axes import ProductSums
-
-        if hint is not ProductSums and issubclass(hint, ProductSums):
-            return _StatsField(hint, optional)
+    if (
+        isinstance(hint, type)
+        and hint is not ProductSums
+        and issubclass(hint, ProductSums)
+    ):
+        return _StatsField(hint, optional)
     raise ValueError(f"unsupported Result field type {hint!r}")
 
 
@@ -264,7 +259,21 @@ def _array_field(hint: object, *, optional: bool) -> _ArrayField | None:
     return None
 
 
-_Declaration = tuple[str, DataMeta, _ArrayField | _StatsField, tuple[str, ...]]
+class DeclaredField(NamedTuple):
+    """One Result field: its attribute name, DataMeta, codec and dataset names."""
+
+    name: str
+    meta: DataMeta
+    codec: _ArrayField | _StatsField
+    array_names: tuple[str, ...]
+
+
+def declared_array_names(cls: type[BaseResult]) -> set[str]:
+    """Return every dataset name that save may write, including optional ones.
+
+    Invalid automatic declarations raise ValueError as on save and load.
+    """
+    return {name for field in _declarations(cls) for name in field.array_names}
 
 
 def field_storage_scales(cls: type[BaseResult]) -> dict[str, float]:
@@ -275,13 +284,13 @@ def field_storage_scales(cls: type[BaseResult]) -> dict[str, float]:
     return {name: storage_scale(meta) for name, meta, _, _ in _declarations(cls)}
 
 
-def _declarations(cls: type[BaseResult]) -> list[_Declaration]:
+def _declarations(cls: type[BaseResult]) -> list[DeclaredField]:
     if not is_dataclass(cls):
         raise ValueError(
             f"{cls.__name__} must be a dataclass for automatic Result mapping"
         )
     annotations = get_type_hints(cls, include_extras=True)
-    declared: list[_Declaration] = []
+    declared: list[DeclaredField] = []
     names: set[str] = set()
     for member in fields(cls):
         annotation = annotations[member.name]
@@ -316,23 +325,23 @@ def _declarations(cls: type[BaseResult]) -> list[_Declaration]:
                 )
         except ValueError as error:
             raise ValueError(f"{cls.__name__}.{member.name}: {error}") from error
-        declared.append((member.name, meta, codec, keys))
+        declared.append(DeclaredField(member.name, meta, codec, keys))
         names.update(keys)
     return _resolve_dimensions(declared)
 
 
-def _resolve_dimensions(declared: list[_Declaration]) -> list[_Declaration]:
+def _resolve_dimensions(declared: list[DeclaredField]) -> list[DeclaredField]:
     # Include absent optional fields, regardless of declaration order.
     fixed = fixed_dimensions(meta for _, meta, _, _ in declared)
     if not fixed:
         return declared
 
-    resolved: list[_Declaration] = []
+    resolved: list[DeclaredField] = []
     for name, meta, codec, keys in declared:
         dims = codec.dims(meta)
         if any(dim in fixed for dim in dims):
             shared = tuple(fixed.get(dim, dim) for dim in dims)
             local = logical_dims(meta)[len(dims) :]
             meta = replace(meta, dims=shared + local)
-        resolved.append((name, meta, codec, keys))
+        resolved.append(DeclaredField(name, meta, codec, keys))
     return resolved

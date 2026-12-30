@@ -15,6 +15,8 @@ from zcu_tools.experiment import (
     RunSpec,
 )
 
+from .mux import validate_tone_indices
+
 
 @dataclass(frozen=True)
 class MuxFluxResult(BaseResult):
@@ -41,9 +43,15 @@ class MuxFluxResult(BaseResult):
     ]
 
     def validate(self) -> None:
-        """Reject empty or nonfinite map grids, invalid tone indices or mismatched IQ."""
+        """Reject empty or nonfinite planned axes and invalid tone indices.
+
+        NaN signals are allowed for incomplete flux points.
+        """
         super().validate()
-        validate_flux_result(self)
+        validate_tone_indices(self.tone_indices)
+        for axis in (self.flux_values, self.frequencies):
+            if not axis.size or not np.isfinite(axis).all():
+                raise ValueError("flux_values and frequencies must be finite, nonempty")
 
 
 @dataclass(frozen=True)
@@ -65,7 +73,7 @@ def completed_tone_map(result: MuxFluxResult, tone: int) -> ToneFluxMap:
     Raise ValueError for a malformed result, a tone that was not acquired, or
     fewer than two completed biases.
     """
-    validate_flux_result(result)
+    result.validate()
     rows = np.flatnonzero(result.tone_indices == tone)
     if not rows.size:
         acquired = result.tone_indices.tolist()
@@ -111,37 +119,3 @@ def mux_flux_run_spec[C: ConfigBase](
         labber_layout="independent",
         labber_builder=labber_maps,
     )
-
-
-def validate_flux_result(result: MuxFluxResult) -> None:
-    """Reject malformed tone-major map shapes and nonfinite planned axes.
-
-    NaN signals are allowed for incomplete flux points. Indices must be unique
-    nonnegative integers. Coordinate axes must have at least one point.
-    """
-    indices = result.tone_indices
-    if (
-        indices.ndim != 1
-        or indices.dtype.kind not in "iu"
-        or len(indices) == 0
-        or len(set(indices)) != len(indices)
-        or np.any(indices < 0)
-    ):
-        raise ValueError("tone_indices must be unique nonnegative original indices")
-    k = len(indices)
-    if (
-        result.flux_values.ndim != 2
-        or result.frequencies.ndim != 2
-        or result.flux_values.shape[0] != k
-        or result.frequencies.shape[0] != k
-    ):
-        raise ValueError("flux_values and frequencies must be tone-major matrices")
-    f, p = result.flux_values.shape[1], result.frequencies.shape[1]
-    if (
-        not f
-        or not p
-        or result.signals.shape != (k, f, p)
-        or not np.isfinite(result.flux_values).all()
-        or not np.isfinite(result.frequencies).all()
-    ):
-        raise ValueError("signals must match finite planned tone/flux/frequency axes")

@@ -144,7 +144,6 @@ from zcu_lab.v2.support.mux import MuxFitFailure
 from zcu_lab.v2.support.mux_coherence import (
     MuxCoherenceResult,
     MuxCoherenceToneCfg,
-    validate_coherence_result,
     validate_coherence_scan,
 )
 from zcu_lab.v2.support.mux_coherence_analysis import (
@@ -441,7 +440,7 @@ class MuxT2RamseyExp(Experiment[MuxCoherenceResult, MuxT2RamseyCfg]):
         """
         # 1. Validate the saved source before opening per-tone fit figures.
         data = source.result
-        validate_coherence_result(data)
+        data.validate()
         sums = None if data.stats is None else data.stats.sums
         signals = data.signals
         validate_iq_moments(sums, signals)

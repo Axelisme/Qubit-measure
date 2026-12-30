@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TypeVar
 
 import numpy as np
 
@@ -22,8 +21,6 @@ from .data_meta import (
     storage_unit,
     to_storage,
 )
-
-_StatsT = TypeVar("_StatsT", bound=ProductSums)
 
 
 def _confusion_name(name: str) -> str:
@@ -115,9 +112,9 @@ def encode_product_sums(stats: ProductSums, meta: DataMeta) -> dict[str, DataArr
     return result
 
 
-def decode_product_sums(
-    data: Mapping[str, DataArray], stats_type: type[_StatsT], meta: DataMeta
-) -> _StatsT:
+def decode_product_sums[StatsT: ProductSums](
+    data: Mapping[str, DataArray], stats_type: type[StatsT], meta: DataMeta
+) -> StatsT:
     """Validate persisted statistics and construct the declared concrete type.
 
     meta and stats_type must describe the stored layout. Ordered dimensions,

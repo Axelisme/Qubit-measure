@@ -9,9 +9,9 @@ from migrations.native import (
     VariableSpec,
     VariableZSpec,
 )
-from zcu_lab.v2.jpa.auto_optimize.core import JPAOptCfg, JPAOptimizeResult
-from zcu_lab.v2.twotone.ro_optimize.power.core import PowerCfg, PowerResult, PowerStats
-from zcu_lab.v2.twotone.time_domain.cpmg.core import CPMG_Cfg, CPMG_Result
+from zcu_lab.v2.jpa.auto_optimize.core import JPAOptimizeResult
+from zcu_lab.v2.twotone.ro_optimize.power.core import PowerResult, PowerStats
+from zcu_lab.v2.twotone.time_domain.cpmg.core import CPMG_Result
 
 
 def _jpa_column(name: str, signal: VariableZSpec) -> VariableSpec:
@@ -22,7 +22,7 @@ def _jpa_column(name: str, signal: VariableZSpec) -> VariableSpec:
     )
 
 
-def _restore_jpa(data: GroupedLoadData[JPAOptCfg]) -> JPAOptimizeResult:
+def _restore_jpa(data: GroupedLoadData) -> JPAOptimizeResult:
     scores = data.variable("snr")
     result = JPAOptimizeResult(
         fluxes=data.variable("jpa_flux").z,
@@ -57,9 +57,7 @@ JPA_AUTO = GroupedAxesSpec(
         _jpa_column("snr", VariableZSpec("signals", label="SNR", unit="a.u.")),
     ),
     result_type=JPAOptimizeResult,
-    cfg_type=JPAOptCfg,
     tag="jpa/auto_optimize",
-    cfg_schema_version="3.0",
     result_builder=_restore_jpa,
 )
 
@@ -77,7 +75,7 @@ def _cpmg_grid(name: str, signal: VariableZSpec) -> VariableSpec:
     )
 
 
-def _restore_cpmg(data: GroupedLoadData[CPMG_Cfg]) -> CPMG_Result:
+def _restore_cpmg(data: GroupedLoadData) -> CPMG_Result:
     # Each variable has already been checked against its own two coordinates.
     lengths = data.variable("lengths")
     signals = data.variable("signals").z
@@ -100,14 +98,12 @@ CPMG = GroupedAxesSpec(
         ),
     ),
     result_type=CPMG_Result,
-    cfg_type=CPMG_Cfg,
-    cfg_schema_version="4.0",
     tag="twotone/ge/cpmg",
     result_builder=_restore_cpmg,
 )
 
 
-def _restore_power(data: GroupedLoadData[PowerCfg]) -> PowerResult:
+def _restore_power(data: GroupedLoadData) -> PowerResult:
     sums = data.variable("sums")
     return PowerResult(gains=sums.axes[3], stats=PowerStats(sums.z))
 
@@ -126,8 +122,6 @@ POWER_QND = GroupedAxesSpec(
         ),
     ),
     result_type=PowerResult,
-    cfg_type=PowerCfg,
-    cfg_schema_version="2.0",
     tag="twotone/ro_optimize/power_qnd",
     result_builder=_restore_power,
 )
