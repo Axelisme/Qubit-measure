@@ -56,7 +56,7 @@ def test_list_files_propagates_scan_failures(
 ) -> None:
     context, control, entry = files
     context.install_entry(entry)
-    entry.predictors_path.mkdir()
+    entry.predictors_path.mkdir(parents=True)
 
     def fail_scan(path: object) -> NoReturn:
         raise error
@@ -70,6 +70,7 @@ def test_list_files_propagates_scan_failures(
 def test_list_files_rejects_predictor_directory_is_file(files) -> None:
     context, control, entry = files
     context.install_entry(entry)
+    entry.predictors_path.parent.mkdir()
     entry.predictors_path.write_text("not a directory", encoding="utf-8")
 
     with pytest.raises(NotADirectoryError):
@@ -98,7 +99,7 @@ def test_files_follow_open_entry_without_point_selection(files, tmp_path: Path):
     context.install_entry(entry)
     assert control.list_files() == ()
     assert not entry.predictors_path.exists()
-    entry.predictors_path.mkdir()
+    entry.predictors_path.mkdir(parents=True)
     (entry.predictors_path / "z.json").write_text("{}", encoding="utf-8")
     (entry.predictors_path / "a.json").write_text("{}", encoding="utf-8")
     (entry.predictors_path / "notes.txt").write_text("notes", encoding="utf-8")
@@ -120,7 +121,7 @@ def test_files_follow_open_entry_without_point_selection(files, tmp_path: Path):
 def test_load_file_preserves_partial_model_and_metadata_without_writes(files, params):
     context, control, entry = files
     context.install_entry(entry)
-    entry.predictors_path.mkdir()
+    entry.predictors_path.mkdir(parents=True)
     expected = PredictorFile(
         params.model,
         params,
@@ -174,7 +175,7 @@ def test_load_file_requires_open_entry(files):
 def test_load_file_propagates_owner_failures(files, filename, content, error):
     context, control, entry = files
     context.install_entry(entry)
-    entry.predictors_path.mkdir()
+    entry.predictors_path.mkdir(parents=True)
     if content is not None:
         (entry.predictors_path / filename).write_text(content, encoding="utf-8")
     assert isinstance(load_outcome(control, filename), error)

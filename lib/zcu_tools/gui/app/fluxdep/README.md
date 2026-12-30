@@ -61,7 +61,7 @@ Open 還原 fit 參數與檔內的解釋點數，不還原第二名、過期標�
 
 ## Export
 
-**Predictor:** 指定輸出檔。欄位空白時用 [Browse…](../analysis_project/README.md#選填的寫回目標)，依目前第一張譜建議檔名（例如 `coil_predictor.json`）。要更新 global，再用[共用 Entry／Qubit 欄位](../analysis_project/README.md#選填的寫回目標)選元件。這些欄位不寫進工作檔，也不因 Open 而清除。Dispersive 可直接開啟輸出的路徑；要在 Measure 的 [Predictor 選單](../../session/README.md#獨立-predictor)選取，將檔案寫到該 entry 的 `predictors/`。
+**Predictor:** 指定輸出檔。欄位空白時用 [Browse…](../analysis_project/README.md#選填的寫回目標)，依目前第一張譜建議檔名（例如 `coil_predictor.json`）。要更新 global，再用[共用 Entry／Qubit 欄位](../analysis_project/README.md#選填的寫回目標)選元件。這些欄位不寫進工作檔，也不因 Open 而清除。Dispersive 可直接開啟輸出的路徑；要在 Measure 的 [Predictor 選單](../../session/README.md#獨立-predictor)選取，將檔案寫到該 entry 的 `analysis/predictors/`。
 
 有輸出路徑、目前的 fit 與至少一張已對齊的譜才可匯出。搜尋輸入鎖住或 fit 過期不擋匯出，不要求有效的 Filter 格點或發布遮罩。搜尋中不可匯出。採點尚未發布時另見 [J3 等待限制](ui/twotone.md#j3-分開計算當前預覽與發布結果)。能量取 fit；frame 取目前 J2 的對齊、採集快照及 flux jump，不取 J6 的點或遮罩。按目前的譜順序分段；未對齊的譜仍可標記分段。
 

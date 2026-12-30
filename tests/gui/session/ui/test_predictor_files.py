@@ -55,7 +55,7 @@ def test_entry_files_load_and_remain_manually_editable(qapp, tmp_path: Path):
         result_root=tmp_path / "result",
         database_root=tmp_path / "Database",
     )
-    entry.predictors_path.mkdir()
+    entry.predictors_path.mkdir(parents=True)
     for filename, params in (
         ("fluxonium.json", FluxoniumParams(EJ=4.5)),
         ("transmon.json", TransmonParams(EJmax=17.0)),
@@ -122,7 +122,7 @@ def multidevice_trial(qapp, tmp_path: Path):
     entry = ResultEntry.create(
         "multi", result_root=tmp_path / "result", database_root=tmp_path / "Database"
     )
-    entry.predictors_path.mkdir()
+    entry.predictors_path.mkdir(parents=True)
     source = entry.predictors_path / "two.json"
     params = TransmonParams(20.0, 0.3, 0.1)
     save_predictor_file(

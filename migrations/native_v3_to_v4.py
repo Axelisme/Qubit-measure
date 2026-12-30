@@ -1,7 +1,6 @@
 """Convert Native major 3 runs to major 4, keeping a backup of each source."""
 
 import argparse
-import filecmp
 import os
 import shutil
 import tempfile
@@ -19,6 +18,7 @@ from zcu_tools.experiment.metadata import RunMetadataContent
 
 from migrations import container_v3
 from migrations.amp_rabi_native import AMP_RABI_V3, ONE_SHOT_NOTE
+from migrations.backup import keep_copy
 from migrations.native_specs import NATIVE_3_SPECS
 
 SPECS = {spec.tag: spec for spec in NATIVE_3_SPECS}
@@ -171,12 +171,7 @@ def _replace_file(path: Path, kept: Path) -> None:
         # A killed run may have left its unfinished output under this name.
         converted.unlink(missing_ok=True)
         convert_file(path, converted)
-        # An interrupted earlier run may have left an identical backup.
-        if not kept.exists():
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, kept)
-        if not filecmp.cmp(path, kept, shallow=False):
-            raise FileExistsError(f"{kept} exists and differs from {path}")
+        keep_copy(path, kept)
         # Keep the measurement's modification time and permissions.
         shutil.copystat(path, converted)
         os.replace(converted, path)

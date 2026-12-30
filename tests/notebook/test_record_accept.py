@@ -133,7 +133,7 @@ def test_reaccept_appends_history_and_reads_last_whole_row(
     entry: ResultEntry, saved: SavedRun[SavingCfg, SavingResult]
 ) -> None:
     first_id = saved.accept(records={"Q1": {"t1_us": 20.09, "dev_value": 1.2}})
-    path = entry.result_path / "records" / "components" / "Q1.jsonl"
+    path = entry.result_path / "samples" / "Q1.jsonl"
     first_bytes = path.read_bytes()
     second_id = saved.accept(records={"Q1": {"t1_us": 31.7}})
     assert second_id != first_id
@@ -151,7 +151,7 @@ def test_reaccept_appends_history_and_reads_last_whole_row(
 def test_record_failure_keeps_prior_parameter_and_record_and_stops(
     entry: ResultEntry, point: DocumentSet, saved: SavedRun[SavingCfg, SavingResult]
 ) -> None:
-    blocked = entry.result_path / "records" / "components" / "blocked.jsonl"
+    blocked = entry.result_path / "samples" / "blocked.jsonl"
     blocked.mkdir(parents=True)
     before = len(entry.ledger.events())
     with pytest.raises(writeback.WritebackApplyError) as caught:

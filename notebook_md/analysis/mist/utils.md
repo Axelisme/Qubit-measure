@@ -25,8 +25,8 @@ from scqubits.core.hilbert_space import HilbertSpace
 entry = Path("../../../result/Si001")
 qubit = "Q1"
 
-fluxdep = json.loads((entry / "predictors" / f"{qubit}.json").read_text())
-dispersive_file = json.loads((entry / "dispersive" / f"{qubit}.json").read_text())
+fluxdep = json.loads((entry / "analysis/predictors" / f"{qubit}.json").read_text())
+dispersive_file = json.loads((entry / "analysis/dispersive" / f"{qubit}.json").read_text())
 versions = (fluxdep["version"], dispersive_file["version"])
 assert versions == (2, 1), "unexpected file version; see migrations/README.md"
 dispersive = dispersive_file["params"]

@@ -59,8 +59,8 @@ def prepare_files(controller: Controller) -> Path:
     controller.entry_control.new_entry(EntryRequest("queries"))
     entry = controller.context_control.get_entry_info()
     assert entry is not None
-    directory = entry.result_path / "predictors"
-    directory.mkdir()
+    directory = entry.result_path / "analysis" / "predictors"
+    directory.mkdir(parents=True)
     for filename, inputs in (
         ("complete.json", COMPLETE),
         ("partial.json", {"model": "fluxonium", "EJ": 4.1}),
@@ -417,8 +417,8 @@ def test_mcp_discovery_errors_and_file_sources_follow_the_opened_entry(
         assert invoke("rpc_call", {"method": "predictor.list_files"}) == {"files": []}
         entry = controller.context_control.get_entry_info()
         assert entry is not None
-        other = entry.result_path / "predictors"
-        other.mkdir()
+        other = entry.result_path / "analysis" / "predictors"
+        other.mkdir(parents=True)
         document = json.loads(original)
         document["flux"]["offset"] = 0.04
         (other / "complete.json").write_text(json.dumps(document), encoding="utf-8")

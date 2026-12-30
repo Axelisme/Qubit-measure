@@ -43,7 +43,7 @@ Components 只枚舉新檔名，不代做改名或讀取舊名。
 
 ## 預覽與套用
 
-從 checkout root 執行，使用該 worktree 的 interpreter。給 entry 目錄即可選取 `parameters.yaml`、所有 `points/*/parameters.yaml` 與 `predictors/*.json`，不必先開啟 entry 或補版本。目錄須含 `parameters.yaml`，否則 CLI 報錯。也可混合傳入多個 entry 目錄與明確 YAML 檔案路徑，或用 shell glob 選取檔案。
+從 checkout root 執行，使用該 worktree 的 interpreter。給 entry 目錄即可選取 `parameters.yaml`、所有 `points/*/parameters.yaml` 與 `analysis/predictors/*.json`，不必先開啟 entry 或補版本。目錄須含 `parameters.yaml`，否則 CLI 報錯。也可混合傳入多個 entry 目錄與明確 YAML 檔案路徑，或用 shell glob 選取檔案。
 
 ```bash
 uv run --directory /absolute/checkout --no-sync -- python scripts/upgrade_parameters.py \

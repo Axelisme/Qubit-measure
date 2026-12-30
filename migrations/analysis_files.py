@@ -1,9 +1,7 @@
 """Convert one component's params.json, T1 result and workflow samples in an entry."""
 
 import argparse
-import filecmp
 import json
-import shutil
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +25,8 @@ from zcu_tools.resources.predictor_file import (
 )
 from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
 from zcu_tools.utils import atomic_replace
+
+from migrations.backup import keep_copy
 
 type JsonRow = dict[str, JsonValue]
 
@@ -151,9 +151,9 @@ def convert_entry(
     """Convert the old analysis files of one component of a result entry.
 
     params is an old params.json: its fluxdep, dispersive and T1 sections become
-    predictors/, dispersive/ and t1_curve/<component>.json, unless that file
-    exists. device is the (instrument name, unit) of its flux values, which the
-    file does not record. In the entry, a version 1 T1 result becomes version 2
+    predictors/, dispersive/ and t1_curve/<component>.json under analysis/, unless
+    that file exists. device is the (instrument name, unit) of its flux values,
+    which params.json does not record. In the entry, a version 1 T1 result becomes version 2
     and old workflow samples get the columns of a single Run.
 
     Without backup nothing is written. With backup, each replaced file is first
@@ -174,8 +174,8 @@ def convert_entry(
             entry, component, params, device, write=backup is not None
         )
     for item, name, convert, detail in (
-        ("T1 result", f"t1_curve/{component}.json", _upgrade_t1, _T1_WARNING),
-        ("samples", f"records/components/{component}.jsonl", _upgrade_samples, ""),
+        ("T1 result", f"analysis/t1_curve/{component}.json", _upgrade_t1, _T1_WARNING),
+        ("samples", f"samples/{component}.jsonl", _upgrade_samples, ""),
     ):
         if (entry / name).exists():
             kept = backup / name if backup is not None else None
@@ -214,7 +214,7 @@ def _convert_params(
         ("dispersive", "dispersive", dispersive, ""),
         ("t1_curve_fit", "t1_curve", t1_curve, _T1_WARNING),
     ):
-        path = entry / folder / f"{component}.json"
+        path = entry / "analysis" / folder / f"{component}.json"
         if name not in sections:
             continue
         if path.exists():
@@ -223,7 +223,7 @@ def _convert_params(
         try:
             save = prepare(sections[name])
             if write:
-                path.parent.mkdir(exist_ok=True)
+                path.parent.mkdir(parents=True, exist_ok=True)
                 save(path)
         except (OSError, ValueError) as error:
             # One bad section must not stop the others; params.json is unchanged.
@@ -316,12 +316,7 @@ def _replace(
             return Outcome(item, path, "skipped", "already in the current format")
         if kept is None:
             return Outcome(item, path, "convertible", detail)
-        # An interrupted earlier run may have left an identical backup.
-        if not kept.exists():
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, kept)
-        if not filecmp.cmp(path, kept, shallow=False):
-            raise FileExistsError(f"{kept} exists and differs from {path}")
+        keep_copy(path, kept)
         _write(path, converted)
     except (OSError, ValueError) as error:
         # One unreadable file must not stop the others; it is unchanged.

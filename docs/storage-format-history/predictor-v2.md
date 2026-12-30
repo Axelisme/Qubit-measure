@@ -51,7 +51,7 @@ uv run --no-sync -- python scripts/upgrade_parameters.py result/<entry>
 uv run --no-sync -- python scripts/upgrade_parameters.py result/<entry> --apply
 ```
 
-Entry 範圍包含 global、各 point 的 component YAML 與 `predictors/*.json`。
+Entry 範圍包含 global、各 point 的 component YAML 與 `analysis/predictors/*.json`。
 Record 範圍 `--scope records` 不受此變更影響。
 
 V1 換算保留能量與 source，使用下式：

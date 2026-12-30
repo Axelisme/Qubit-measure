@@ -4,7 +4,7 @@
 
 ## 改前與改後
 
-元件歷史仍放在 `records/components/<component>.jsonl`。例如 `Q1.jsonl` 的舊列只有檔名標示元件：
+這次變更時，元件歷史放在 `records/components/<component>.jsonl`，[後來改到 `samples/`](2026-12-31-entry-layout.md)。例如 `Q1.jsonl` 的舊列只有檔名標示元件：
 
 ```json
 {"run_id":"run-a","point":"bias","at":"2026-10-25T00:00:00Z","source":"manual","t1_us":20.0}

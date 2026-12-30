@@ -6,7 +6,7 @@
 
 資料狀態與其他工具見 [遷移對照表](../migrations/README.md)。Native component 的四類分類、手動補完與還原見 [flux 升級指南](flux-migration.md)，舊 repo 匯入見 [storage migration](storage-migration.md)。這些操作不推測歷史 frame。
 
-Record 歷史位於 `result/<entry>/records/components/<component>.jsonl`。同一檔案可以混有新舊形狀，必須逐列判讀。JSONL 沒有獨立 header 或 row version。
+Record 歷史位於 `result/<entry>/samples/<component>.jsonl`。同一檔案可以混有新舊形狀，必須逐列判讀。JSONL 沒有獨立 header 或 row version。
 
 舊 `dev_value`／`dev_unit` 沒有記錄 device 名稱。工具不從檔名、component、參數文件、單位或目前接線推測名稱。Operator 必須先確認該批舊值來自哪個 device，再用 `--device-name` 宣告。若不同歷史列來自不同 device，不能把整檔都宣告為同一名稱。先保留原檔，按可靠的量測紀錄人工釐清歸屬。
 
@@ -21,7 +21,7 @@ Device 名稱不得含 ASCII `.`，不得是空字串或全空白。合法名稱
 ```bash
 uv run --directory /absolute/checkout --no-sync -- python scripts/upgrade_parameters.py \
   --scope records --device-name yoko_q1 \
-  /data/result/sample/records/components/Q1.jsonl
+  /data/result/sample/samples/Q1.jsonl
 ```
 
 多個路徑可以放在同一命令。只有在所有來源檔的舊值都屬於同一 device 時，才使用同一個名稱批次處理。省略 `--scope` 仍是 [component YAML 升級](parameter-upgrades.md)，record 範圍不使用 component 版本步驟。
@@ -33,7 +33,7 @@ Dry-run 不寫來源、不建鎖、不備份。報告依檔案列出狀態，再
 ```bash
 uv run --directory /absolute/checkout --no-sync -- python scripts/upgrade_parameters.py \
   --scope records --device-name yoko_q1 \
-  /data/result/sample/records/components/Q1.jsonl --apply
+  /data/result/sample/samples/Q1.jsonl --apply
 ```
 
 Apply 先檢查備份位置，再取得來源的 per-user runtime lock，最多等待 5 秒，並在鎖內重讀整份檔案。合法候選先保存原 bytes，備份檔名為 `<原檔名>.<唯一識別碼>.bak`。備份位於資料專案旁的 `<專案根>-backup/`，鏡像專案相對路徑，不寫進 record 資料項目。`--backup-root` 可覆寫；無法定位專案根的來源必須提供此選項。定位與安全拒絕規則見 [備份位置](parameter-upgrades.md#備份位置)。完成備份後，工具才用同目錄 temporary 檔原子替換來源。報告列出備份路徑與 `applied`。若替換失敗，報告仍列出已完成的備份。
@@ -99,9 +99,9 @@ Apply 先檢查備份位置，再取得來源的 per-user runtime lock，最多�
 停止所有讀寫這份歷史的工作階段。先另存目前檔案，再把報告中的 `.bak` 複製回原 JSONL 路徑。不要把備份當另一份 history 一起匯入。
 
 ```bash
-cp /data/result/sample/records/components/Q1.jsonl /data/Q1.before-restore.jsonl
-cp /data-backup/result/sample/records/components/Q1.jsonl.<唯一識別碼>.bak \
-  /data/result/sample/records/components/Q1.jsonl
+cp /data/result/sample/samples/Q1.jsonl /data/Q1.before-restore.jsonl
+cp /data-backup/result/sample/samples/Q1.jsonl.<唯一識別碼>.bak \
+  /data/result/sample/samples/Q1.jsonl
 ```
 
 備份是升級前的完整 bytes。還原也會還原舊 pair，分析端不會因此自動認得 device 歸屬。需要升級時重新宣告名稱並 dry-run。
@@ -116,7 +116,7 @@ cp /data-backup/result/sample/records/components/Q1.jsonl.<唯一識別碼>.bak 
 from zcu_tools.analysis.flux import DevicePeriod, FluxFrame
 from zcu_tools.resources.record_table import JsonlRecordTable, flux_from_frame
 
-records = JsonlRecordTable("/data/result/sample/records/components/Q1.jsonl").read()
+records = JsonlRecordTable("/data/result/sample/samples/Q1.jsonl").read()
 flux = flux_from_frame(
     records,
     fallback_frame=FluxFrame(

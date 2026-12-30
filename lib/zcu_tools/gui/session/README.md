@@ -152,6 +152,6 @@ Session preferences 只供本程序預填。啟動腳本、資源移交與 Measu
 
 ### 獨立 predictor
 
-[ADR-0067〈獨立 predictor〉](../../../../docs/adr/0067-gui-application.md#獨立-predictor)界定物理模型、檔案和 UI 草稿的分工。[`PredictorService`](services/predictor.py) 收明示 frame 及裝置值，不從 component、alias、dialog 或 cache 補。Curve request 給 axis、native 格點與其他固定值，不需掃描軸的當下值；calibrate 回應加到原 offset 的 Φ0 correction、actual MHz 和 clamped，不寫元件。Entry 的 `predictors/*.json` 由 service 列出。它們以 [`PredictorFile`](../../resources/predictor_file.py) 保存一批資料的 alignment，不代表現行元件校準；`load_file` 只收含 `.json` 的單一檔名。未開 entry 時 list 回空、load 拒絕；不要求 point，格式或 I/O 錯照傳。
+[ADR-0067〈獨立 predictor〉](../../../../docs/adr/0067-gui-application.md#獨立-predictor)界定物理模型、檔案和 UI 草稿的分工。[`PredictorService`](services/predictor.py) 收明示 frame 及裝置值，不從 component、alias、dialog 或 cache 補。Curve request 給 axis、native 格點與其他固定值，不需掃描軸的當下值；calibrate 回應加到原 offset 的 Φ0 correction、actual MHz 和 clamped，不寫元件。Entry 的 `analysis/predictors/*.json` 由 service 列出。它們以 [`PredictorFile`](../../resources/predictor_file.py) 保存一批資料的 alignment，不代表現行元件校準；`load_file` 只收含 `.json` 的單一檔名。未開 entry 時 list 回空、load 拒絕；不要求 point，格式或 I/O 錯照傳。
 
 [`PredictorTrial`](predictor_trial.py) 是 Qt-free 草稿，集中請求、欄位錯誤、曲線座標、校準 readiness 與 snapshot。 [`predictor_cache`](predictor_cache.py) 持有本機 `PredictorSnapshot` v2 codec，不遷移或改 component `DocumentStore`。Dialog 如何預填、保草稿及另存，見 [Session UI〈Predictor 與生命週期〉](ui/README.md#predictor-與生命週期)。
