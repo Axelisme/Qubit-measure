@@ -9,9 +9,9 @@ from ruamel.yaml import YAML
 from zcu_tools.format_version import (
     FormatVersion,
     VersionError,
-    YamlMap,
-    YamlValue,
     validate_header,
+    yaml_map_adapter,
+    yaml_value_adapter,
 )
 
 from ..document_store import DocumentStore
@@ -24,7 +24,6 @@ from .library import (
 )
 
 _ENTRY_SPEC = TypeAdapter[object](LibrarySpec)
-_ENTRY_YAML = TypeAdapter(YamlValue)
 
 
 class _LibraryContainer(BaseModel):
@@ -53,7 +52,7 @@ def _read_document(
             key = f"{component}.{name}"
             try:
                 _ENTRY_SPEC.validate_python(raw)
-                _ENTRY_YAML.validate_python(raw, strict=True)
+                yaml_value_adapter().validate_python(raw, strict=True)
             except ValueError as exc:
                 invalid[key] = f"{key}: {exc}"
             else:
@@ -114,7 +113,7 @@ def copy_library(source: Path, destination: Path) -> None:
         )
         candidate = _read_document(deepcopy(document), version)
         candidate.pop("invalid_entries", None)
-        TypeAdapter(YamlMap).validate_python(candidate, strict=True)
+        yaml_map_adapter().validate_python(candidate, strict=True)
         if candidate == document:
             with destination.open("xb") as stream:
                 stream.write(original)

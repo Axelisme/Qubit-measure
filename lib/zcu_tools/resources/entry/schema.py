@@ -24,7 +24,13 @@ from pydantic_core import (
     core_schema,
 )
 
-from zcu_tools.format_version import YamlMap, YamlValue
+from zcu_tools.format_version import (
+    YamlMap,
+    YamlValue,
+    yaml_map_adapter,
+    yaml_sections_adapter,
+    yaml_value_adapter,
+)
 from zcu_tools.resources.document_names import PARAMETERS_FILENAME
 from zcu_tools.resources.parameter_fields import (
     mapping_shape,
@@ -163,12 +169,12 @@ class ParameterDocument(BaseModel):
         from .registry import component_registry
 
         if isinstance(obj, Mapping):
-            document = TypeAdapter(YamlMap).validate_python(obj)
+            document = yaml_map_adapter().validate_python(obj)
             is_forward_minor(document, source=cls._source)
             component_registry.require_schema_policy().require_current(
                 document, source=cls._source, upgrade_target=cls._upgrade_target
             )
-            components = TypeAdapter(dict[str, YamlMap]).validate_python(
+            components = yaml_sections_adapter().validate_python(
                 document.get("components", {})
             )
             for name, fields in components.items():
@@ -194,7 +200,7 @@ class ParameterDocument(BaseModel):
 
         # A separate validation call keeps the container's unknown-field policy
         # from overriding the original component and nested models' extra policies.
-        components = TypeAdapter(dict[str, YamlMap]).validate_python(value)
+        components = yaml_sections_adapter().validate_python(value)
         result: dict[str, ComponentSchema] = {}
         for name, fields in components.items():
             validate_component_name(name, source=cls._source)
@@ -212,7 +218,7 @@ class ParameterDocument(BaseModel):
     @field_validator("metadata", mode="before")
     @classmethod
     def validate_metadata(cls, value: object) -> dict[str, YamlMap]:
-        return TypeAdapter(dict[str, YamlMap]).validate_python(value, strict=True)
+        return yaml_sections_adapter().validate_python(value, strict=True)
 
 
 type _DefaultOmissions = (
@@ -337,7 +343,7 @@ class ParameterContent(RootModel[YamlValue]):
         node, model = self._root_field(name)
         if name == "general" or not issubclass(model, ComponentSchema):
             raise ValueError("Expected a component name")
-        values = TypeAdapter(YamlMap).validate_python(deepcopy(node))
+        values = yaml_map_adapter().validate_python(deepcopy(node))
         for field_name, field in model.model_fields.items():
             if field_name not in values and (
                 field.default_factory is not None
@@ -586,7 +592,7 @@ class ParameterContent(RootModel[YamlValue]):
         except ValueError as exc:
             raise ValueError(f"{self._source}: {path}: {exc}") from exc
         serialized = SchemaSerializer(schema).to_python(validated, mode="python")
-        return TypeAdapter(YamlValue).validate_python(serialized)
+        return yaml_value_adapter().validate_python(serialized)
 
     def node(self, path: str) -> YamlValue:
         """Copy one declared node for field navigation without decoding its children.
@@ -619,7 +625,7 @@ class ParameterContent(RootModel[YamlValue]):
     ) -> YamlValue:
         if path not in self._defaults:
             default = SchemaValidator(schema).validate_python(PydanticUndefined)
-            self._defaults[path] = TypeAdapter(YamlValue).validate_python(
+            self._defaults[path] = yaml_value_adapter().validate_python(
                 SchemaSerializer(schema).to_python(
                     default, mode="python", exclude=_default_omissions(default)
                 )
@@ -639,7 +645,7 @@ class ParameterContent(RootModel[YamlValue]):
         prefix: list[str | int] = [root]
         model: type[BaseModel] | None = root_model
         annotation: object = YamlValue
-        schema = TypeAdapter(YamlValue).core_schema
+        schema = yaml_value_adapter().core_schema
         defaulted = False
         for part in suffix:
             defaulted = False
@@ -686,7 +692,7 @@ class ParameterContent(RootModel[YamlValue]):
             model = self._nested_model(annotation)
         # A default has already passed its own schema. Revalidating its serialized
         # value would turn an omitted optional field into an explicit null input.
-        return node, TypeAdapter(YamlValue).core_schema if defaulted else schema
+        return node, yaml_value_adapter().core_schema if defaulted else schema
 
     @staticmethod
     def _require_model_mapping(

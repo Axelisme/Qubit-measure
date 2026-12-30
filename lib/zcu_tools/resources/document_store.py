@@ -33,10 +33,17 @@ from tempfile import NamedTemporaryFile
 from typing import Literal, TypeIs, overload
 
 from filelock import FileLock, Timeout
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel
 from ruamel.yaml import YAML
 
-from zcu_tools.format_version import FormatVersion, YamlMap, YamlValue, validate_header
+from zcu_tools.format_version import (
+    FormatVersion,
+    YamlMap,
+    YamlValue,
+    validate_header,
+    yaml_map_adapter,
+    yaml_value_adapter,
+)
 from zcu_tools.resources.file_lock import lock_path_for
 from zcu_tools.utils import atomic_replace
 
@@ -206,7 +213,7 @@ def _same_value(original: object, current: object) -> bool:
 
 def _projection(value: object) -> YamlValue:
     """Serialize model output, then validate the complete YAML tree once."""
-    return TypeAdapter(YamlValue).validate_python(_serialized_tree(value))
+    return yaml_value_adapter().validate_python(_serialized_tree(value))
 
 
 def _serialized_tree(value: object) -> object:
@@ -649,10 +656,10 @@ class DocumentStore[T: BaseModel]:
         defaults and normalization. Edits still validate the complete model T.
         """
         if self._read_validate is not None:
-            return TypeAdapter(YamlMap).validate_python(
+            return yaml_map_adapter().validate_python(
                 self._installed.document, strict=True
             )
-        return TypeAdapter(YamlMap).validate_python(
+        return yaml_map_adapter().validate_python(
             self.snapshot().model_dump(mode="python", serialize_as_any=True)
         )
 
@@ -661,7 +668,7 @@ class DocumentStore[T: BaseModel]:
         yaml = YAML(typ="rt")
         yaml.preserve_quotes = True
         raw = yaml.load(original.decode("utf-8"))
-        document = TypeAdapter(YamlMap).validate_python(raw, strict=True)
+        document = yaml_map_adapter().validate_python(raw, strict=True)
         validate_header(
             document,
             expected_format=self._format,
@@ -844,7 +851,7 @@ class DocumentStore[T: BaseModel]:
         except FileNotFoundError:
             if self._absent_document is None:
                 raise
-            absent = TypeAdapter(YamlMap).validate_python(
+            absent = yaml_map_adapter().validate_python(
                 _projection(self._absent_document)
             )
             normalized, snapshot = self._model_snapshot(absent)
@@ -864,7 +871,7 @@ class DocumentStore[T: BaseModel]:
         document = (
             raw
             if _string_mapping(raw)
-            else dict(TypeAdapter(YamlMap).validate_python(raw, strict=True))
+            else dict(yaml_map_adapter().validate_python(raw, strict=True))
         )
         candidate: Mapping[str, object] = document
         if not strict and self._read_normalize is not None:
@@ -876,7 +883,7 @@ class DocumentStore[T: BaseModel]:
             )
             candidate = self._read_normalize(deepcopy(document), version)
         # Validate admitted values without discarding ruamel's raw round-trip nodes.
-        TypeAdapter(YamlMap).validate_python(candidate, strict=True)
+        yaml_map_adapter().validate_python(candidate, strict=True)
         normalized, snapshot = self._model_snapshot(candidate)
         if not strict:
             self._cache_read(original, (document, normalized, snapshot))
@@ -905,9 +912,9 @@ class DocumentStore[T: BaseModel]:
         # Preserve only extras left after validators; legacy keys they remove stay removed.
         extra = "allow" if version.minor > self._supported_version.minor else None
         snapshot = self._model.model_validate(
-            TypeAdapter(YamlMap).validate_python(document), extra=extra
+            yaml_map_adapter().validate_python(document), extra=extra
         )
-        normalized = TypeAdapter(YamlMap).validate_python(_projection(snapshot))
+        normalized = yaml_map_adapter().validate_python(_projection(snapshot))
         public = _public_snapshot(snapshot)
         if self._validate is not None:
             self._validate(public)

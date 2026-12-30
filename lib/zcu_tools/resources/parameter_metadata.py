@@ -4,9 +4,13 @@ from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
 
-from pydantic import TypeAdapter
-
-from zcu_tools.format_version import FormatVersion, YamlMap, YamlValue, validate_header
+from zcu_tools.format_version import (
+    FormatVersion,
+    YamlMap,
+    YamlValue,
+    validate_header,
+    yaml_map_adapter,
+)
 
 PARAMETER_FORMAT = "zcu.parameter-container"
 PARAMETER_VERSION = FormatVersion(2, 0)
@@ -74,5 +78,5 @@ def write_metadata(table: dict[str, YamlMap], path: str, metadata: object) -> No
     merging and conflicts; replacing a draft mapping does not change that unit.
     """
     parameter_path(path)
-    accepted = TypeAdapter(YamlMap).validate_python(metadata, strict=True)
+    accepted = yaml_map_adapter().validate_python(metadata, strict=True)
     table[path] = deepcopy(accepted)

@@ -41,7 +41,13 @@ from zcu_tools.cfg_model import (
     module_spec_from_raw,
     waveform_spec_from_raw,
 )
-from zcu_tools.format_version import FormatVersion, YamlMap, YamlValue
+from zcu_tools.format_version import (
+    FormatVersion,
+    YamlMap,
+    YamlValue,
+    yaml_map_adapter,
+    yaml_value_adapter,
+)
 
 from ..document_store import (
     DocumentChange,
@@ -58,8 +64,6 @@ MODULE_LIBRARY_VERSION_TEXT = (
     f"{MODULE_LIBRARY_VERSION.major}.{MODULE_LIBRARY_VERSION.minor}"
 )
 type LibraryKind = Literal["module", "waveform"]
-_YAML_MAP = TypeAdapter(YamlMap)
-_YAML_VALUE = TypeAdapter(YamlValue)
 
 
 def _tagged_kind(entry: object) -> LibraryKind | None:
@@ -94,7 +98,7 @@ def library_spec_content(spec: ModuleSpec | WaveformSpec) -> YamlMap:
     Use the same model serialization as the library document. Non-YAML values
     raise ValidationError. This does not read assets or mutate the Spec.
     """
-    return _YAML_MAP.validate_python(spec.model_dump(mode="python"))
+    return yaml_map_adapter().validate_python(spec.model_dump(mode="python"))
 
 
 class ModuleLibraryDocument(BaseModel):
@@ -273,7 +277,9 @@ class LibrarySnapshot:
         if self._content is not None:
             return self._content.model_copy(deep=True)
         return LibraryContent(
-            _YAML_VALUE.validate_python(self._document.model_dump(mode="python"))
+            yaml_value_adapter().validate_python(
+                self._document.model_dump(mode="python")
+            )
         )
 
     def document(self) -> ModuleLibraryDocument:
@@ -430,7 +436,7 @@ class LibrarySnapshot:
                 return DocumentValue(False, None)
             value = getattr(value, segment)
         try:
-            return DocumentValue(True, _YAML_VALUE.validate_python(value))
+            return DocumentValue(True, yaml_value_adapter().validate_python(value))
         except ValidationError as exc:
             raise TypeError(
                 f"Library leaf is not YAML-representable: {path!r}"
@@ -495,7 +501,7 @@ class LibrarySnapshot:
 def _validate_document(document: ModuleLibraryDocument) -> None:
     """Validate persistent keys and Specs without external dependencies."""
     _validate_names(document)
-    _YAML_MAP.validate_python(document.model_dump(mode="python"))
+    yaml_map_adapter().validate_python(document.model_dump(mode="python"))
     for entries in document.components.values():
         for spec in entries.values():
             if _is_module(spec):

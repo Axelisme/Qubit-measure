@@ -3,10 +3,13 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import TypeAdapter
 from ruamel.yaml import YAML
 
-from zcu_tools.format_version import FormatVersion, YamlMap, validate_header
+from zcu_tools.format_version import (
+    FormatVersion,
+    validate_header,
+    yaml_map_adapter,
+)
 
 from .aliases import EntryAliases, parse_entry_aliases
 from .registry import component_registry
@@ -42,7 +45,7 @@ def load_entry_template(source: Path) -> EntryTemplate:
     """
     with source.open(encoding="utf-8") as stream:
         raw = YAML(typ="safe").load(stream)
-    document = TypeAdapter(YamlMap).validate_python(raw, strict=True)
+    document = yaml_map_adapter().validate_python(raw, strict=True)
     validate_header(
         document,
         expected_format="zcu.entry-template",

@@ -13,7 +13,7 @@ from filelock import FileLock, Timeout
 from pydantic import TypeAdapter
 from ruamel.yaml import YAML, YAMLError
 
-from zcu_tools.format_version import YamlMap
+from zcu_tools.format_version import YamlMap, yaml_map_adapter
 from zcu_tools.resources.document_filename_upgrade import rename_document_files
 from zcu_tools.resources.document_store import DocumentValue, FieldPath
 from zcu_tools.resources.entry import entry_component_paths, entry_predictor_paths
@@ -269,7 +269,7 @@ def _upgrade_file(
             original = path.read_bytes()
             decoded = YAML(typ="safe").load(original.decode("utf-8"))
             document = ParameterUpgradeDocument(
-                TypeAdapter(YamlMap).validate_python(decoded, strict=True), path
+                yaml_map_adapter().validate_python(decoded, strict=True), path
             )
             candidate = upgrade_document(document, plan=plan)
             changes = _field_changes(document.data, candidate.data)
