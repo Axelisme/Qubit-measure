@@ -27,6 +27,42 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulate.evolution import physical_input as numeric_input
 
+from tools.family_pareto_storage import (
+    indexed_scenes,
+    missing_scene_command,
+    scene_cache_directory,
+    scene_index_paths,
+)
+
+# Measured when a comparison names no scene. The inventory can hold more (ADR-0072).
+# ADR-0096 (Family retention) adds verified advantage scenes to the baseline.
+DEFAULT_SCENES = (
+    "idle_coherence",
+    "feature_single_shaped_long",
+    "feature_single_plateau_long",
+    "feature_single_plateau_biased",
+    "feature_single_shaped_phase_order",
+    "feature_single_slow_constant",
+    "feature_integer_constant_pair",
+    "feature_integer_shaped_overlap",
+    "feature_ftf_mixed_shaped",
+    "b2-ftf-q2-constant",
+    "b2-ftf-overlap-sampled",
+    "feature_period_table_band_reuse",
+    "feature_common_frame_same_port",
+    "feature_multitone_gate_phase_reuse",
+    "feature_single_tone_gate_long_reuse",
+    "feature_multitone_rwa_integer_long_pair",
+    "feature_dyson_ftf_low_power_spectrum",
+    "feature_floquet_integer_stark_plateau",
+    "b3-ftf-flux-ramp",
+    "b3-ftf-driven-flux",
+    "b5-ftf-gaussian-train",
+    "b5-ftf-short-gaussians",
+    "b4-ftf-long-gaussian",
+    "b4-ftf-same-port-tones",
+)
+
 # Cache-only consumers share labels without importing model/program builders.
 # ADR-0072 keeps those producers out of the measurement import graph.
 MULTITONE_PRICE_SCENES = (
@@ -45,6 +81,10 @@ MULTITONE_PRICE_SCENES = (
     "mtrwa_star_n20",
     "mtrwa_star_n100",
 )
+
+
+class UnknownScene(ValueError):
+    """A requested scene name is not in the selected index."""
 
 
 @dataclass(frozen=True)
@@ -109,29 +149,39 @@ def _read_scene(record: FrozenRecord, families: tuple[str, ...]) -> Scene:
     return Scene(record.name, frozen.source, frozen.batch, families)
 
 
-def read_inputs(indexes: Sequence[Path], scene_cache: Path) -> list[Input]:
-    """Read ordered frozen records and decode the tools-owned scene declarations.
+def select_inputs(
+    names: Sequence[str] = (),
+    *,
+    index: Path | None = None,
+    scene_cache: Path | None = None,
+) -> list[Input]:
+    """Read published scenes in index order, without building any source.
 
-    indexes supplies versioned identity lists in caller order; scene_cache is an
-    explicit numeric cache directory. Cross-index duplicate names fail. Each
-    returned Input keeps its record name, reason, targets, companions, routes
-    and provenance. No source is built while reading the declarations. Every
-    Input.build() reconstructs a fresh Scene through read_physical_input; the
-    caller must close its source.
-    File/container errors, missing declarations and invalid metadata propagate;
-    no producer, solver or legacy reader is used.
+    index names one identity list; None reads both tracked lists. names picks
+    scenes. Without names, an explicit index gives all of its scenes and the
+    tracked lists give DEFAULT_SCENES. scene_cache is an absolute directory that
+    overrides the checkout's scene library. Only selected numeric files are read.
+    Each Input.build() returns a fresh Scene; the caller closes its source.
+    Raise UnknownScene for names that are not indexed, ValueError for a name
+    that two lists share, and FileNotFoundError with the command that prepares
+    missing numeric files. Codec and metadata errors propagate.
     """
-    from tools.family_pareto_storage import indexed_scenes, missing_scene_command
-
-    entries = indexed_scenes(indexes)
-    try:
-        records = read_scene_records(scene_cache, (entry for _, entry in entries))
-    except FileNotFoundError as error:
-        raise missing_scene_command(error, scene_cache) from error
-    return [
-        input_from_record(
-            record, location=SceneLocation(path.absolute(), scene_cache.absolute())
+    entries = indexed_scenes(scene_index_paths(index))
+    legal = [entry.name for _, entry in entries]
+    wanted = set(names or (legal if index is not None else DEFAULT_SCENES))
+    if unknown := wanted.difference(legal):
+        raise UnknownScene(
+            f"Unknown scenario: {', '.join(sorted(unknown))}. "
+            f"Legal names: {', '.join(legal)}"
         )
+    entries = [(path, entry) for path, entry in entries if entry.name in wanted]
+    cache = scene_cache_directory(scene_cache)
+    try:
+        records = read_scene_records(cache, (entry for _, entry in entries))
+    except FileNotFoundError as error:
+        raise missing_scene_command(error, cache) from error
+    return [
+        input_from_record(record, location=SceneLocation(path.absolute(), cache))
         for (path, _), record in zip(entries, records, strict=True)
     ]
 
