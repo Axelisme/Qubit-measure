@@ -460,6 +460,7 @@ def _install_analysis_source(native: NativeSaveSession, source: str) -> None:
                 source_path="historical.h5",
                 parameters=tab.run.parameters,
                 storage=tab.run.storage,
+                layout=tab.run.layout,
             ),
         )
     elif source in ("without_metadata", "context_free"):
@@ -610,6 +611,7 @@ def test_post_analysis_draft_retains_primary_identity(
                     source_path="historical.h5",
                     parameters=original_capture,
                     storage=tab.run.storage,
+                    layout=tab.run.layout,
                 ),
             )
         elif source in ("without_metadata", "context_free"):
@@ -647,7 +649,7 @@ def test_post_analysis_draft_retains_primary_identity(
                 require_record(tab.run),
                 metadata=native.metadata.model_dump(mode="json"),
             )
-            native.save()
+            native.save_artifacts()
         seen_requests: list[
             PostAnalyzeRequest[RunRecord[SavingCfg, SavingResult], PaneSummary, object]
         ] = []

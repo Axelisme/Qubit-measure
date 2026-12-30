@@ -41,9 +41,7 @@ def test_named_run_save_listing_index_and_load_keep_the_same_identity(
         assert index.read_metadata(run.key)["run_id"] == session.metadata.run_id
 
         session.context.clear_context()
-        loaded = LoadService(
-            session.state, plan_layout=session.save_service.plan_layout
-        ).load_result("tab", str(path))
+        loaded = LoadService(session.state).load_result("tab", str(path))
         assert loaded.cfg_issue is None
         record = require_record(session.state.get_tab("tab").run)
         assert record.cfg == SavingCfg()

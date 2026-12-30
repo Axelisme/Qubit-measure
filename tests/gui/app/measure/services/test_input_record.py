@@ -15,7 +15,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
 )
-from zcu_tools.gui.app.measure.artifacts import SaveService
+from zcu_tools.gui.app.measure.artifacts import SaveControlFacet
 from zcu_tools.gui.app.measure.catalog import ExperimentAccess
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.guard import GuardService
@@ -26,7 +26,6 @@ from zcu_tools.gui.app.measure.state import Session, SessionEnv, State
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
-from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import CommandOrigin
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.operation_runner import OperationRunner
@@ -66,7 +65,7 @@ class RunHost:
     state: State
     service: RunService
     background: BackgroundRunner
-    context: ContextControlPort
+    context: ContextService
     bus: BaseEventBus
     handles: OperationHandles
 
@@ -165,18 +164,16 @@ def test_host_retains_adapter_record_and_native_load_never_refills_input(
         if not cfg_available:
             return
         resource.write({("amplitude_percent",): 90.0})
-        report = SaveService(
-            state,
-            host.bus,
-            result_root=tmp_path / "results",
-            database_root=tmp_path / "database",
-        ).save_data("tab", origin=CommandOrigin("gui"))
-        native = next(
-            item for item in report.outputs if item.output.format == "data_h5"
-        )
+        report = SaveControlFacet(
+            state=state,
+            bus=host.bus,
+            access=ExperimentAccess(),
+            context=host.context,
+        ).save_artifacts("tab", origin=CommandOrigin("gui"))
+        native = next(item for item in report.outputs if item.path.name == "data.h5")
         assert native.status == "saved", native.error
         loader = LoadService(state)
-        loader.load_result("tab", str(native.output.path))
+        loader.load_result("tab", str(native.path))
         restored = require_record(state.get_tab("tab").run)
         assert restored.cfg == SavingCfg(gain=0.25)
         assert (

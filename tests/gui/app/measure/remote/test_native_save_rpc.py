@@ -12,7 +12,6 @@ from qtpy.QtWidgets import QApplication
 from zcu_tools.datafile import load
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import (
-    RunMetadata,
     RunMetadataContent,
     SoftwareProvenance,
 )
@@ -75,8 +74,8 @@ def native_save_rpc(
                 else tab.run.parameters.storage,
                 source_operation_id=101,
                 parameters=tab.run.parameters,
+                layout=tab.run.layout,
             ),
-            plan_layout=session.save_service.plan_layout,
         )
         declare_panes(session)
         post = tab.post_analysis
@@ -84,13 +83,11 @@ def native_save_rpc(
             session.state,
             "tab",
             replace(tab.analysis, source_operation_id=201),
-            plan_layout=session.save_service.plan_layout,
         )
         commit_post_analysis(
             session.state,
             "tab",
             replace(post, source_operation_id=301),
-            plan_layout=session.save_service.plan_layout,
         )
         adapter = AnalysisSavingAdapter
         if analysis_options_failure:
@@ -164,7 +161,7 @@ def test_analysis_reports_raw_identity_without_saving_measurement_data(
             "tab.save_artifacts",
             {
                 "tab_id": "tab",
-                "artifacts": [{"section": "analysis", "name": "results"}],
+                "artifacts": ["analysis"],
             },
         )
         assert saved_analysis["ok"], saved_analysis
@@ -174,7 +171,7 @@ def test_analysis_reports_raw_identity_without_saving_measurement_data(
         assert after_analysis["run_id"] == session.metadata.run_id
         assert after_analysis["raw_data"] == unsaved
         assert not session.native_data_path.exists()
-        saved_raw = call(sock, "tab.save_data", {"tab_id": "tab"})
+        saved_raw = call(sock, "tab.save_artifacts", {"tab_id": "tab"})
         assert saved_raw["ok"], saved_raw
         after_raw = call(sock, "tab.snapshot", {"tab_id": "tab"})["result"]["tabs"][0]
         assert after_raw["raw_data"] == {
@@ -184,43 +181,20 @@ def test_analysis_reports_raw_identity_without_saving_measurement_data(
         assert session.native_data_path.is_file()
 
 
-def assert_loaded_rpc_save_preserves_complete_data(
-    session: NativeSaveSession,
-    sock: socket.socket,
-    tab_id: str,
-    path: Path,
-    metadata: RunMetadata,
+def assert_loaded_file_offers_no_data_to_save(
+    session: NativeSaveSession, sock: socket.socket, tab_id: str, path: Path
 ) -> None:
-    """Save restored data even when analysis options failed or storage is absent."""
+    """An opened file is already on disk, so a save never touches it."""
+    before = path.read_bytes()
     events = session.entry.ledger.events()
-    snapshot = call(sock, "tab.snapshot", {"tab_id": tab_id})
-    assert snapshot["ok"], snapshot
-    preview = SaveSnapshotWire.model_validate(snapshot["result"]["tabs"][0])
-    assert preview.run_id is None
-    artifact = preview.artifacts["run"]["measurement_data"]
-    assert artifact.status == "Not saved"
-    outputs = artifact.members["data"]
-    assert [output.format for output in outputs] == ["data_h5", "labber"]
-    assert Path(outputs[0].path) == path
-    assert all(
-        output.status == "reserved" and output.error is None for output in outputs
-    )
-    reply = call(sock, "tab.save_data", {"tab_id": tab_id})
-    assert reply["ok"], reply
-    report = SaveSnapshotWire.model_validate(reply["result"])
-    assert report.run_id == metadata.run_id
-    saved = report.artifacts["run"]["measurement_data"]
-    assert saved.status == "Saved"
-    assert [output.path for output in saved.members["data"]] == [
-        output.path for output in outputs
-    ]
-    assert all(output.status == "saved" for output in saved.members["data"])
-    stored = load(path)
-    assert metadata_from_container(stored) == metadata
-    np.testing.assert_array_equal(
-        stored.vars["signal"].values, [1 + 2j, 3 - 4j, 5 + 6j]
-    )
-    assert session.entry.ledger.events()[:-1] == events
+    snapshot = call(sock, "tab.snapshot", {"tab_id": tab_id})["result"]["tabs"][0]
+    assert snapshot["artifacts"] == {}
+    assert snapshot["raw_data"]["saved"] is True
+    reply = call(sock, "tab.save_artifacts", {"tab_id": tab_id})
+    assert reply["ok"] is False
+    assert reply["error"]["code"] == "precondition_failed"
+    assert path.read_bytes() == before
+    assert session.entry.ledger.events() == events
 
 
 def install_unbound_saved_capture(session: NativeSaveSession) -> None:
@@ -291,7 +265,7 @@ def test_native_load_rpc_retains_history_on_analysis_partial_failure(
             assert call(sock, "tab.snapshot", {"tab_id": "tab"})["result"] == before
         rejected = call(
             sock,
-            "tab.save_data",
+            "tab.save_artifacts",
             {
                 "tab_id": "tab",
                 "run_operation_id": 101,
@@ -305,9 +279,7 @@ def test_native_load_rpc_retains_history_on_analysis_partial_failure(
             assert tab.run.parameters is not None
             assert tab.run.storage is None
         assert session.entry.ledger.events() == events
-        assert_loaded_rpc_save_preserves_complete_data(
-            session, sock, "tab", path, metadata_from_container(stored)
-        )
+        assert_loaded_file_offers_no_data_to_save(session, sock, "tab", path)
 
 
 @pytest.mark.parametrize("unbound_capture", [False, True])
@@ -356,9 +328,7 @@ def test_native_open_file_rpc_retains_history_after_explicit_context_read(
         assert tab.run.storage is None
         assert session.state.active_tab_id == new_id
         assert session.entry.ledger.events() == events
-        assert_loaded_rpc_save_preserves_complete_data(
-            session, sock, new_id, path, history
-        )
+        assert_loaded_file_offers_no_data_to_save(session, sock, new_id, path)
 
 
 @pytest.mark.parametrize("unbound_capture", [False, True])
@@ -440,15 +410,13 @@ def test_save_rpc_returns_the_current_complete_report(
         assert call(sock, "tab.snapshot", {"tab_id": "tab"})["ok"] is True
         if selection == "data":
             reply = call(
-                sock, "tab.save_data", {"tab_id": "tab", "run_operation_id": 101}
+                sock,
+                "tab.save_artifacts",
+                {"tab_id": "tab", "run_operation_id": 101, "artifacts": ["data"]},
             )
-            expected = {"run": {"measurement_data": 2}}
+            expected = {"data": 2}
         else:
-            refs = (
-                "all"
-                if selection == "all"
-                else [{"section": selection, "name": "results"}]
-            )
+            refs = None if selection == "all" else [selection]
             reply = call(
                 sock,
                 "tab.save_artifacts",
@@ -466,39 +434,28 @@ def test_save_rpc_returns_the_current_complete_report(
                 },
             )
             expected = (
-                {
-                    "run": {"measurement_data": 2},
-                    "analysis": {"results": 5},
-                    "post_analysis": {"results": 1},
-                }
+                {"data": 2, "analysis": 3, "post_analysis": 1}
                 if selection == "all"
-                else {selection: {"results": 5 if selection == "analysis" else 1}}
+                else {selection: 3 if selection == "analysis" else 1}
             )
         assert reply["ok"] is True
         report = SaveSnapshotWire.model_validate(reply["result"])
         assert report.run_id == session.metadata.run_id
         assert session.state.get_tab("tab").run.confirmed_run_id == report.run_id
         assert {
-            section: {
-                name: sum(len(outputs) for outputs in artifact.members.values())
-                for name, artifact in artifacts.items()
-            }
-            for section, artifacts in report.artifacts.items()
+            name: len(artifact.files) for name, artifact in report.artifacts.items()
         } == expected
-        for artifacts in report.artifacts.values():
-            for artifact in artifacts.values():
-                assert artifact.status == "Saved"
-                for outputs in artifact.members.values():
-                    for output in outputs:
-                        assert output.status == "saved"
-                        assert Path(output.path).is_file()
+        for artifact in report.artifacts.values():
+            assert artifact.status == "Saved"
+            for output in artifact.files:
+                assert output.status == "saved"
+                assert Path(output.path).is_file()
         assert len(session.entry.ledger.events()) == 1
 
 
 @pytest.mark.parametrize("block_native", [True, False])
-@pytest.mark.parametrize("method", ["tab.save_data", "tab.save_artifacts"])
 def test_save_rpc_reports_partial_and_initial_all_failed_identity(
-    tmp_path: Path, qapp: QApplication, block_native: bool, method: str
+    tmp_path: Path, qapp: QApplication, block_native: bool
 ) -> None:
     with native_save_rpc(tmp_path, qapp) as (session, sock):
         session.entry.database_path.mkdir(parents=True, exist_ok=True)
@@ -506,10 +463,9 @@ def test_save_rpc_reports_partial_and_initial_all_failed_identity(
         if block_native:
             (session.native_data_path).mkdir(parents=True)
         assert call(sock, "tab.snapshot", {"tab_id": "tab"})["ok"] is True
-        params: dict[str, object] = {"tab_id": "tab"}
-        if method == "tab.save_artifacts":
-            params["artifacts"] = [{"section": "run", "name": "measurement_data"}]
-        reply = call(sock, method, params)
+        reply = call(
+            sock, "tab.save_artifacts", {"tab_id": "tab", "artifacts": ["data"]}
+        )
         assert reply["ok"] is True
         report = SaveSnapshotWire.model_validate(reply["result"])
         assert report.run_id == session.metadata.run_id
@@ -518,8 +474,8 @@ def test_save_rpc_reports_partial_and_initial_all_failed_identity(
         assert snapshot["result"]["tabs"][0]["run_id"] == (
             None if block_native else session.metadata.run_id
         )
-        artifact = report.artifacts["run"]["measurement_data"]
-        outputs = artifact.members["data"]
+        artifact = report.artifacts["data"]
+        outputs = artifact.files
         assert [output.status for output in outputs] == (
             ["failed", "failed"] if block_native else ["saved", "failed"]
         )
@@ -548,8 +504,8 @@ def test_save_rpc_rejects_replaced_sources_even_after_a_fresh_snapshot(
                     else tab.run.parameters.storage,
                     source_operation_id=102,
                     parameters=tab.run.parameters,
+                    layout=tab.run.layout,
                 ),
-                plan_layout=session.save_service.plan_layout,
             )
             params = {
                 "tab_id": "tab",
@@ -562,28 +518,25 @@ def test_save_rpc_rejects_replaced_sources_even_after_a_fresh_snapshot(
                     session.state,
                     "tab",
                     replace(tab.analysis, source_operation_id=202),
-                    plan_layout=session.save_service.plan_layout,
                 )
             else:
                 commit_post_analysis(
                     session.state,
                     "tab",
                     replace(tab.post_analysis, source_operation_id=302),
-                    plan_layout=session.save_service.plan_layout,
                 )
             params = {
                 "tab_id": "tab",
                 "comment": "must not publish",
-                "artifacts": [{"section": selection, "name": "results"}],
+                "artifacts": [selection],
                 "operation_id": 201 if selection == "analysis" else 301,
             }
         assert call(sock, "tab.snapshot", {"tab_id": "tab"})["ok"] is True
-        method = "tab.save_data" if selection == "data" else "tab.save_artifacts"
-        reply = call(sock, method, params)
+        reply = call(sock, "tab.save_artifacts", params)
         assert reply["ok"] is False
         assert reply["error"]["code"] == "precondition_failed"
         assert reply["error"]["reason"] == "result_superseded"
-        assert session.state.get_tab("tab").save.comment == ""
+        assert session.state.get_tab("tab").run.comment == ""
         assert session.entry.ledger.events() == ()
         assert not (session.entry.database_path / "runs").exists()
         assert not (session.entry.database_path / "Labber").exists()
@@ -600,8 +553,8 @@ def test_save_rpc_selects_primary_and_post_results_without_name_collision(
             {
                 "tab_id": "tab",
                 "artifacts": [
-                    {"section": "analysis", "name": "results"},
-                    {"section": "post_analysis", "name": "results"},
+                    "analysis",
+                    "post_analysis",
                 ],
             },
         )
@@ -611,52 +564,35 @@ def test_save_rpc_selects_primary_and_post_results_without_name_collision(
         assert set(report.artifacts) == {"analysis", "post_analysis"}
         paths: set[str] = set()
         snapshot = call(sock, "tab.snapshot", {"tab_id": "tab"})["result"]["tabs"][0]
-        for section, count in (("analysis", 5), ("post_analysis", 1)):
-            assert set(report.artifacts[section]) == {"results"}
-            artifact = report.artifacts[section]["results"]
+        for name, count in (("analysis", 3), ("post_analysis", 1)):
+            artifact = report.artifacts[name]
             assert artifact.status == "Saved"
-            assert snapshot["artifacts"][section]["results"] == artifact.model_dump(
-                mode="json"
-            )
-            for member, saved in artifact.members.items():
-                if member.startswith("figure:"):
-                    native, copy = saved
-                    assert native.format == copy.format == "png"
-                    assert Path(native.path).is_relative_to(
-                        session.entry.database_path / "runs"
-                    )
-                    assert Path(copy.path).is_relative_to(session.entry.result_path)
-            outputs = [
-                output for members in artifact.members.values() for output in members
-            ]
-            assert len(outputs) == count
-            for output in outputs:
+            assert snapshot["artifacts"][name] == artifact.model_dump(mode="json")
+            assert len(artifact.files) == count
+            for output in artifact.files:
+                assert Path(output.path).is_relative_to(
+                    session.entry.database_path / "runs"
+                )
                 assert output.status == "saved" and output.error is None
                 assert Path(output.path).is_file()
                 paths.add(output.path)
-        assert len(paths) == 6
+        assert len(paths) == 4
         assert len(session.entry.ledger.events()) == 1
 
 
 @pytest.mark.parametrize(
-    "artifacts",
+    ("artifacts", "code"),
     [
-        "other",
-        2,
-        [],
-        [{"section": "analysis"}],
-        [{"section": "analysis", "name": ""}],
-        [{"section": "../analysis", "name": "results"}],
-        [{"section": "analysis", "name": "results", "extra": True}],
-        [{"section": "analysis", "name": 2}],
-        [
-            {"section": "analysis", "name": "results"},
-            {"section": "analysis", "name": "results"},
-        ],
+        ("all", "invalid_params"),
+        (2, "invalid_params"),
+        ([2], "invalid_params"),
+        ([], "precondition_failed"),
+        (["missing"], "precondition_failed"),
+        (["data", "../analysis"], "precondition_failed"),
     ],
 )
-def test_save_rpc_rejects_invalid_artifact_refs_without_changing_outputs(
-    tmp_path: Path, qapp: QApplication, artifacts: object
+def test_save_rpc_rejects_invalid_artifact_names_without_changing_outputs(
+    tmp_path: Path, qapp: QApplication, artifacts: object, code: str
 ) -> None:
     with native_save_rpc(tmp_path, qapp) as (session, sock):
         before = call(sock, "tab.snapshot", {"tab_id": "tab"})["result"]
@@ -670,9 +606,9 @@ def test_save_rpc_rejects_invalid_artifact_refs_without_changing_outputs(
             },
         )
         assert reply["ok"] is False
-        assert reply["error"]["code"] == "invalid_params"
+        assert reply["error"]["code"] == code
         assert call(sock, "tab.snapshot", {"tab_id": "tab"})["result"] == before
-        assert session.state.get_tab("tab").save.comment == ""
+        assert session.state.get_tab("tab").run.comment == ""
         assert session.entry.ledger.events() == ()
         assert not (session.entry.database_path / "runs").exists()
 
@@ -689,15 +625,15 @@ def test_save_rpc_keeps_its_own_save_changes_observed_without_another_snapshot(
                 "tab.save_artifacts",
                 {
                     "tab_id": "tab",
-                    "artifacts": [{"section": "analysis", "name": "results"}],
+                    "artifacts": ["analysis"],
                     "comment": comment,
                 },
             )
             assert reply["ok"] is True, reply
             report = SaveSnapshotWire.model_validate(reply["result"])
             assert report.run_id == session.metadata.run_id
-            assert report.artifacts["analysis"]["results"].status == "Saved"
-            assert session.state.get_tab("tab").save.comment == comment
+            assert report.artifacts["analysis"].status == "Saved"
+            assert session.state.get_tab("tab").run.comment == comment
             reports.append(report)
         assert reports[0].artifacts == reports[1].artifacts
         assert len(session.entry.ledger.events()) == 2
@@ -721,7 +657,7 @@ def test_save_rpc_rejects_invalid_or_unknown_source_token(
         assert call(sock, "tab.snapshot", {"tab_id": "tab"})["ok"] is True
         reply = call(
             sock,
-            "tab.save_data",
+            "tab.save_artifacts",
             {
                 "tab_id": "tab",
                 "run_operation_id": source_token,
@@ -732,6 +668,6 @@ def test_save_rpc_rejects_invalid_or_unknown_source_token(
         assert reply["error"]["code"] == code
         if reason is not None:
             assert reply["error"]["reason"] == reason
-        assert session.state.get_tab("tab").save.comment == ""
+        assert session.state.get_tab("tab").run.comment == ""
         assert session.entry.ledger.events() == ()
         assert not (session.entry.database_path / "runs").exists()

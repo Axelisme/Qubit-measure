@@ -2,12 +2,13 @@
 
 from collections.abc import Generator, Mapping
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from datetime import datetime
 from json import loads
 from pathlib import Path
-from typing import IO, Literal, Self
+from typing import IO, Literal
 from unittest.mock import patch
 
+import h5py
 import numpy as np
 import pytest
 from numpy.typing import NDArray
@@ -23,7 +24,6 @@ from zcu_tools.experiment.native_persistence import load_run, metadata_from_cont
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.format_version import YamlMap
 from zcu_tools.notebook import NotebookAdapter, NotebookExperiment, PartialSaveError
-from zcu_tools.notebook import saving as saving_module
 from zcu_tools.plotting.plots import NonPresentingHost
 from zcu_tools.resources.context.library import LibrarySnapshot
 from zcu_tools.resources.document_store import DocumentStore
@@ -239,9 +239,7 @@ def test_saved_run_keeps_its_device_snapshot_across_later_acquisitions(
     flux.read_failure = OSError("Save must not read hardware")
     read_count = flux.events.count("read")
     report = saved.save()
-    path = next(
-        item.output.path for item in report.outputs if item.output.format == "data_h5"
-    )
+    path = next(item.path for item in report.outputs if item.path.name == "data.h5")
     restored = load(path)
     device_snapshot = metadata_from_container(restored).device_snapshot
     assert device_snapshot is not None
@@ -256,9 +254,7 @@ def test_saved_run_without_connected_devices_writes_empty_snapshot(
     record = exp.run(SavingCfg())
     saved = exp.save_run(point, source=record)
     path = next(
-        item.output.path
-        for item in saved.report.outputs
-        if item.output.format == "data_h5"
+        item.path for item in saved.report.outputs if item.path.name == "data.h5"
     )
     assert metadata_from_container(load(path)).device_snapshot == {}
 
@@ -339,14 +335,10 @@ def test_sigint_cooperative_acquisition_preserves_saveable_result(
     np.testing.assert_allclose(record.result.signal, expected, equal_nan=True)
     saved = exp.save_run(point, source=record)
     native = next(
-        item.output.path
-        for item in saved.report.outputs
-        if item.output.format == "data_h5"
+        item.path for item in saved.report.outputs if item.path.name == "data.h5"
     )
     labber = next(
-        item.output.path
-        for item in saved.report.outputs
-        if item.output.format == "labber"
+        item.path for item in saved.report.outputs if item.path.suffix == ".hdf5"
     )
     loaded = load(native)
     loaded_metadata = metadata_from_container(loaded)
@@ -407,12 +399,12 @@ def test_preparation_failure_retains_partial_handle_and_saves_files(
         pytest.fail("Invalid data must be reported as a partial save")
     assert partial.run.run_id == exp.acquisition_for(source).run_id
     assert partial.run.report == partial.report
-    data = [item for item in partial.report.outputs if item.key.member == "data"]
-    files = [item for item in partial.report.outputs if item.key.member != "data"]
+    data = [item for item in partial.report.outputs if item.artifact == "data"]
+    files = [item for item in partial.report.outputs if item.artifact != "data"]
     assert len(data) == 2
     assert all(item.status == "failed" and item.error for item in data)
-    assert len(files) == 3
-    assert all(item.status == "saved" and item.output.path.is_file() for item in files)
+    assert len(files) == 2
+    assert all(item.status == "saved" and item.path.is_file() for item in files)
     assert [event.kind for event in ledger.events()] == ["acquired", "saved"]
 
 
@@ -432,16 +424,12 @@ def test_real_caller_writes_all_formats_and_retains_acquisition(
         comment="original comment",
     )
     assert saved.run_id == acquisition.run_id
-    assert len(saved.paths) == 5
+    assert len(saved.paths) == 4
     native = next(
-        item.output.path
-        for item in saved.report.outputs
-        if item.output.format == "data_h5"
+        item.path for item in saved.report.outputs if item.path.name == "data.h5"
     )
     labber = next(
-        item.output.path
-        for item in saved.report.outputs
-        if item.output.format == "labber"
+        item.path for item in saved.report.outputs if item.path.suffix == ".hdf5"
     )
     loaded = load(native)
     loaded_metadata = metadata_from_container(loaded)
@@ -460,10 +448,8 @@ def test_real_caller_writes_all_formats_and_retains_acquisition(
         == 2.0
     )
     assert load_labber_data(str(labber)).z.shape == (3,)
-    pngs = [
-        item.output.path for item in saved.report.outputs if item.output.format == "png"
-    ]
-    assert pngs[0].read_bytes() == pngs[1].read_bytes()
+    (png,) = (item.path for item in saved.report.outputs if item.path.suffix == ".png")
+    assert png.read_bytes().startswith(b"\x89PNG")
     ledger = ResultEntry.open(
         "entry",
         result_root=tmp_path / "results",
@@ -473,7 +459,7 @@ def test_real_caller_writes_all_formats_and_retains_acquisition(
     assert acquired_payload(ledger).roles == {}
 
 
-def test_global_run_saves_entry_figures_and_accepts_into_global_documents(
+def test_global_run_saves_and_accepts_into_global_documents(
     point: DocumentSet, tmp_path: Path
 ) -> None:
     entry = ResultEntry.open(
@@ -494,9 +480,7 @@ def test_global_run_saves_entry_figures_and_accepts_into_global_documents(
         figures={"fit": saving_figure()},
     )
     native = next(
-        item.output.path
-        for item in saved.report.outputs
-        if item.output.format == "data_h5"
+        item.path for item in saved.report.outputs if item.path.name == "data.h5"
     )
     assert native.parent.parent == entry.database_path / "runs"
     metadata = metadata_from_container(load(native))
@@ -504,15 +488,10 @@ def test_global_run_saves_entry_figures_and_accepts_into_global_documents(
     assert metadata.snapshot.point is None
     assert metadata.parameter_snapshot is not None
     assert metadata.parameter_snapshot.aliases == global_aliases.aliases
-    figures = [
-        item.output.path for item in saved.report.outputs if item.output.format == "png"
-    ]
-    assert len(figures) == 2
-    assert {path.parent for path in figures} == {
-        native.parent / "figures",
-        entry.result_path / "figures",
-    }
-    assert figures[0].read_bytes() == figures[1].read_bytes()
+    (figure,) = (
+        item.path for item in saved.report.outputs if item.path.suffix == ".png"
+    )
+    assert figure.parent == native.parent / "figures"
     pulse = pulse_spec()
     waveform = ConstWaveformCfg(length=0.075)
     event_id = saved.accept(
@@ -540,139 +519,30 @@ def test_global_run_saves_entry_figures_and_accepts_into_global_documents(
     assert acquired_payload(reopened.ledger).point is None
 
 
-def test_resave_rewrites_fixed_outputs_and_uses_new_labber_file(
-    point: DocumentSet,
+def test_resave_rewrites_the_same_files_with_the_new_comment(
+    point: DocumentSet, tmp_path: Path, ledger: RecordsLedger
 ) -> None:
     exp = experiment()
     source = exp.run(SavingCfg(gain=2.0))
-    saved = exp.save_run(point, source=source, analysis=(analysis_document(),))
+    started = exp.acquisition_for(source).started_at.astimezone()
+    saved = exp.save_run(
+        point, source=source, analysis=(analysis_document(),), comment="first"
+    )
     first = saved.report
-    native = next(
-        item.output.path for item in first.outputs if item.output.format == "data_h5"
-    )
-    previous_labber = next(
-        item.output.path for item in first.outputs if item.output.format == "labber"
-    )
     later_source = exp.run(SavingCfg(gain=9.0))
     assert exp.acquisition_for(later_source).run_id != saved.run_id
     later = saved.save(comment="updated comment")
-    assert later.run_id == first.run_id
-    assert (
-        next(
-            item.output.path
-            for item in later.outputs
-            if item.output.format == "data_h5"
-        )
-        == native
-    )
-    assert (
-        next(
-            item.output.path for item in later.outputs if item.output.format == "labber"
-        )
-        != previous_labber
-    )
-    loaded = load(native)
-    assert (
-        TypeAdapter(CfgSnapshot).validate_python(loaded.docs["cfg"]).values["gain"]
-        == 2.0
-    )
-
-
-@pytest.mark.parametrize(
-    ("offset_hours", "saved_at", "expected_dates"),
-    [
-        (
-            8,
-            datetime(2026, 12, 31, 16, 30, tzinfo=UTC),
-            (("2027", "01", "Data_0101"), ("2027", "01", "Data_0102")),
-        ),
-        (
-            -7,
-            datetime(2027, 1, 1, 1, 30, tzinfo=UTC),
-            (("2026", "12", "Data_1231"), ("2027", "01", "Data_0101")),
-        ),
-        (
-            0,
-            datetime(2027, 1, 1, 0, 30, tzinfo=UTC),
-            (("2027", "01", "Data_0101"), ("2027", "01", "Data_0102")),
-        ),
-    ],
-)
-def test_save_and_resave_use_host_local_labber_date(
-    point: DocumentSet,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    offset_hours: int,
-    saved_at: datetime,
-    expected_dates: tuple[tuple[str, str, str], tuple[str, str, str]],
-) -> None:
-    local_zone = timezone(timedelta(hours=offset_hours))
-    now = saved_at
-
-    # Isolate clock and host timezone without changing process-global TZ state.
-    class HostClock(datetime):
-        """Supply fixed instants and emulate this test's local timezone."""
-
-        @classmethod
-        def now(cls, tz: tzinfo | None = None) -> Self:
-            return cls.fromtimestamp(now.timestamp(), tz)
-
-        def astimezone(self, tz: tzinfo | None = None) -> Self:
-            return super().astimezone(local_zone if tz is None else tz)
-
-    monkeypatch.setattr(saving_module, "datetime", HostClock)
-    exp = experiment()
-    source = exp.run(SavingCfg())
-    acquisition = exp.acquisition_for(source)
-    saved = exp.save_run(point, source=source)
-    first = saved.report
-    now += timedelta(days=1)
-    second = saved.save()
-    reports = (first, second)
-    labber_paths: list[Path] = []
-    native_paths: list[Path] = []
-    for report, expected in zip(reports, expected_dates, strict=True):
-        assert report.run_id == acquisition.run_id
-        assert all(item.status == "saved" for item in report.outputs)
-        labber = next(
-            item.output.path
-            for item in report.outputs
-            if item.output.format == "labber"
-        )
-        labber_paths.append(labber)
-        assert labber.is_file()
-        assert labber.name == f"test.saving_{acquisition.run_id}.hdf5"
-        assert (
-            labber.relative_to(tmp_path / "Database" / "entry" / "Labber").parts[:3]
-            == expected
-        )
-        native_paths.append(
-            next(
-                item.output.path
-                for item in report.outputs
-                if item.output.format == "data_h5"
-            )
-        )
-    assert labber_paths[0] != labber_paths[1]
-    assert native_paths[0] == native_paths[1]
-    loaded = load(native_paths[1])
-    loaded_metadata = metadata_from_container(loaded)
-    assert loaded_metadata.started_at is not None
-    assert datetime.fromisoformat(loaded_metadata.started_at) == acquisition.started_at
-    assert loaded_metadata.finished_at is not None
-    assert (
-        datetime.fromisoformat(loaded_metadata.finished_at) == acquisition.finished_at
-    )
-    ledger = ResultEntry.open(
-        "entry",
-        result_root=tmp_path / "results",
-        database_root=tmp_path / "Database",
-    ).ledger
-    events = ledger.events()
-    assert [event.kind for event in events] == ["acquired", "saved", "saved"]
-    assert all(
-        datetime.fromisoformat(event.at).utcoffset() == timedelta(0) for event in events
-    )
+    assert later == first
+    assert [event.kind for event in ledger.events()] == ["acquired", "saved", "saved"]
+    native, labber = (item.path for item in later.outputs if item.artifact == "data")
+    day = Path(f"{started:%Y}/{started:%m}/Data_{started:%m%d}")
+    assert labber.parent == tmp_path / "Database/entry/Labber" / day
+    assert [path for path in labber.parent.iterdir()] == [labber]
+    stored = load(native)
+    values = TypeAdapter(CfgSnapshot).validate_python(stored.docs["cfg"]).values
+    assert values["gain"] == 2.0
+    with h5py.File(labber, "r") as file:
+        assert loads(str(file.attrs["comment"]))["comment"] == "updated comment"
 
 
 def test_partial_error_retains_handle_and_explicit_resave_reuses_directory(
@@ -698,9 +568,7 @@ def test_partial_error_retains_handle_and_explicit_resave_reuses_directory(
     assert rewritten.run_id == run_id
     assert all(item.status == "saved" for item in rewritten.outputs)
     native = next(
-        item.output.path
-        for item in rewritten.outputs
-        if item.output.format == "data_h5"
+        item.path for item in rewritten.outputs if item.path.name == "data.h5"
     )
     assert native.parent == blocker.parent
 
@@ -723,9 +591,9 @@ def test_analysis_encoding_failure_retains_handle_and_saves_other_members(
     assert partial.run.report == partial.report
     failed = [item for item in partial.report.outputs if item.status == "failed"]
     assert len(failed) == 1
-    assert all(item.key.member == "analysis" and item.error for item in failed)
-    assert {"data_h5", "labber"} <= {
-        item.output.format for item in partial.report.outputs if item.status == "saved"
+    assert all(item.path.suffix == ".json" and item.error for item in failed)
+    assert {".h5", ".hdf5"} <= {
+        item.path.suffix for item in partial.report.outputs if item.status == "saved"
     }
     assert all(path.is_file() for path in partial.run.paths)
     rewritten = partial.run.save(
@@ -740,9 +608,7 @@ def test_failed_new_labber_retains_native_historical_link(point: DocumentSet) ->
     source = exp.run(SavingCfg())
     saved = exp.save_run(point, source=source)
     labber = next(
-        item.output.path
-        for item in saved.report.outputs
-        if item.output.format == "labber"
+        item.path for item in saved.report.outputs if item.path.suffix == ".hdf5"
     )
     # All files in this test's Labber directory belong to this run.
     labber.unlink()
@@ -751,9 +617,7 @@ def test_failed_new_labber_retains_native_historical_link(point: DocumentSet) ->
     with pytest.raises(PartialSaveError, match="outputs failed") as caught:
         saved.save()
     assert caught.value.run.paths == tuple(
-        item.output.path
-        for item in caught.value.report.outputs
-        if item.status == "saved"
+        item.path for item in caught.value.report.outputs if item.status == "saved"
     )
 
 

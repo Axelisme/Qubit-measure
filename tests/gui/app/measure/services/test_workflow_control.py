@@ -158,6 +158,29 @@ def test_start_runs_the_draft_with_the_sources_the_tab_already_holds(tmp_path):
     assert control.close(tab)
 
 
+def test_start_uses_the_open_point_when_the_tab_was_opened_without_any(tmp_path):
+    snapshots: list[RunSnapshot] = []
+    control, harness = make_control(tmp_path, snapshots=snapshots)
+    context = harness.services.context
+    context.clear_context()
+    tab = control.open("synthetic")
+    database = tmp_path / "database"
+    context.install_entry(
+        ResultEntry.open(
+            "synthetic", result_root=tmp_path / "result", database_root=database
+        )
+    )
+    context.use_point("source")
+    run_id, _ = start_run(control, tab)
+    harness.complete_segment()
+    status = control.status(run_id)
+    assert status is not None and status.lifecycle == "done"
+    assert [(item.entry_name, item.point) for item in snapshots] == [
+        ("synthetic", "source")
+    ]
+    assert list((database / "synthetic").rglob(f"*{run_id}*"))
+
+
 def test_pending_run_retains_global_lease_and_rejects_tab_close(tmp_path):
     control, harness = make_control(tmp_path)
     tab = control.open("synthetic")
@@ -244,9 +267,7 @@ def test_prepare_forms_reads_live_devices_and_preserves_drafts(tmp_path, with_co
             )
         )
         harness.services.context.use_point("source")
-        with pytest.raises(FailedPreconditionError, match="Refresh") as not_captured:
-            control.start(tab)
-        assert not_captured.value.reason_code == "no_context"
+        assert control.start_admission(tab).allowed
         assert reads == ["bias"]
 
 
@@ -275,7 +296,7 @@ def test_start_admission_names_the_reason_start_gives(tmp_path):
             database_root=tmp_path / "database",
         )
     )
-    assert refused(no_entry) == "no_context"
+    assert control.start_admission(no_entry).allowed
     services.soc_connection.uninstall_soc()
     assert refused(ready) == "no_soc"
     control.edit_draft(ready, "plan", [LogicalEdit(("value",), "bad")])

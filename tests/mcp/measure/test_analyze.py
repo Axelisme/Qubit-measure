@@ -123,7 +123,6 @@ def test_finished_analysis_uses_start_facts_without_hidden_pre_reads(
         if name == "tab.save_artifacts":
             assert params == {
                 "tab_id": "t",
-                "artifacts": [{"section": pane, "name": "results"}],
                 "operation_id": 71,
             }
             return asdict(

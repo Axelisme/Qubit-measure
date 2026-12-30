@@ -42,7 +42,7 @@ def test_selector_stop_keeps_core_return_or_failure(selector: str, fails: bool) 
     assert outcome.status == ("failed" if fails else "finished")
     assert outcome.error == ("RuntimeError('selector core error')" if fails else None)
     pane = state.get_tab(tab_id).run
-    assert pane.result is (None if fails else record)
+    assert (pane.result and pane.result.result) is (None if fails else record.result)
     assert pane.stop_requested
     assert pane.source_operation_id == token
 

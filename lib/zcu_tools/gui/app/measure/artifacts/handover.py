@@ -1,9 +1,9 @@
-"""Adapter-owned content handover; all paths, formats and writes stay framework-owned."""
+"""What an adapter hands over at Save; all paths, formats and writes stay outside."""
 
 from typing import Literal, Protocol
 
-from zcu_tools.experiment.artifacts import AnalysisItem, DataItem
-from zcu_tools.resources.entry import ArtifactKey
+from zcu_tools.experiment import PreparedRunData
+from zcu_tools.experiment.artifacts import AnalysisDocument
 
 
 class ArtifactHandover(Protocol):
@@ -14,32 +14,26 @@ class ArtifactHandover(Protocol):
     figures or mutate result arrays. Figures come from committed pane plots.
     """
 
-    def data_item(self, key: ArtifactKey, result: object, *, comment: str) -> DataItem:
-        """Hand over run content for the supplied data identity and raw annotation.
+    def prepare_data(self, result: object, *, comment: str) -> PreparedRunData:
+        """Return result's arrays and cfg ready to write, with the raw annotation.
 
-        key is framework-assigned; result is the exact committed run handle.
-        Use DataItem.from_run for a typed record/spec, DataItem for already
-        prepared content, or DataItem.failed for an explicit preparation error.
-        A raised preparation exception also becomes failed data outputs without
-        blocking independent figures or analysis. Missing cfg must not be filled
+        result is the exact committed run handle. A raised exception fails the data
+        files without blocking figures or analysis. Missing cfg must not be filled
         from current Form input. No I/O or acquisition metadata capture occurs.
         """
         ...
 
-    def analysis_item(
+    def analysis_document(
         self,
-        key: ArtifactKey,
         result: object,
         parameters: object | None,
         *,
         pane: Literal["analysis", "post_analysis"],
-    ) -> AnalysisItem:
-        """Hand over the supplied pane's committed summary and historical inputs.
+    ) -> AnalysisDocument:
+        """Return the pane's committed summary and historical inputs as finite JSON.
 
-        key is framework-assigned, result is its committed output and parameters
-        is the input instance used for that output, never an edited draft.
-        Return AnalysisItem with an AnalysisDocument containing finite JSON, not
-        bytes or figures. Invalid content raises TypeError/ValueError before any
-        annotation or file mutation. No live-context lookup or I/O is permitted.
+        result is its committed output and parameters is the input instance used for
+        that output, never an edited draft. Invalid content raises TypeError or
+        ValueError and fails that file only. No live-context lookup or I/O occurs.
         """
         ...

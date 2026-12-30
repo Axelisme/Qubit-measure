@@ -241,8 +241,7 @@ class WorkflowControlFacet:
         """Read whether tab_id could start now, without evaluating its drafts.
 
         Reason codes, in first-failure order: no_active_context (no open entry),
-        no_context (tab opened before an entry and not refreshed since), no_soc,
-        tab_busy. message is the shared tooltip and error text. Draft errors come
+        no_soc, tab_busy. message is the shared tooltip and error text. Draft errors come
         from start instead, and the hardware gate still owns competing work.
         Unknown tabs raise KeyError.
         """

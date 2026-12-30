@@ -52,12 +52,11 @@ _ANALYSIS: JsonObject = {
 
 
 def _layout(root: Path, entry: str, experiment: str, run_id: str) -> SaveLayout:
-    return SaveLayout(
-        result_path=root / "result" / entry,
-        database_path=root / "Database" / entry,
-        stem=experiment.replace("/", "_") + "_" + run_id,
-        point=None,
-        saved_at=datetime(2026, 10, 23, tzinfo=timezone.utc),
+    return SaveLayout.for_run(
+        root / "Database" / entry,
+        stem=experiment.replace("/", "_"),
+        run_id=run_id,
+        measured_at=datetime(2026, 10, 23, tzinfo=timezone.utc),
     )
 
 
@@ -118,8 +117,6 @@ def _saved_figure(entry: ResultEntry, run: Path, run_id: str) -> None:
                 outputs=(
                     SavedOutput(
                         artifact="results",
-                        member="figure",
-                        format="png",
                         path=str(run / "figures/readout.png"),
                         status="saved",
                     ),

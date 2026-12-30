@@ -280,9 +280,9 @@ def test_query_real_shared_saver_file_is_listed(session: NativeSaveSession) -> N
     report = session.save()
     (row,) = session.control.list_saved_runs()
     native = next(
-        item.output.path
+        item.path
         for item in report.outputs
-        if item.output.format == "data_h5" and item.status == "saved"
+        if item.path.name == "data.h5" and item.status == "saved"
     )
     assert row.data_path == native
     assert row.run_id == session.metadata.run_id

@@ -187,7 +187,7 @@ def test_global_run_analyze_and_save_through_visible_controls(
     flow.screenshot(shots / "09-saved.png")
     assert flow.status().text.startswith("Saved ")
     assert "failed" not in flow.status().text
-    assert not flow.observe("Save All").enabled
+    assert flow.observe("Save All").enabled
     assert flow.dialogs() == ()
 
 

@@ -196,8 +196,8 @@ def live_ui(
                 if original.run.parameters is None
                 else original.run.parameters.storage,
                 parameters=original.run.parameters,
+                layout=original.run.layout,
             ),
-            plan_layout=session.save_service.plan_layout,
         )
         window = MainWindow(
             ctrl, templates=lambda: {}, dialog_presenter=RecordingDialogPresenter()

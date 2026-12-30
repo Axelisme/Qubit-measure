@@ -1,7 +1,6 @@
 """Figures-only adapters retain completed analysis without numeric payloads."""
 
 import json
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -114,12 +113,10 @@ def assert_saved_panes(session, post):
     saved = session.save_artifacts()
     assert saved.outputs and all(output.status == "saved" for output in saved.outputs)
     paths = [
-        Path(output.path)
-        for section in session.state.get_artifact_snapshots("tab")
-        for artifact in section.artifacts
-        for member in artifact.members
-        for output in member.outputs
-        if output.status == "saved"
+        file.path
+        for artifact in session.state.get_artifact_snapshots("tab")
+        for file in artifact.files
+        if file.status == "saved"
     ]
     documents = [
         json.loads(path.read_text()) for path in paths if path.suffix == ".json"
@@ -132,7 +129,7 @@ def assert_saved_panes(session, post):
     assert sum(
         path.suffix == ".png" and path.read_bytes().startswith(b"\x89PNG")
         for path in paths
-    ) == (4 if post else 2)
+    ) == (2 if post else 1)
 
 
 @pytest.mark.parametrize("post", [False, True])

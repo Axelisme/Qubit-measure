@@ -10,14 +10,19 @@ from typing_extensions import TypeVar
 
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import Container
-from zcu_tools.experiment.artifacts import AnalysisDocument, AnalysisItem, DataItem
-from zcu_tools.experiment.native_persistence import RestoredRun, restore_run
+from zcu_tools.experiment.artifacts import AnalysisDocument
+from zcu_tools.experiment.native_persistence import (
+    PreparedRunData,
+    RestoredRun,
+    prepare_run_data,
+    restore_run,
+)
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.run_spec import RunSpec
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.resources.entry import ArtifactKey, SaveContext
+from zcu_tools.resources.entry import SaveContext
 
 from ..summary import summarize_analysis
 from ..writeback import WritebackItem
@@ -139,10 +144,10 @@ class Adapter(
     context) adapts that input and returns RunRecord with the actual experiment
     cfg and result. The host attaches evidence without replacing cfg or result.
     Form/run callback failures propagate to the calling owner.
-    save_stem receives SaveContext and returns an exact filename stem; the host
-    adds no prefix or run_id. The default joins the dotted adapter name,
-    ordered role values with hyphens and the complete run_id.
-    Invalid stems fail SaveLayout validation; callback failures propagate.
+    save_stem receives SaveContext and returns the filename stem; the host adds
+    the run ID. The default joins the dotted adapter name and the ordered role
+    values with hyphens. A stem SaveLayout rejects refuses the Run before it
+    starts; callback failures propagate.
 
     guide is a required Guide declaration or None for no documentation; only
     guide() reads its Markdown. analysis is Analysis, or None for no primary.
@@ -194,9 +199,9 @@ class Adapter(
         """Return this adapter's spec.save_stem(context) unchanged.
 
         context contains the full adapter path and historical run facts. The
-        default uses dotted name, hyphen-joined roles and the full run_id. Customize
-        by supplying a spec with another save_stem callable. Callback failures
-        propagate; SaveLayout validates the returned stem before writing.
+        default uses dotted name and hyphen-joined roles; the host adds the run ID.
+        Customize by supplying a spec with another save_stem callable. Callback
+        failures propagate; the host validates the stem before the Run starts.
         """
         return self.spec.save_stem(context)
 
@@ -362,15 +367,14 @@ class Adapter(
             return []
         return self.post_analysis.writeback(req)
 
-    def analysis_item(
+    def analysis_document(
         self,
-        key: ArtifactKey,
         result: object,
         parameters: object | None,
         *,
         pane: Literal["analysis", "post_analysis"],
-    ) -> AnalysisItem:
-        """Hand over one pane's historical inputs and summary under its assigned key.
+    ) -> AnalysisDocument:
+        """Hand over one pane's historical inputs and summary.
 
         result is the committed native result, or None for figures-only output.
         The framework converter retains declared fields and replaces non-finite
@@ -391,25 +395,21 @@ class Adapter(
             raise TypeError(
                 "Historical analysis parameters must be a dataclass or None"
             )
-        document = AnalysisDocument.model_validate(
+        return AnalysisDocument.model_validate(
             {
                 "pane": pane,
                 "parameters": inputs,
                 "summary": summarize_analysis({} if result is None else result).summary,
             }
         )
-        return AnalysisItem(key, document)
 
-    def data_item(self, key: ArtifactKey, result: object, *, comment: str) -> DataItem:
-        """Hand over a typed RunRecord under the framework-assigned data key.
+    def prepare_data(self, result: object, *, comment: str) -> PreparedRunData:
+        """Prepare a typed RunRecord with the declared spec, without I/O.
 
-        The envelope carries metadata while cfg and Result stay adapter-owned.
-        The declared spec supplies the mapping. Preparation failures,
-        including missing cfg, become failed data outputs. A non-record
-        raises TypeError, which Save isolates the same way. No paths, format
-        selection, metadata capture or I/O occurs. Arrays remain shared; do not
+        cfg and Result stay adapter-owned. Mapping failures, including missing cfg,
+        propagate; a non-record raises TypeError. Arrays remain shared; do not
         mutate the record while saving.
         """
         if not isinstance(result, RunRecord):
             raise TypeError("Native saving requires a RunRecord")
-        return DataItem.from_run(key, result, spec=self.spec, comment=comment)
+        return prepare_run_data(result, spec=self.spec, comment=comment)

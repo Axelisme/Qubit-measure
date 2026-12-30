@@ -168,6 +168,7 @@ class PreparedRunData:
             TypeAdapter(CfgSnapshot).dump_python(self.cfg, mode="json")
         )
         docs["metadata"] = deepcopy(json_object.validate_python(metadata))
+        docs["comment"] = {"text": self.labber_metadata.comment}
         return replace(self.container, docs=docs)
 
 

@@ -39,9 +39,9 @@ def test_caller_save_stem_controls_notebook_paths_and_receives_capture(
     saved = exp.save_run(point, source=source)
     again = saved.save()
     native, labber = again.outputs
-    assert native.output.path.parent.name == "notebook_Q1+Q2_exact"
-    assert labber.output.path.name == "notebook_Q1+Q2_exact_1.hdf5"
+    name = f"notebook_Q1+Q2_exact_{saved.run_id}"
+    assert native.path.parent.name == name
+    assert labber.path.name == f"{name}.hdf5"
     assert contexts[-1].name == "test/saving"
-    assert contexts[-1].run_id == saved.run_id
     assert contexts[-1].point == "sweet"
     assert contexts[-1].cfg == {"gain": 1.0, "dev": None}

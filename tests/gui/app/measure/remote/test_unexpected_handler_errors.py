@@ -14,7 +14,7 @@ from zcu_tools.gui.app.measure.remote.handlers.context import h_value_read
 from zcu_tools.gui.app.measure.remote.handlers.run_save import (
     h_tab_load_data,
     h_tab_run_start,
-    h_tab_save_data,
+    h_tab_save_artifacts,
 )
 from zcu_tools.gui.app.measure.remote.handlers.view import (
     h_tab_get_figure,
@@ -114,16 +114,22 @@ def test_load_and_save_runtime_errors_escape_handlers_unchanged() -> None:
 
     save_error = OSError("save disk failed")
     save_control = MagicMock()
-    save_control.save_data.side_effect = save_error
+    save_control.save_artifacts.side_effect = save_error
     _assert_escapes_unchanged(
-        lambda: h_tab_save_data(
-            # tolerated(cast): Save requires RemoteControlAdapter but this I/O failure uses only save_control.
-            cast(Any, SimpleNamespace(save_control=save_control)),
+        lambda: h_tab_save_artifacts(
+            # tolerated(cast): Save requires RemoteControlAdapter; this headless fake supplies its tab lookup and save_control.
+            cast(
+                Any,
+                SimpleNamespace(
+                    save_control=save_control, tab_control=MagicMock(), render_view=None
+                ),
+            ),
             {
                 "tab_id": "t1",
-                "data_path": None,
+                "artifacts": None,
                 "comment": "",
                 "run_operation_id": None,
+                "operation_id": None,
             },
         ),
         save_error,

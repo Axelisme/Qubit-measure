@@ -155,6 +155,6 @@ def test_save_no_run_result_carries_reason(tmp_path, qapp):
     tab_id = ctrl.tab_control.new_tab("fake")
 
     with pytest.raises(RemoteError) as excinfo:
-        _dispatch(ctrl, "tab.save_data", {"tab_id": tab_id})
+        _dispatch(ctrl, "tab.save_artifacts", {"tab_id": tab_id})
     assert excinfo.value.code is ErrorCode.PRECONDITION_FAILED
     assert excinfo.value.reason == "no_run_result"

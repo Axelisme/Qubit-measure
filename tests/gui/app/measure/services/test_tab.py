@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from matplotlib.figure import Figure
 from qtpy.QtWidgets import QApplication
-from zcu_tools.experiment.artifacts import ArtifactRef, SaveReport
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
     ContextReadiness,
@@ -20,7 +19,6 @@ from zcu_tools.gui.app.measure.artifacts import (
 from zcu_tools.gui.app.measure.services.pane_commit import (
     commit_analysis,
     commit_post_analysis,
-    commit_run,
 )
 from zcu_tools.gui.app.measure.services.ports import TabSnapshot
 from zcu_tools.gui.app.measure.services.tab import TabService
@@ -28,7 +26,6 @@ from zcu_tools.gui.app.measure.state import (
     AnalysisPaneState,
     PostAnalysisPaneState,
     RunPaneState,
-    SavePaneState,
     Session,
     State,
 )
@@ -53,7 +50,6 @@ from tests.gui.app.measure._native_save_support import (
     NativeSaveSession,
     native_save_session,
 )
-from tests.gui.app.measure._record_support import require_record
 from tests.gui.app.measure.services._tab_support import make_tab_service
 
 
@@ -87,9 +83,11 @@ def test_tab_snapshot_is_single_pure_render_model(
             adapter_name="fake",
             adapter=MagicMock(),
             cfg=MagicMock(),
-            run=RunPaneState(result=RunRecord(None, object(), metadata=metadata)),
+            run=RunPaneState(
+                result=RunRecord(None, object(), metadata=metadata),
+                comment="draft note",
+            ),
             analysis=AnalysisPaneState(result=MagicMock(), params=analyze_params),
-            save=SavePaneState(comment="draft note"),
         ),
     )
     # TabService's render model reads State and each pane's draft directly.
@@ -387,136 +385,17 @@ def native_session(tmp_path: Path, qapp: QApplication) -> Generator[NativeSaveSe
         yield session
 
 
-def test_tab_snapshot_loaded_artifacts_have_no_success_record(
+def test_tab_snapshot_shows_the_latest_save_of_each_artifact(
     native_session: NativeSaveSession,
 ) -> None:
     session = native_session
-    record = require_record(session.state.get_tab("tab").run)
-    assert record is not None
-    run = session.state.get_tab("tab").run
-    commit_run(
-        session.state,
-        "tab",
-        RunPaneState(
-            result=replace(record, metadata=session.metadata.model_dump(mode="json")),
-            source_path="existing.hdf5",
-            parameters=run.parameters,
-            storage=run.storage,
-        ),
-        plan_layout=session.save_service.plan_layout,
-    )
-    snapshot = _native_snapshot(session)
-
-    assert snapshot.run is not None and snapshot.run.source_path == "existing.hdf5"
-    assert [
-        (section.section, artifact.ref, artifact.status)
-        for section in snapshot.artifacts
-        for artifact in section.artifacts
-    ] == [
-        ("run", ArtifactRef("run", "measurement_data"), SaveStatus.NOT_SAVED),
-    ]
-    data = snapshot.artifacts[0].artifacts[0]
-    assert [output.format for output in data.members[0].outputs] == [
-        "data_h5",
-        "labber",
-    ]
-    assert all(output.status == "reserved" for output in data.members[0].outputs)
-    assert data.members[0].outputs[0].path == (session.native_data_path)
-
-
-def test_tab_snapshot_tracks_actual_success_and_draft_or_result_drift(
-    native_session: NativeSaveSession,
-) -> None:
-    session = native_session
-    assert (
-        _native_snapshot(session).artifacts[0].artifacts[0].status
-        is SaveStatus.NOT_SAVED
-    )
-    first = session.control.save_data("tab", comment="initial", origin=GUI_ORIGIN)
-    data = _native_snapshot(session).artifacts[0].artifacts[0]
+    [planned] = _native_snapshot(session).artifacts
+    assert planned.status is SaveStatus.NOT_SAVED
+    report = session.control.save_artifacts("tab", comment="initial", origin=GUI_ORIGIN)
+    [data] = _native_snapshot(session).artifacts
     assert data.status is SaveStatus.SAVED
-    assert [output.path for output in data.members[0].outputs] == [
-        item.output.path for item in first.outputs
-    ]
+    assert [file.path for file in data.files] == [item.path for item in report.outputs]
+    assert [file.path for file in planned.files] == [file.path for file in data.files]
 
     session.state.update_tab_comment("tab", "edited")
-    assert (
-        _native_snapshot(session).artifacts[0].artifacts[0].status
-        is SaveStatus.UNSAVED_CHANGES
-    )
-    session.state.update_tab_comment("tab", "initial")
-    assert (
-        _native_snapshot(session).artifacts[0].artifacts[0].status
-        is SaveStatus.UNSAVED_CHANGES
-    )
-    session.control.save_data("tab", origin=GUI_ORIGIN)
-    assert (
-        _native_snapshot(session).artifacts[0].artifacts[0].status is SaveStatus.SAVED
-    )
-
-    record = require_record(session.state.get_tab("tab").run)
-    assert record is not None
-    run = session.state.get_tab("tab").run
-    commit_run(
-        session.state,
-        "tab",
-        RunPaneState(
-            result=replace(record, metadata=session.metadata.model_dump(mode="json")),
-            storage=None if run.parameters is None else run.parameters.storage,
-            parameters=run.parameters,
-        ),
-        plan_layout=session.save_service.plan_layout,
-    )
-    assert (
-        _native_snapshot(session).artifacts[0].artifacts[0].status
-        is SaveStatus.NOT_SAVED
-    )
-    commit_run(
-        session.state,
-        "tab",
-        RunPaneState(
-            result=replace(record, metadata=session.metadata.model_dump(mode="json")),
-            source_path="imported.hdf5",
-            parameters=run.parameters,
-            storage=run.storage,
-        ),
-        plan_layout=session.save_service.plan_layout,
-    )
-    loaded = _native_snapshot(session)
-    assert loaded.run is not None and loaded.run.source_path == "imported.hdf5"
-    assert loaded.artifacts[0].artifacts[0].status is SaveStatus.NOT_SAVED
-    assert all(
-        output.status == "reserved"
-        for output in loaded.artifacts[0].artifacts[0].members[0].outputs
-    )
-
-
-def test_artifact_failure_replaces_previous_output_evidence_without_marking_draft_saved(
-    native_session: NativeSaveSession,
-) -> None:
-    session = native_session
-    first = session.control.save_data("tab", origin=GUI_ORIGIN)
-    assert (
-        _native_snapshot(session).artifacts[0].artifacts[0].status is SaveStatus.SAVED
-    )
-    session.state.update_tab_comment("tab", "next")
-    assert (
-        _native_snapshot(session).artifacts[0].artifacts[0].status
-        is SaveStatus.UNSAVED_CHANGES
-    )
-    failed = SaveReport(
-        first.run_id,
-        tuple(
-            replace(item, status="failed", error="disk full") for item in first.outputs
-        ),
-    )
-    session.state.get_tab("tab").artifacts.apply_report(failed)
-    after_failure = _native_snapshot(session).artifacts[0].artifacts[0]
-    assert after_failure.status is SaveStatus.NOT_SAVED
-    assert [
-        (output.format, output.path, output.status, output.error)
-        for output in after_failure.members[0].outputs
-    ] == [
-        (item.output.format, item.output.path, item.status, item.error)
-        for item in failed.outputs
-    ]
+    assert _native_snapshot(session).artifacts[0].status is SaveStatus.UNSAVED_CHANGES

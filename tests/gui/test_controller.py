@@ -332,7 +332,7 @@ def test_start_run_passes_lowered_committed_state_cfg(cf):
 
     spy = MagicMock(spec=RecordingAdapter)
     spy.capabilities = real_adapter.capabilities
-    spy.experiment_tag = None
+    spy.experiment_tag = "test/fake"
     spy.run.side_effect = _capture_run
     cf.state.get_tab(tab_id).adapter = spy
 
@@ -342,7 +342,8 @@ def test_start_run_passes_lowered_committed_state_cfg(cf):
     _wait_for(lambda: not cf.state.is_tab_running(tab_id))
 
     assert captured["cfg"].reps == 42
-    assert cf.ctrl.tab_control.get_tab_snapshot(tab_id).run.result is acquired
+    published = cf.ctrl.tab_control.get_tab_snapshot(tab_id).run.result
+    assert published is not None and published.result is acquired.result
 
 
 def test_start_run_emits_run_started(cf):
@@ -480,7 +481,7 @@ def test_run_finished_skips_analyze_init_for_non_analysis_adapter(cf):
         None, object()
     )  # any non-NO_RESULT run result
     no_analysis.capabilities = AdapterCapabilities(analysis=AnalysisMode.NONE)
-    no_analysis.experiment_tag = None
+    no_analysis.experiment_tag = "test/fake"
     no_analysis.get_analyze_params.side_effect = NotImplementedError(
         "declares no analysis support"
     )
@@ -506,7 +507,7 @@ def test_run_finished_skips_analyze_init_for_non_analysis_adapter(cf):
 
 def test_run_failed_shows_status_message(cf):
     bad_adapter = MagicMock(spec=RecordingAdapter)
-    bad_adapter.experiment_tag = None
+    bad_adapter.experiment_tag = "test/fake"
     bad_adapter.run.side_effect = RuntimeError("boom")
     tab_id = cf.ctrl.tab_control.new_tab("fake")
     cf.state.get_tab(tab_id).adapter = bad_adapter
@@ -522,7 +523,7 @@ def test_run_failed_shows_status_message(cf):
 
 def test_run_failed_clears_run_lock(cf):
     bad_adapter = MagicMock(spec=RecordingAdapter)
-    bad_adapter.experiment_tag = None
+    bad_adapter.experiment_tag = "test/fake"
     bad_adapter.run.side_effect = RuntimeError("oops")
     tab_id = cf.ctrl.tab_control.new_tab("fake")
     cf.state.get_tab(tab_id).adapter = bad_adapter

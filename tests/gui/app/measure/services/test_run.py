@@ -49,6 +49,7 @@ from zcu_tools.gui.session.types import DocumentSetCapture
 from tests.gui.app.measure._cfg_fakes import parameter_capture
 from tests.gui.app.measure._form_fakes import make_form
 from tests.gui.app.measure._load_support import historical_metadata
+from tests.gui.app.measure._record_support import require_record
 from tests.gui.app.measure._synthetic import (
     SampleAdapter,
     SampleCfg,
@@ -86,8 +87,7 @@ def test_run_started_and_terminal_events_keep_operation_origin(
 
     with bg.bus.origin(origin):
         token = svc.start_run(make_inputs(state, tab_id, adapter), plots=make_plots())
-    assert bg.last_on_done is not None
-    bg.last_on_done(RunRecord(None, object()))
+    bg.run_work()
 
     assert [type(payload) for payload, _meta in observed] == [
         RunStartedPayload,
@@ -107,16 +107,13 @@ def test_run_started_and_terminal_events_keep_operation_origin(
     ]
 
 
-@pytest.mark.parametrize("context_free", [False, True])
 @pytest.mark.parametrize("cancelled", [False, True])
 def test_run_publishes_admitted_source_despite_later_global_change(
     result_sources: tuple[DocumentSetCapture, DocumentSetCapture],
-    context_free: bool,
     cancelled: bool,
 ) -> None:
     state, tab_id, adapter = make_state(readiness=ContextReadiness.POINT)
     q1, q2 = result_sources
-    captured = None if context_free else q1
     tab = state.get_tab(tab_id)
     commit_run(
         state,
@@ -135,9 +132,9 @@ def test_run_publishes_admitted_source_despite_later_global_change(
             result=object(), plots=None, params=state.get_tab(tab_id).analysis.params
         ),
     )
-    state.set_context(replace(state.session_env, parameters=captured))
+    state.set_context(replace(state.session_env, parameters=q1))
     inputs = make_inputs(state, tab_id, adapter)
-    assert inputs.parameters is captured
+    assert inputs.parameters is q1
     service, gate, background, _handles = make_run_service(state)
     result = RunRecord(None, object())
     adapter.run.return_value = result
@@ -151,12 +148,11 @@ def test_run_publishes_admitted_source_despite_later_global_change(
         assert service.cancel_run() is True
     background.run_work()
 
-    assert tab.run.result is result
+    assert require_record(tab.run).result is result.result
     assert tab.run.source_operation_id == token
-    assert tab.run.parameters is captured
-    if tab.run.parameters is not None:
-        assert tab.run.parameters.resolve_path("$source_qubit.rate") == "Q1.rate"
-        assert tab.run.parameters.value("$source_qubit.rate") == 1.0
+    assert tab.run.parameters is q1
+    assert q1.resolve_path("$source_qubit.rate") == "Q1.rate"
+    assert q1.value("$source_qubit.rate") == 1.0
     assert not state.is_tab_running(tab_id)
     assert not gate.has_active(OperationKind.RUN)
 
@@ -186,7 +182,6 @@ def test_run_metadata_fixes_parameter_capture_before_worker_execution(
     inputs = replace(
         make_inputs(state, tab_id, adapter),
         snapshot=historical_metadata().snapshot,
-        experiment_tag="test/load",
     )
     service, _gate, background, _handles = make_run_service(state)
     adapter.run.return_value = RunRecord(None, object())
@@ -277,7 +272,7 @@ def test_worker_executes_permit_after_model_changes_and_releases_lease():
     assert context.plots is plots
     assert context.soc is inputs.request.soc
     assert context.soccfg is inputs.request.soccfg
-    assert state.get_tab(tab_id).run.result is result
+    assert require_record(state.get_tab(tab_id).run).result is result.result
     # Run plots are view-only; the canonical run pane owns only the result.
     assert state.get_tab(tab_id).analysis.plots is None
     assert state.get_tab(tab_id).post_analysis.plots is None
@@ -372,54 +367,13 @@ def test_run_finished_emits_outcome_finished():
     svc, _gate, bg, _ = make_run_service(state)
     svc.start_run(make_inputs(state, tab_id, adapter), plots=make_plots())
 
-    # Trigger on_done without cancel → finished
-    assert bg.last_on_done is not None
-    bg.last_on_done(RunRecord(None, object()))
+    bg.run_work()
 
     payload = last_run_finished_payload(bg.events)
     assert payload.tab_id == tab_id
     assert payload.outcome == "finished"
     assert not any(
         isinstance(payload, TabInteractionChangedPayload) for payload in bg.events
-    )
-
-
-@pytest.mark.parametrize("cancel_requested", [False, True])
-def test_output_planning_failure_remains_failed_even_after_stop(
-    native_session, caplog, cancel_requested: bool
-) -> None:
-    state, tab_id, adapter = make_state()
-    svc, _gate, bg, handles = make_run_service(
-        state, plan_layout=native_session.save_service.plan_layout
-    )
-    plots = make_plots()
-    plots.subplots(num="trace")
-    inputs = replace(
-        make_inputs(state, tab_id, adapter),
-        parameters=native_session.state.get_tab("tab").run.parameters,
-    )
-    token = svc.start_run(inputs, plots=plots)
-    failure = RuntimeError("output planning refused")
-    adapter.save_stem.side_effect = failure
-    if cancel_requested:
-        assert svc.cancel_run()
-    assert bg.last_on_done is not None
-    result = RunRecord(
-        None, object(), metadata=historical_metadata().model_dump(mode="json")
-    )
-    bg.last_on_done(result)
-
-    outcome = handles.outcome(token)
-    assert outcome is not None and outcome.status == "failed"
-    assert outcome.error is not None and "output planning refused" in outcome.error
-    assert svc.active_token is None
-    assert not state.is_tab_running(tab_id)
-    pane = state.get_tab(tab_id).run
-    assert pane.result is result
-    assert pane.stop_requested is cancel_requested
-    assert any(
-        record.exc_info is not None and record.exc_info[1] is failure
-        for record in caplog.records
     )
 
 
@@ -528,13 +482,12 @@ def test_stopped_run_with_partial_result_reports_finished_and_keeps_result():
 
     # Simulate: cancel sets stop_event, then worker returns partial result
     svc.cancel_run()
-    partial = RunRecord(None, object())
-    assert bg.last_on_done is not None
-    bg.last_on_done(partial)
+    partial = adapter.run.return_value
+    bg.run_work()
 
     payload = last_run_finished_payload(bg.events)
     assert payload.outcome == "finished"
-    assert state.get_tab(tab_id).run.result is partial
+    assert require_record(state.get_tab(tab_id).run).result is partial.result
     assert not state.is_tab_running(tab_id)
 
 
@@ -559,14 +512,12 @@ def test_bg_done_without_cancel_reports_finished():
     state, tab_id, adapter = make_state()
     svc, _gate, bg, _ = make_run_service(state)
     svc.start_run(make_inputs(state, tab_id, adapter), plots=make_plots())
-    result = RunRecord(None, object())
-
-    assert bg.last_on_done is not None
-    bg.last_on_done(result)
+    result = adapter.run.return_value
+    bg.run_work()
 
     payload = last_run_finished_payload(bg.events)
     assert payload.outcome == "finished"
-    assert state.get_tab(tab_id).run.result is result
+    assert require_record(state.get_tab(tab_id).run).result is result.result
 
 
 def test_core_stop_reset_preserves_frontend_stop_request():
@@ -586,7 +537,7 @@ def test_core_stop_reset_preserves_frontend_stop_request():
 
     payload = last_run_finished_payload(bg.events)
     assert payload.outcome == "finished"
-    assert state.get_tab(tab_id).run.result is partial
+    assert require_record(state.get_tab(tab_id).run).result is partial.result
     assert state.get_tab(tab_id).run.stop_requested
     outcome = handles.outcome(token)
     assert outcome is not None
@@ -627,7 +578,7 @@ def test_frontend_stop_preserves_core_return_or_failure(requested: bool, fails: 
     assert outcome is not None
     assert outcome.status == ("failed" if fails else "finished")
     pane = state.get_tab(tab_id).run
-    assert pane.result is (None if fails else record)
+    assert (pane.result and pane.result.result) is (None if fails else record.result)
     assert pane.stop_requested is requested
     payload = last_run_finished_payload(background.events)
     assert payload.error_message == ("core failure after request" if fails else None)

@@ -603,10 +603,8 @@ class AnalysisExecution:
         reply = self._rpc(
             "image_save",
             "tab.save_artifacts",
-            {
-                "tab_id": snapshot.tab,
-                "artifacts": [{"section": pane, "name": "results"}],
-            },
+            # The bound operation limits this Save to what the analysis produced.
+            {"tab_id": snapshot.tab},
         )
         try:
             report = TypeAdapter(SaveReport).validate_python(reply)
@@ -614,11 +612,7 @@ class AnalysisExecution:
             raise GuiRpcError(
                 "Invalid native Save report", reason="incompatible_wire"
             ) from error
-        artifacts = [
-            artifact
-            for section in report.artifacts.values()
-            for artifact in section.values()
-        ]
+        artifacts = report.artifacts.values()
         self._publish(
             save_report=report,
             save_status="saved"

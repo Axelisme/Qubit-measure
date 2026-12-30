@@ -31,12 +31,9 @@ def require_saved(adapter: RemoteControlAdapter, tab_ids: list[str]) -> None:
     descriptions = []
     for tab_id in tab_ids:
         artifacts = [
-            f"{item.ref.section}/{item.ref.name}"
-            for section in adapter.tab_control.get_tab_snapshot(tab_id).artifacts
-            for item in section.artifacts
-            if item.ref.section == "run"
-            and item.ref.name == "measurement_data"
-            and item.status is not SaveStatus.SAVED
+            item.name
+            for item in adapter.tab_control.get_tab_snapshot(tab_id).artifacts
+            if item.name == "data" and item.status is not SaveStatus.SAVED
         ]
         if artifacts:
             unsaved.append({"tab": tab_id, "artifacts": artifacts})

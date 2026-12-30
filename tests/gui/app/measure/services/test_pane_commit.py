@@ -1,6 +1,5 @@
 """Pane publication owns retirement; use real State, drafts and plot producers."""
 
-from dataclasses import replace
 from unittest.mock import MagicMock
 
 import pytest
@@ -13,7 +12,6 @@ from zcu_tools.gui.app.measure.state import (
 )
 from zcu_tools.gui.app.measure.writeback import WritebackDraft, WritebackService
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
-from zcu_tools.resources.entry import ArtifactKey
 
 from tests.gui.app.measure._native_save_support import native_save_session
 
@@ -35,7 +33,7 @@ def session(tmp_path, qapp):
         yield value
 
 
-def test_run_commit_retires_dependents_and_replans_native_artifacts(session):
+def test_run_commit_retires_dependents_and_lists_only_its_data(session):
     state = session.state
     tab = state.get_tab("tab")
     writeback = WritebackService(session.context, arb_names=lambda: ())
@@ -52,19 +50,10 @@ def test_run_commit_retires_dependents_and_replans_native_artifacts(session):
         key: state.version.get(f"tab:tab:{key}")
         for key in ("result", "analyze", "post_analyze")
     }
-    record = replace(
-        tab.run.result,
-        metadata=session.metadata.model_copy(
-            update={"run_id": "20261101T000000Z-123abc"}
-        ).model_dump(mode="json"),
-    )
-    pane = RunPaneState(
-        result=record, parameters=tab.run.parameters, storage=tab.run.storage
-    )
+    layout = tab.run.layout
+    pane = RunPaneState(result=tab.run.result, layout=layout)
 
-    pane_commit.commit_run(
-        state, "tab", pane, plan_layout=session.save_service.plan_layout
-    )
+    pane_commit.commit_run(state, "tab", pane)
 
     assert tab.run is pane
     assert tab.analysis.result is None and tab.post_analysis.result is None
@@ -73,17 +62,9 @@ def test_run_commit_retires_dependents_and_replans_native_artifacts(session):
     assert {key: state.version.get(f"tab:tab:{key}") for key in versions} == {
         key: value + 1 for key, value in versions.items()
     }
-    sections = state.get_artifact_snapshots("tab")
-    assert len(sections) == 1
-    member = sections[0].artifacts[0].members[0]
-    assert member.key == ArtifactKey("run", "measurement_data", "data")
-    assert (
-        member.outputs[0].path
-        == session.entry.database_path
-        / "runs"
-        / "saving_20261101T000000Z-123abc"
-        / "data.h5"
-    )
+    [data] = state.get_artifact_snapshots("tab")
+    assert data.name == "data"
+    assert [file.path for file in data.files] == [layout.data, layout.labber]
 
 
 def test_analysis_commit_retires_both_stages_and_clears_post_artifacts(session):
@@ -106,9 +87,7 @@ def test_analysis_commit_retires_both_stages_and_clears_post_artifacts(session):
     params = {"gain": 2}
     pane = AnalysisPaneState(result={"mean": 3}, params=params)
 
-    pane_commit.commit_analysis(
-        state, "tab", pane, plan_layout=session.save_service.plan_layout
-    )
+    pane_commit.commit_analysis(state, "tab", pane)
 
     assert tab.analysis is pane
     assert tab.analysis.figures_replaced
@@ -121,19 +100,12 @@ def test_analysis_commit_retires_both_stages_and_clears_post_artifacts(session):
     assert state.version.get("tab:tab:result") == versions["result"]
     assert state.version.get("tab:tab:analyze") == versions["analyze"] + 1
     assert state.version.get("tab:tab:post_analyze") == versions["post_analyze"] + 1
-    sections = state.get_artifact_snapshots("tab")
-    assert sections[0] == run_artifact
-    assert [section.section for section in sections] == ["run", "analysis"]
-    member = sections[1].artifacts[0].members[0]
-    assert member.key == ArtifactKey("analysis", "results", "analysis", "analysis")
-    assert (
-        member.outputs[0].path
-        == session.entry.database_path
-        / "runs"
-        / "saving_20261008T000000Z-a1b2c3"
-        / "analysis"
-        / "analysis.json"
-    )
+    data, analysis = state.get_artifact_snapshots("tab")
+    assert data == run_artifact
+    assert analysis.name == "analysis"
+    assert [file.path for file in analysis.files] == [
+        tab.run.layout.analysis("analysis")
+    ]
 
 
 def test_post_commit_preserves_primary_and_retires_only_previous_post(session):
@@ -169,11 +141,11 @@ def test_post_commit_preserves_primary_and_retires_only_previous_post(session):
         **versions,
         "tab:tab:post_analyze": versions["tab:tab:post_analyze"] + 1,
     }
-    sections = state.get_artifact_snapshots("tab")
-    assert sections[:2] == primary_artifacts
-    assert [member.key for member in sections[2].artifacts[0].members] == [
-        ArtifactKey("post_analysis", "results", "figure", "correction"),
-        ArtifactKey("post_analysis", "results", "analysis", "post_analysis"),
+    *others, post = state.get_artifact_snapshots("tab")
+    assert tuple(others) == primary_artifacts
+    assert [file.path for file in post.files] == [
+        tab.run.layout.figure("post_analysis", "correction"),
+        tab.run.layout.analysis("post_analysis"),
     ]
     plots.release()
 
@@ -299,15 +271,11 @@ def test_cleanup_failure_is_logged_without_rollback_or_skipping_other_resources(
 
     if stage == "run":
         pane = RunPaneState()
-        pane_commit.commit_run(
-            state, "tab", pane, plan_layout=session.save_service.plan_layout
-        )
+        pane_commit.commit_run(state, "tab", pane)
         assert tab.run is pane
     elif stage == "analysis":
         pane = AnalysisPaneState(result="20261101T000000Z-123abc")
-        pane_commit.commit_analysis(
-            state, "tab", pane, plan_layout=session.save_service.plan_layout
-        )
+        pane_commit.commit_analysis(state, "tab", pane)
         assert tab.analysis is pane
     else:
         pane = PostAnalysisPaneState(result="20261101T000000Z-123abc")

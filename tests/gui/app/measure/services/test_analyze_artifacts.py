@@ -10,7 +10,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 from qtpy.QtWidgets import QApplication
-from zcu_tools.experiment.artifacts import ArtifactRef
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
@@ -24,7 +23,6 @@ from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.resources.entry import ArtifactKey
 
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui.app.measure._cfg_fakes import parameter_capture
@@ -107,15 +105,14 @@ def test_typed_gui_analysis_publishes_typed_result_and_saveable_named_fit(
             ),
             storage=_flux_parameters(tab.run.parameters).storage,
             parameters=_flux_parameters(tab.run.parameters),
+            layout=tab.run.layout,
         ),
-        plan_layout=native_session.save_service.plan_layout,
     )
     handles = OperationHandles()
     service, bg = make_service(
         state,
         EventBus(),
         handles=handles,
-        plan_layout=native_session.save_service.plan_layout,
     )
     plots = make_plots()
     token = service.start_analyze("tab", PaneParams(gain=3), plots=plots)
@@ -129,27 +126,12 @@ def test_typed_gui_analysis_publishes_typed_result_and_saveable_named_fit(
     assert pane.result.mean == 3.0
     assert pane.plots is plots
     assert tuple(plots) == ("fit",)
-    artifacts = [
-        artifact
-        for section in state.get_artifact_snapshots("tab")
-        for artifact in section.artifacts
-        if artifact.ref == ArtifactRef("analysis", "results")
+    [_, saved] = state.get_artifact_snapshots("tab")
+    assert saved.name == "analysis" and saved.status is SaveStatus.NOT_SAVED
+    assert [file.path.name for file in saved.files] == [
+        "analysis_results_fit.png",
+        "analysis.json",
     ]
-    assert len(artifacts) == 1 and artifacts[0].status is SaveStatus.NOT_SAVED
-    assert [member.key for member in artifacts[0].members] == [
-        ArtifactKey("analysis", "results", "figure", "fit"),
-        ArtifactKey("analysis", "results", "analysis", "analysis"),
-    ]
-    assert [output.format for output in artifacts[0].members[0].outputs] == [
-        "png",
-        "png",
-    ]
-    assert [output.format for output in artifacts[0].members[1].outputs] == ["json"]
-    assert all(
-        output.status == "reserved"
-        for member in artifacts[0].members
-        for output in member.outputs
-    )
     output = BytesIO()
     plots["fit"].savefig(output, format="png")
     assert output.getvalue().startswith(b"\x89PNG")

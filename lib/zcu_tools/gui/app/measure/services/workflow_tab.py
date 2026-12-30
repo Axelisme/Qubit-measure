@@ -38,7 +38,7 @@ from .guard import (
     AdmissionDecision,
     GuardError,
     capture_run_source,
-    require_active_context,
+    start_source,
 )
 from .operation_gate import OperationKind
 from .workflow_attachment import Attachment
@@ -258,15 +258,11 @@ class WorkflowTab[C]:
             return shown_errors(state.input, value)
         return value, state.input
 
-    def _start_sources(self) -> DocumentSetCapture:
-        """Return the captured entry Start saves under, or raise GuardError."""
-        require_active_context(self._state.session_env, "start a workflow")
-        if self._env.parameters is None:
-            raise GuardError(
-                "This workflow tab was opened without an entry; Refresh it first",
-                reason_code="no_context",
-            )
-        return self._env.parameters
+    def _start_source(self) -> DocumentSetCapture:
+        """Return the parameters Start saves under, or raise GuardError."""
+        return start_source(
+            self._state.session_env, self._env.parameters, "start a workflow"
+        )
 
     def _start_board(self) -> tuple[SocHandle, QickConfig]:
         """Return the connected board, or raise GuardError."""
@@ -281,7 +277,7 @@ class WorkflowTab[C]:
     def start_admission(self) -> AdmissionDecision:
         """Read the first blocker of Start; see WorkflowControlFacet.start_admission."""
         try:
-            self._start_sources()
+            self._start_source()
             self._start_board()
         except GuardError as exc:
             return AdmissionDecision(False, exc.reason_code, str(exc))
@@ -312,7 +308,7 @@ class WorkflowTab[C]:
         """
         self._ensure_idle("start")
         env = self._env
-        storage, snapshot = capture_run_source(self._start_sources())
+        storage, snapshot = capture_run_source(self._start_source())
         plan = self._lower("plan", plan_errors)
         knobs = self._lower("tunables", tunables_errors)
         if isinstance(plan, FormErrors):

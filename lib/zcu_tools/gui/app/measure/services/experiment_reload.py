@@ -91,7 +91,7 @@ class ExperimentReloadService:
             raise FailedPreconditionError(
                 "Restart the app after the previous reload failure"
             )
-        # SaveService is not handle-backed: checking only live_count misses it.
+        # Save is not handle-backed: checking only live_count misses it.
         if self._active_operations() or any(
             self._state.is_tab_busy(tab_id) for tab_id in self._state.list_tab_ids()
         ):

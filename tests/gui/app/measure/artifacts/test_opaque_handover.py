@@ -142,63 +142,26 @@ def test_registered_opaque_handle_acquires_analyzes_and_hands_over_items(
     report = controller.save_control.save_artifacts(
         tab_id, comment="opaque annotation", origin=CommandOrigin("gui")
     )
-    data = [item for item in report.outputs if item.key.member == "data"]
-    other = [item for item in report.outputs if item.key.member != "data"]
-    assert len(data) == 2 and len(other) == 3
+    data = [item for item in report.outputs if item.artifact == "data"]
+    other = [item for item in report.outputs if item.artifact != "data"]
+    assert len(data) == 2 and len(other) == 2
     assert all(item.status == "saved" for item in data)
-    stored = load(data[0].output.path)
+    stored = load(data[0].path)
     assert metadata_from_container(stored).run_id == metadata.run_id
     assert metadata_from_container(stored).snapshot == metadata.snapshot
-    assert all(item.status == "saved" and item.output.path.is_file() for item in other)
-    point_figures = [
-        item.output.path for item in other if "points" in item.output.path.parts
-    ]
-    assert [path.parts[path.parts.index("points") + 1] for path in point_figures] == [
-        "p"
-    ], "Outputs belong to the Run's point, not the point selected at Save"
+    assert all(item.status == "saved" and item.path.is_file() for item in other)
+    assert all(
+        item.path.is_relative_to(storage.database_path) for item in report.outputs
+    )
     assert json.loads(
-        next(
-            item.output.path for item in other if item.output.format == "json"
-        ).read_text()
+        next(item.path for item in other if item.path.suffix == ".json").read_text()
     )["summary"] == {"mean": 17.0}
     committed = state.get_artifact_snapshots(tab_id)
-    projected = {
-        (member.key, output.path): (output.status, output.error)
-        for section in committed
-        for artifact in section.artifacts
-        for member in artifact.members
-        for output in member.outputs
-    }
-    assert all(
-        projected[(item.key, item.output.path)] == (item.status, item.error)
-        for item in report.outputs
-    )
     second = controller.save_control.save_artifacts(
         tab_id,
-        artifacts=tuple(
-            artifact.ref for section in committed for artifact in section.artifacts
-        ),
+        artifacts=tuple(item.name for item in committed),
         origin=CommandOrigin("mcp"),
     )
-    assert second.run_id == report.run_id == metadata.run_id
-    assert second.outputs[0].output.path == report.outputs[0].output.path
-    assert second.outputs[1].output.path != report.outputs[1].output.path
-    assert all(
-        item.status == "saved" for item in second.outputs if item.key.member == "data"
-    )
-    assert all(
-        item.status == "saved" for item in second.outputs if item.key.member != "data"
-    )
-    latest = {
-        (member.key, output.path): (output.status, output.error)
-        for section in state.get_artifact_snapshots(tab_id)
-        for artifact in section.artifacts
-        for member in artifact.members
-        for output in member.outputs
-    }
-    assert all(
-        latest[(item.key, item.output.path)] == (item.status, item.error)
-        for item in second.outputs
-    )
+    assert second == report
     assert [event.origin for event in storage.ledger.events()] == ["mcp", "gui", "mcp"]
     assert tab.run.result is handle

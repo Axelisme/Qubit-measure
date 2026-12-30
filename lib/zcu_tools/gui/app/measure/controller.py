@@ -44,7 +44,6 @@ from .adapter import AdapterGuide, SessionEnv
 from .events.completion import (
     AnalyzeFailedPayload,
     SaveArtifactsFinishedPayload,
-    SaveDataFinishedPayload,
 )
 from .events.run import RunFinishedPayload
 from .events.tab import (
@@ -369,7 +368,6 @@ class Controller:
         bus.subscribe(RunFinishedPayload, self._on_run_finished)
         bus.subscribe(TabInteractionChangedPayload, self._on_tab_interaction_changed)
         bus.subscribe(AnalyzeFailedPayload, self._on_analyze_failed)
-        bus.subscribe(SaveDataFinishedPayload, self._on_save_data_finished)
         bus.subscribe(SaveArtifactsFinishedPayload, self._on_save_artifacts_finished)
         bus.subscribe(DeviceSetupFinishedPayload, self._on_device_setup_finished)
         bus.subscribe(
@@ -402,7 +400,6 @@ class Controller:
         self._run_svc = services.run
         self._analyze_svc = services.analyze
         self._post_analyze_svc = services.post_analyze
-        self._save_svc = services.save
         self._save_control = services.save_control
         self._writeback_svc = services.writeback
         self._writeback_control = services.writeback_control
@@ -512,17 +509,11 @@ class Controller:
             detail = ""
             if outcome.report is not None:
                 detail = "\n".join(
-                    f"{item.output.path}: {item.status}"
+                    f"{item.path}: {item.status}"
                     + (f" ({item.error})" if item.error is not None else "")
                     for item in outcome.report.outputs
                 )
             self._notify("error", "Save failed", detail or outcome.error)
-
-    def _on_save_data_finished(self, outcome: SaveDataFinishedPayload) -> None:
-        if outcome.report is not None:
-            self._info(_save_summary(outcome.report))
-        if outcome.error is not None:
-            self._notify("error", "Save data failed", outcome.error)
 
     def _on_device_setup_finished(self, payload: DeviceSetupFinishedPayload) -> None:
         if payload.outcome == "finished":

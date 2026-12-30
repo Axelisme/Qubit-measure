@@ -732,6 +732,7 @@ def load_browser(
                 if tab.run.parameters is None
                 else tab.run.parameters.storage,
                 parameters=tab.run.parameters,
+                layout=tab.run.layout,
             ),
         )
     session.save()

@@ -1,25 +1,25 @@
 """Build declared artifact facts for view-only widget specimens.
 
-State and SaveService own the real lifecycle. These specimens reuse the public
-tracker and planner without serializing payloads or writing files.
+State and SaveManager own the real lifecycle. These specimens reuse the public
+layout without serializing payloads or writing files.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timezone
 from pathlib import Path
 
 from matplotlib.figure import Figure
-from zcu_tools.experiment.artifacts import ArtifactRef
+from qtpy.QtWidgets import QLabel, QPushButton, QWidget
 from zcu_tools.gui.app.measure.adapter import AnalysisMode
 from zcu_tools.gui.app.measure.artifacts import (
-    ArtifactDeclaration,
-    ArtifactTracker,
+    ArtifactSnapshot,
+    OutputSnapshot,
+    SaveStatus,
 )
 from zcu_tools.gui.app.measure.services import TabSnapshot
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
-from zcu_tools.resources.entry import ArtifactKey, SaveLayout
+from zcu_tools.resources.entry import SaveLayout
 
 
 def ready_figures(figure: Figure | None) -> Plots | None:
@@ -45,43 +45,35 @@ def with_artifacts(snapshot: TabSnapshot) -> TabSnapshot:
     caps = snapshot.capabilities
     if caps is None:
         raise ValueError("View specimen requires capabilities")
-    layout = SaveLayout(
-        result_path=Path("pytest-tmp/view-artifacts/Result"),
-        database_path=Path("pytest-tmp/view-artifacts/Database"),
-        stem="synthetic_view-specimen",
-        point="p",
-        saved_at=datetime(2026, 10, 8, tzinfo=timezone.utc),
-    )
-    tracker = ArtifactTracker()
+    root = Path("pytest-tmp/view-artifacts/Database").resolve()
+    labber = root / "Labber/synthetic.hdf5"
+    layout = SaveLayout(root / "runs/synthetic", labber)
+
+    def artifact(name: str, *paths: Path) -> ArtifactSnapshot:
+        files = tuple(OutputSnapshot(path, "reserved", None) for path in paths)
+        return ArtifactSnapshot(name, files, SaveStatus.NOT_SAVED)
+
+    artifacts = []
     if snapshot.run is not None and snapshot.run.result is not None:
-        ref = ArtifactRef("run", "measurement_data")
-        tracker.replace_section(
-            ref.section,
-            (ArtifactDeclaration(ref, (ArtifactKey(ref.section, ref.name, "data"),)),),
-            layout=layout,
-        )
-    for section, enabled, pane in (
+        artifacts.append(artifact("data", layout.data, labber))
+    for stage, enabled, pane in (
         ("analysis", caps.analysis is not AnalysisMode.NONE, snapshot.analysis),
         ("post_analysis", caps.post_analysis, snapshot.post_analysis),
     ):
-        if not enabled or pane is None or not pane.has_result:
-            continue
-        ref = ArtifactRef(section, "results")
-        figures = (
-            tuple(
-                ArtifactKey(section, ref.name, "figure", name) for name in pane.figures
-            )
-            if pane.figures is not None
-            else ()
-        )
-        tracker.replace_section(
-            section,
-            (
-                ArtifactDeclaration(
-                    ref,
-                    figures + (ArtifactKey(section, ref.name, "analysis", section),),
-                ),
-            ),
-            layout=layout,
-        )
-    return replace(snapshot, artifacts=tracker.snapshot())
+        if enabled and pane is not None and pane.has_result:
+            figures = [layout.figure(stage, name) for name in pane.figures or ()]
+            artifacts.append(artifact(stage, *figures, layout.analysis(stage)))
+    return replace(snapshot, artifacts=tuple(artifacts))
+
+
+def shown_artifacts(widget: QWidget) -> list[str]:
+    """Return the artifact titles listed inside widget, in creation order."""
+    titles = ("Measurement data", "Analysis results", "Post-analysis results")
+    labels = [label.text() for label in widget.findChildren(QLabel)]
+    return [text for text in labels if text in titles]
+
+
+def save_all_button(widget: QWidget) -> QPushButton:
+    """Return the Save All button inside widget; StopIteration if there is none."""
+    buttons = widget.findChildren(QPushButton)
+    return next(button for button in buttons if button.text() == "Save All")

@@ -5,8 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
-from zcu_tools.experiment.artifacts import ArtifactRef, SaveReport
-from zcu_tools.experiment.metadata import has_native_metadata
+from zcu_tools.experiment.artifacts import SaveReport
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.registry import RegisteredAdapter
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
@@ -33,16 +32,13 @@ from zcu_tools.gui.session.types import DocumentSetCapture, SessionEnv
 from zcu_tools.gui.version_table import (
     VersionTable as VersionTable,
 )
-from zcu_tools.resources.entry import StorageBinding
+from zcu_tools.resources.entry import SaveLayout, StorageBinding
 
 from .adapter import (
     T_AnalyzeParams,
     T_Cfg,
 )
-from .artifacts import (
-    ArtifactSectionSnapshot,
-    ArtifactTracker,
-)
+from .artifacts import ArtifactSnapshot, SaveManager
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +92,10 @@ class RunPaneState:
     stop_requested: bool = False
     # None for readable loaded history or non-Load; otherwise the fixed Load reason.
     analysis_source_issue: str | None = None
+    # Where this Run's files go; None without a result.
+    layout: SaveLayout | None = None
+    saves: SaveManager = field(default_factory=SaveManager)
+    comment: str = ""
 
 
 @dataclass
@@ -109,6 +109,7 @@ class AnalysisPaneState(Generic[T_AnalyzeResult, T_AnalyzeParams]):
     source_operation_id identifies publication, or None for untracked setup.
     result_params snapshots params at completion, or None without inputs.
     figures_replaced records whether previous nonempty plots were replaced.
+    artifacts names what this pane put in the Run's SaveManager, or ().
     """
 
     params: T_AnalyzeParams | None = None
@@ -119,6 +120,7 @@ class AnalysisPaneState(Generic[T_AnalyzeResult, T_AnalyzeParams]):
     result_params: T_AnalyzeParams | None = None
     # Whether this publication replaced this Run's previous nonempty pane plots.
     figures_replaced: bool = False
+    artifacts: tuple[str, ...] = ()
     summary_lines: tuple[str, ...] = ()
 
 
@@ -132,6 +134,7 @@ class PostAnalysisPaneState(Generic[T_AnalyzeResult, T_AnalyzeParams]):
     source_operation_id identifies publication, or None for untracked setup.
     result_params snapshots params at completion, or None without inputs.
     figures_replaced records whether previous nonempty plots were replaced.
+    artifacts names what this pane put in the Run's SaveManager, or ().
     """
 
     params: T_AnalyzeParams | None = None
@@ -142,13 +145,7 @@ class PostAnalysisPaneState(Generic[T_AnalyzeResult, T_AnalyzeParams]):
     result_params: T_AnalyzeParams | None = None
     # Whether this publication replaced this Run's previous nonempty pane plots.
     figures_replaced: bool = False
-
-
-@dataclass
-class SavePaneState:
-    """Current annotation; destinations and evidence belong to ArtifactTracker."""
-
-    comment: str = ""
+    artifacts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,8 +239,6 @@ class Session(Generic[T_Cfg, T_Result, T_AnalyzeResult, T_AnalyzeParams]):
     post_analysis: PostAnalysisPaneState[Any, Any] = field(
         default_factory=PostAnalysisPaneState
     )
-    save: SavePaneState = field(default_factory=SavePaneState)
-    artifacts: ArtifactTracker = field(default_factory=ArtifactTracker)
 
     # State flags are tab interaction resources, not result ownership.
     is_analyzing: bool = False
@@ -365,6 +360,21 @@ class State(SessionState):
                 reason_code="result_superseded",
             )
 
+    def analysis_artifacts(self, tab_id: str, operation_id: int) -> tuple[str, ...]:
+        """Name the artifacts one operation's Analysis or Post put in the Save list.
+
+        A result replaced since that operation raises FailedPreconditionError.
+        """
+        self._assert_owner()
+        tab = self.tabs[tab_id]
+        for pane in (tab.analysis, tab.post_analysis):
+            if pane.source_operation_id == operation_id:
+                return pane.artifacts
+        raise FailedPreconditionError(
+            f"No analysis still contains operation {operation_id}'s result",
+            reason_code="result_superseded",
+        )
+
     def has_tab(self, tab_id: str) -> bool:
         """Existence query — callers ask the aggregate, not the raw dict."""
         return tab_id in self.tabs
@@ -420,9 +430,7 @@ class State(SessionState):
             post_analysis=State._retired_analysis(tab.post_analysis),
         )
 
-    def set_run_pane(
-        self, tab_id: str, pane: RunPaneState, artifacts: ArtifactTracker
-    ) -> RetiredPaneResources:
+    def set_run_pane(self, tab_id: str, pane: RunPaneState) -> RetiredPaneResources:
         """Swap prepared Run/artifacts and clear Analysis/Post on the owner thread.
 
         pane and artifacts are fully prepared by pane_commit. Return detached
@@ -433,7 +441,6 @@ class State(SessionState):
         tab = self.tabs[tab_id]
         retired = self._retired_all(tab)
         tab.run = pane
-        tab.artifacts = artifacts
         tab.analysis = AnalysisPaneState()
         tab.post_analysis = PostAnalysisPaneState()
         return retired
@@ -484,7 +491,6 @@ class State(SessionState):
         self,
         tab_id: str,
         pane: AnalysisPaneState[Any, Any],
-        artifacts: ArtifactTracker,
     ) -> RetiredPaneResources:
         """Swap prepared Analysis/artifacts and clear Post, returning old resources.
 
@@ -497,14 +503,12 @@ class State(SessionState):
         retired = self._retired_for_analysis_transition(tab, "analysis")
         tab.analysis = pane
         tab.post_analysis = PostAnalysisPaneState()
-        tab.artifacts = artifacts
         return retired
 
     def set_post_analysis_pane(
         self,
         tab_id: str,
         pane: PostAnalysisPaneState[Any, Any],
-        artifacts: ArtifactTracker,
     ) -> RetiredPaneResources:
         """Swap prepared Post/artifacts without changing primary Analysis.
 
@@ -521,7 +525,6 @@ class State(SessionState):
             )
         retired = self._retired_for_analysis_transition(tab, "post_analysis")
         tab.post_analysis = pane
-        tab.artifacts = artifacts
         return retired
 
     def update_tab_post_analyze_param_instance(
@@ -536,38 +539,36 @@ class State(SessionState):
         self.tabs[tab_id].post_analysis.params = instance
 
     def commit_save_report(self, tab_id: str, report: SaveReport) -> None:
-        """Publish complete outputs and confirmed identity on State's owner thread.
+        """Confirm the Run's identity once one output is saved, and bump its version.
 
-        Missing historical RunMetadata raises ValueError before mutation;
-        unknown tabs raise KeyError. At least one saved output confirms run_id;
-        a failed resave keeps that identity. Unselected artifacts and acquisition
-        identity/times stay unchanged. This command owns no operation handle.
+        A failed resave keeps that identity. Unknown tabs raise KeyError.
         """
         self._assert_owner()
         tab = self.get_tab(tab_id)
-        if tab.run.result is None or not has_native_metadata(tab.run.result.metadata):
-            raise ValueError("Save report requires historical RunMetadata")
-        tab.artifacts.apply_report(report)
         if any(item.status == "saved" for item in report.outputs):
             tab.run.confirmed_run_id = report.run_id
         self.version.bump(f"tab:{tab_id}:save")
 
-    def get_artifact_snapshots(
-        self, tab_id: str
-    ) -> tuple[ArtifactSectionSnapshot, ...]:
-        """Read the committed section model without adapter calls or path planning."""
+    def mark_unrecorded(self, tab_id: str, names: Sequence[str]) -> None:
+        """Stop showing names as Saved: their files exist but no ledger event does."""
         self._assert_owner()
-        return self.get_tab(tab_id).artifacts.snapshot()
+        for name in names:
+            self.get_tab(tab_id).run.saves.mark_changed(name)
+        self.version.bump(f"tab:{tab_id}:save")
+
+    def get_artifact_snapshots(self, tab_id: str) -> tuple[ArtifactSnapshot, ...]:
+        """Read the tab's artifacts and their latest Save without I/O."""
+        self._assert_owner()
+        return self.get_tab(tab_id).run.saves.snapshots()
 
     def update_tab_comment(self, tab_id: str, comment: str) -> None:
         """Publish the Data comment draft shared by GUI and remote saves."""
         self._assert_owner()
         tab = self.tabs[tab_id]
-        if tab.save.comment == comment:
+        if tab.run.comment == comment:
             return
-        tab.save.comment = comment
-        if any(section.section == "run" for section in tab.artifacts.snapshot()):
-            tab.artifacts.mark_dirty(ArtifactRef("run", "measurement_data"))
+        tab.run.comment = comment
+        tab.run.saves.mark_changed("data")
         self.version.bump(f"tab:{tab_id}:save")
 
     def update_tab_analyze_param_instance(self, tab_id: str, instance: object) -> None:

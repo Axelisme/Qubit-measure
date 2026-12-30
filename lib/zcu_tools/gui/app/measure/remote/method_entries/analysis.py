@@ -43,7 +43,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "status and error. 'updates' optionally overrides "
             "analyze params. Makes the tab busy while it runs; a "
             "concurrent save/edit returns precondition_failed until it settles. "
-            "Run completion does not save raw data; call tab.save_data explicitly. "
+            "Run completion does not save raw data; call tab.save_artifacts explicitly. "
             "Analysis does not save raw data either. "
             "Read the fit summary with rpc_call on tab.get_analyze_result. "
             "Optional run_operation_id requires that Run result before following "

@@ -1,18 +1,12 @@
 """Fixed context/storage through Context, Tab, synchronous Save and RunInputs."""
 
 from collections.abc import Generator
-from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from dataclasses import dataclass
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
-from qtpy.QtWidgets import QApplication
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
-from zcu_tools.gui.app.measure.artifacts import SaveControlFacet, SaveService
-from zcu_tools.gui.app.measure.services.pane_commit import commit_run
-from zcu_tools.gui.app.measure.services.tab import TabService
-from zcu_tools.gui.app.measure.state import RunPaneState, State
+from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.context_control import ContextControlPort
@@ -24,13 +18,10 @@ from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.resources.entry import ResultEntry
-from zcu_tools.resources.entry.save_layout import ArtifactKey, SaveLayout
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._context_reads import capture_focus
-from tests.gui.app.measure._form_fakes import form_resources, form_sources
-from tests.gui.app.measure._native_save_support import GUI_ORIGIN, native_save_session
-from tests.gui.app.measure._record_support import require_record, require_target
+from tests.gui.app.measure._record_support import require_target
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 
 
@@ -98,17 +89,6 @@ def test_storage_and_alias_names_stay_fixed_after_switch(
     assert capture.alias_names() == {"driver": "Q1"}
     assert storage.result_path == session.entry.result_path
     assert storage.database_path == session.entry.database_path
-    layout = SaveLayout(
-        result_path=storage.result_path,
-        database_path=storage.database_path,
-        stem="synthetic_run-a",
-        point=storage.point,
-        saved_at=datetime(2026, 10, 8, tzinfo=timezone.utc),
-    )
-    outputs = layout.outputs(ArtifactKey("run", "T1", "data"))
-    assert (
-        outputs[0].path == session.entry.database_path / "runs/synthetic_run-a/data.h5"
-    )
     assert storage.ledger is capture.capture_storage().ledger
 
 
@@ -181,59 +161,4 @@ def test_storage_rejects_mismatched_target(session: SaveSession) -> None:
             library=saved.library,
             target=other.target,
             storage=saved.storage,
-        )
-
-
-def test_tab_without_context_saves_recorded_names_not_later_selection(
-    tmp_path: Path, qapp: QApplication
-) -> None:
-    with native_save_session(tmp_path, qapp) as native:
-        empty_state = State(SessionEnv(parameters=None, soc=None, soccfg=None))
-        adapter = native.state.get_tab("tab").adapter
-        registry = MagicMock()
-        registry.create.return_value = adapter
-        tabs = TabService(
-            empty_state,
-            registry,
-            form_resources(empty_state),
-            writeback=MagicMock(),
-            form_sources=lambda: form_sources(empty_state),
-        )
-        tab_id = tabs.new_tab("pure")
-        commit_run(
-            empty_state,
-            tab_id,
-            RunPaneState(
-                result=replace(
-                    require_record(native.state.get_tab("tab").run),
-                    metadata=native.metadata.model_dump(mode="json"),
-                )
-            ),
-        )
-        empty_state.set_context(native.state.session_env)
-        control = SaveControlFacet(
-            state=empty_state,
-            save=SaveService(
-                empty_state,
-                native.bus,
-                result_root=tmp_path / "result",
-                database_root=tmp_path / "Database",
-            ),
-            context=native.context,
-        )
-        before = empty_state.get_artifact_snapshots(tab_id)
-        assert before and all(
-            not member.outputs
-            for section in before
-            for artifact in section.artifacts
-            for member in artifact.members
-        )
-        report = control.save_data(tab_id, comment="saved", origin=GUI_ORIGIN)
-        assert all(item.status == "saved" for item in report.outputs)
-        assert empty_state.get_tab(tab_id).run.storage is None
-        assert empty_state.get_tab(tab_id).save.comment == "saved"
-        assert len(native.entry.ledger.events()) == 1
-        assert all(
-            item.output.path.is_relative_to(native.entry.database_path)
-            for item in report.outputs
         )
