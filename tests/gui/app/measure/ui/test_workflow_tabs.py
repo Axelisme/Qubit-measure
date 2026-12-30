@@ -205,6 +205,14 @@ def _status(driver: ComponentDriver, text: str) -> bool:
     )
 
 
+def _closable(driver: ComponentDriver, caption: str) -> bool:
+    return next(
+        w.enabled
+        for w in driver.visible().widgets
+        if w.tooltip == f"Close {caption}"
+    )
+
+
 def _controls(driver: ComponentDriver) -> set[str]:
     return {
         widget.text
@@ -314,14 +322,12 @@ def test_failed_run_shows_author_error_until_the_next_run(workflow_window):
     driver.select_menu("New Tab ▾", ("endings",))
 
     def run_to(lifecycle: str, *, stop: bool = False) -> str:
-        qt_until(lambda: "Start" in _controls(driver), label="idle workflow controls")
         driver.click("Start")
         if stop:
             qt_until(lambda: _status(driver, "waiting"), label="author Ask")
             driver.click("Stop")
         qt_until(
-            lambda: _status(driver, lifecycle) and "Start" in _controls(driver),
-            label=f"{lifecycle} delivery",
+            lambda: _status(driver, lifecycle), label=f"{lifecycle} delivery"
         )
         return driver.observe(object_name="workflow.message").text
 
@@ -377,8 +383,8 @@ def test_running_close_lock_and_badge_navigation(workflow_window):
     driver.select_tab("synthetic (1)")
     driver.click("Start")
     qt_until(lambda: _status(driver, "running"), label="workflow accepted")
-    driver.click_tooltip("Close synthetic (1)")
-    assert driver.tabs("synthetic (1)").captions == ("synthetic (1)", "synthetic (2)")
+    assert not _closable(driver, "synthetic (1)")
+    assert _closable(driver, "synthetic (2)")
     driver.select_tab("synthetic (2)")
     driver.enter_text(value="7", object_name="form.input.cycles")
     usable = [driver.observe(b).enabled for b in ("Refresh", "Defaults", "Start")]
@@ -397,14 +403,7 @@ def test_running_close_lock_and_badge_navigation(workflow_window):
     driver.click("Apply")
     assert driver.observe(object_name="workflow.message").text == "Applied revision 1"
     driver.click("Stop")
-    # Cancelled can precede owner delivery; a busy tab refuses to close.
-    qt_until(
-        lambda: (
-            _status(driver, "cancelled")
-            and any(w.text == "Start" and w.enabled for w in driver.visible().widgets)
-        ),
-        label="stop delivery and Start presentation",
-    )
+    qt_until(lambda: _status(driver, "cancelled"), label="stop delivery")
     driver.click_tooltip("Close synthetic (1)")
     qt_until(
         lambda: driver.tabs("synthetic (2)").captions == ("synthetic (2)",),
@@ -506,31 +505,11 @@ def test_ask_answer_or_cancel_preserves_visible_exchange(asking_window, cancel):
     assert driver.tabs("Ask").current == "Ask"
     if cancel:
         driver.click("Stop")
-        # Stop releases Ask; Start becomes available after terminal owner delivery,
-        # which may follow the native cancelled status.
-        qt_until(
-            lambda: (
-                _status(driver, "cancelled")
-                and any(
-                    w.text == "Start" and w.enabled for w in driver.visible().widgets
-                )
-            ),
-            label="Ask cancellation and Start presentation",
-        )
+        qt_until(lambda: _status(driver, "cancelled"), label="Ask cancellation")
     else:
         driver.enter_text(object_name="workflow.answer", value='{"value": 17}')
         driver.click("Answer")
-        # Answer releases the coroutine. Native done can precede owner delivery;
-        # the next Start also requires that delivery to release the workflow lease.
-        qt_until(
-            lambda: (
-                _status(driver, "done")
-                and any(
-                    w.text == "Start" and w.enabled for w in driver.visible().widgets
-                )
-            ),
-            label="answer completion and Start presentation",
-        )
+        qt_until(lambda: _status(driver, "done"), label="answer completion")
     assert "authored evidence" in driver.observe(object_name="workflow.ask").text
     assert not driver.observe("Answer").enabled
     assert not driver.observe(object_name="workflow.answer").enabled
@@ -595,14 +574,7 @@ def test_new_run_hides_retained_exchange_until_new_question(restart_questions_wi
     assert '"point": 1' in driver.observe(object_name="workflow.ask").text
     driver.enter_text(object_name="workflow.answer", value='{"value": 17}')
     driver.click("Answer")
-    # The author returns; owner terminal delivery then unlocks Start and Plan.
-    qt_until(
-        lambda: (
-            _status(driver, "done")
-            and any(w.text == "Start" and w.enabled for w in driver.visible().widgets)
-        ),
-        label="first run completion and Start presentation",
-    )
+    qt_until(lambda: _status(driver, "done"), label="first run completion")
     assert driver.tabs("Ask").captions == ("Plan", "Tunables", "Ask")
     assert '"point": 1' in driver.observe(object_name="workflow.ask").text
     assert driver.observe(object_name="workflow.answer").text == '{"value": 17}'
@@ -612,14 +584,7 @@ def test_new_run_hides_retained_exchange_until_new_question(restart_questions_wi
     driver.enter_text(object_name="form.input.value", value="0")
     assert _text(driver, "form.input.value") == "0"
     driver.click("Start")
-    # The zero plan returns; native done alone can leave Plan read-only until delivery.
-    qt_until(
-        lambda: (
-            _status(driver, "done")
-            and any(w.text == "Start" and w.enabled for w in driver.visible().widgets)
-        ),
-        label="question-free run completion and Start presentation",
-    )
+    qt_until(lambda: _status(driver, "done"), label="question-free run completion")
     assert driver.tabs("Plan").captions == ("Plan", "Tunables")
     assert not any(
         widget.object_name
@@ -842,6 +807,7 @@ def test_remote_workflow_stop_reclaims_before_cancelling_same_operation(
         qt_until(cleanup_entered.is_set, label="remote Stop author cancellation")
         assert driver.observe(object_name="control_indicator").text == "Local locked"
         assert _controls(driver) == {"Stop"}
+        assert not _closable(driver, "asking (1)"), "Reclaiming must not unlock it"
         assert observed == [
             ("rpc:workflow-agent", False, "waiting", token),
             ("gui", True, "waiting", token),
@@ -859,15 +825,7 @@ def test_remote_workflow_stop_reclaims_before_cancelling_same_operation(
         release_cleanup.set()
         # Released cleanup returns; the original owner must deliver cancellation.
         qt_until(
-            lambda: (
-                _status(driver, "cancelled")
-                and not control.tabs()[0].busy
-                and any(
-                    widget.text == "Start" and widget.enabled
-                    for widget in driver.visible().widgets
-                )
-            ),
-            label="remote Stop terminal owner and view delivery",
+            lambda: _status(driver, "cancelled"), label="remote Stop delivery"
         )
         _check_workflow_cancelled(driver, ctrl, run_id, token, author)
     finally:

@@ -7,13 +7,14 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from qtpy.QtCore import QTimer
-from qtpy.QtWidgets import QTabBar, QTabWidget, QToolButton, QWidget
+from qtpy.QtWidgets import QTabWidget, QToolButton, QWidget
 
 from zcu_tools.gui.app.measure.events.startup import STARTUP_ORIGIN
 from zcu_tools.gui.app.measure.services.workflow_tab import FormKind
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.events import GateChangedPayload
 
+from .main_window_tab_list import tab_close_button
 from .workflow_pane import WorkflowPane
 
 if TYPE_CHECKING:
@@ -117,15 +118,6 @@ class WorkflowTabs(QTabWidget):
                 self._panes[snapshot.tab_id] = pane
                 self._labels[snapshot.tab_id] = label
                 index = self.addTab(pane, label)
-                bar = self.tabBar()
-                if bar is not None:
-                    for side in (
-                        QTabBar.ButtonPosition.LeftSide,
-                        QTabBar.ButtonPosition.RightSide,
-                    ):
-                        button = bar.tabButton(index, side)
-                        if button is not None:
-                            button.setToolTip(f"Close {label}")
                 self.setCurrentIndex(index)
                 # Restoring tabs at startup leaves the user on the experiments.
                 if self._ctrl.get_bus().current_origin != STARTUP_ORIGIN:
@@ -147,9 +139,15 @@ class WorkflowTabs(QTabWidget):
             self.badge.setText(
                 f"{self._labels.get(active.tab_id, active.name)}: {status}"
             )
-        for pane in self._panes.values():
+        busy = {s.tab_id: s.busy for s in snapshots}
+        for tab_id, pane in self._panes.items():
             pane.set_writable(writable=self._writable)
             pane.refresh()
+            close = tab_close_button(self, self.indexOf(pane))
+            if close is not None:
+                close.setToolTip(f"Close {self._labels[tab_id]}")
+                # A pane kept after a failed view cleanup has no owner tab left.
+                close.setEnabled(not busy.get(tab_id, False))
 
     def _navigate(self) -> None:
         pane = self._panes.get(self._badge_target or "")

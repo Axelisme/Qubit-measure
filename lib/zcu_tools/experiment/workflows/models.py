@@ -21,6 +21,9 @@ from zcu_tools.experiment.script_host import PendingQuestion
 type Lifecycle = Literal[
     "running", "waiting", "stopping", "done", "cancelled", "failed"
 ]
+# finishing: the script has ended and its host still holds the run's resources.
+# Only a host reports it; an Engine and its files use Lifecycle.
+type HostedLifecycle = Lifecycle | Literal["finishing"]
 
 
 @dataclass(frozen=True)
@@ -56,7 +59,7 @@ class ProgressSnapshot:
 class RunStatus:
     """Detached lifecycle, progress and committed-record counters.
 
-    run_id/workflow identify the run. lifecycle is a Lifecycle value. call_seq
+    run_id/workflow identify the run. lifecycle is a HostedLifecycle value. call_seq
     identifies the current commit scope, or None before execute. committed_seq
     counts published records, independent of allocated directory numbers.
     revision is the latest tunables version. reason describes failure or None.
@@ -71,7 +74,7 @@ class RunStatus:
 
     run_id: str
     workflow: str
-    lifecycle: Lifecycle
+    lifecycle: HostedLifecycle
     call_seq: int | None
     committed_seq: int
     revision: int
@@ -153,9 +156,9 @@ class RunMismatch(ValueError):
 class InvalidRunState(RuntimeError):
     """Illegal action for the current lifecycle; both fields describe rejection."""
 
-    def __init__(self, action: str, lifecycle: Lifecycle) -> None:
+    def __init__(self, action: str, lifecycle: HostedLifecycle) -> None:
         self.action = action
-        self.lifecycle = lifecycle
+        self.lifecycle: HostedLifecycle = lifecycle
         super().__init__(f"Cannot {action} while workflow is {lifecycle}")
 
 

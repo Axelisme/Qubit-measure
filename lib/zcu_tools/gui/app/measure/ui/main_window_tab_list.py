@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from qtpy.QtCore import Qt
 from qtpy.QtGui import QAction
-from qtpy.QtWidgets import QMenu, QTabWidget, QToolButton
+from qtpy.QtWidgets import QMenu, QTabBar, QTabWidget, QToolButton, QWidget
 
 
 class TabListButton(QToolButton):
@@ -36,6 +36,21 @@ class TabListButton(QToolButton):
 
     def _select_tab(self, action: QAction) -> None:
         self._tabs.setCurrentIndex(int(action.data()))
+
+
+def tab_close_button(tabs: QTabWidget, index: int) -> QWidget | None:
+    """Return the close button of tab ``index``, or None while tabs are not closable.
+
+    Qt replaces every close button when ``setTabsClosable`` turns on again, so
+    set its enabled state and tooltip again afterwards.
+    """
+    bar = tabs.tabBar()
+    assert bar is not None
+    # The platform style decides which side holds the button.
+    left = bar.tabButton(index, QTabBar.ButtonPosition.LeftSide)
+    if left is not None:
+        return left
+    return bar.tabButton(index, QTabBar.ButtonPosition.RightSide)
 
 
 def configure_tab_bar(tabs: QTabWidget) -> TabListButton:

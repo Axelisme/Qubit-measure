@@ -21,6 +21,7 @@ from zcu_tools.experiment.workflows import (
     Actor,
     Engine,
     EnginePorts,
+    HostedLifecycle,
     InvalidRunState,
     RunIdentity,
     RunMismatch,
@@ -106,6 +107,14 @@ class _Run[F: FormModel, C]:
     settle: SettleFn | None = None
     native_error: Exception | None = None
     last_exchange: QuestionExchange | None = None
+
+
+def _hosted_lifecycle[F: FormModel, C](
+    run: _Run[F, C], lifecycle: HostedLifecycle
+) -> HostedLifecycle:
+    """Read an ended script as finishing until terminal delivery releases the run."""
+    ended = lifecycle in {"done", "cancelled", "failed"}
+    return "finishing" if ended and run.phase != "terminal" else lifecycle
 
 
 class WorkflowStartInputs[P: BaseModel, T: BaseModel, F: FormModel, C](TypedDict):
@@ -329,9 +338,19 @@ class WorkflowController[F: FormModel, C]:
         self._finish(run, bg.error)
 
     def status(self) -> RunStatus | None:
-        """Return current accepted native status; None means no acceptance."""
-        engine = self.engine
-        return None if engine is None else engine.status()
+        """Return the current run's status; None means no native acceptance.
+
+        lifecycle is finishing from the script's end until terminal delivery has
+        released the lease, so done, cancelled or failed also means Start and
+        close are allowed again.
+        """
+        run = self._run
+        if run is None or run.engine is None:
+            return None
+        status = run.engine.status()
+        if status is None:
+            return None
+        return replace(status, lifecycle=_hosted_lifecycle(run, status.lifecycle))
 
     def require_run_id(self, run_id: str) -> None:
         """Reject absent/stale target with RunMismatch before any side effect."""
@@ -423,7 +442,7 @@ class WorkflowController[F: FormModel, C]:
 
         run_id must identify the current run; a mismatch raises RunMismatch.
         Before native acceptance, record intent and return None. Otherwise return
-        the native RunStatus. A waiting Ask raises ScriptCancelled in the author
+        the same RunStatus as status(). A waiting Ask raises ScriptCancelled in the author
         on the existing worker; it does not receive an answer. The token, progress
         and exclusion lease stay owned until terminal delivery. Native control
         errors propagate without releasing those resources. No hardware rollback occurs.
@@ -440,11 +459,11 @@ class WorkflowController[F: FormModel, C]:
             if run.engine is None:
                 return None
             try:
-                stopped = run.engine.stop(run_id)
+                run.engine.stop(run_id)
             except Exception as error:
                 self._record_native_failure(run, error)
                 raise
-            return stopped
+            return self.status()
 
     def apply_tunables(
         self,
@@ -459,7 +478,8 @@ class WorkflowController[F: FormModel, C]:
         Target checks precede draft writes. None submits GUI input, with optional
         local_errors; a sequence applies logical ops then submits complete input.
         Pending acceptance raises RuntimeError without writes. FormErrors retains
-        invalid draft; native exceptions propagate unchanged. A native failure
+        invalid draft; native exceptions propagate unchanged, except that
+        InvalidRunState names the lifecycle status() reports. A native failure
         ends idle ownership immediately, or waits for active producer delivery.
         Success accepts expression input/base; no revision guard or retry.
         """
@@ -474,4 +494,9 @@ class WorkflowController[F: FormModel, C]:
                 return run.binding.apply_external(batch, actor=actor)
             except Exception as error:
                 self._record_native_failure(run, error)
+                if isinstance(error, InvalidRunState):
+                    # The Engine cannot tell an ended script from a released run.
+                    raise InvalidRunState(
+                        error.action, _hosted_lifecycle(run, error.lifecycle)
+                    ) from error
                 raise

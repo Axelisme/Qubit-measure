@@ -177,7 +177,7 @@ Recipe 的欄位操作見[讀寫草稿](recipe-authoring.md#讀寫草稿)，傳�
 | --- | --- |
 | `workflow_open` | `name`，回新 tab，內容和 `workflow_status` 列的 tab 相同，可同名多開。 |
 | `workflow_close` | `tab_id`，回 `tab_id/closed`。Busy 回 false，不替 caller Stop。 |
-| `workflow_status` | 可選 `run_id`。明填回 native status 與 tab 識別，省略/null 回 names 與全部 opened tabs。 |
+| `workflow_status` | 可選 `run_id`。明填回 native status 與 tab 識別，省略/null 回 names 與全部 opened tabs。`lifecycle` 是 `finishing` 時還不能再次 Start，見 [Workflow hosting](../../gui/app/measure/README.md#workflow-hosting)。 |
 | `workflow_start` | `tab_id`，執行目前兩份草稿。回這次產生的 `run_id` 和 pending `handle`，不是 native run 已放行的證明；用 `wait(op=handle)` 觀察終局。沒收到回覆時不要重送，用 `workflow_status` 查該 tab 的 `run_id`。 |
 | `workflow_stop` | 明填 native `run_id`。Stop 取消整條 workflow，等 terminal delivery。 |
 | `cancel` | 明填 `run_id`，可選 scope 與 expected，經 `workflow.cancel` 核對 native scope，不另建 workflow execution。 |

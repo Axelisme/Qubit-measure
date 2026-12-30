@@ -14,6 +14,7 @@ from .models import (
     EncodedRecord,
     Failed,
     InvalidRunState,
+    HostedLifecycle,
     Lifecycle,
     MissingCapability,
     OperationFacts,

@@ -281,6 +281,11 @@ class TabInteractionState:
     # True while a startup script owns admission; only Run is unavailable.
     startup_active: bool = False
 
+    @property
+    def is_busy(self) -> bool:
+        """True while the tab runs or analyzes and therefore cannot be closed."""
+        return self.is_running or self.is_analyzing
+
 
 class State(SessionState):
     """Passive GUI state container shared by Controller and domain services.

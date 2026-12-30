@@ -4,6 +4,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, JsonValue
 from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.workflows import (
+    Actor,
     InvalidRunState,
     Live,
     RunMismatch,
@@ -202,6 +203,27 @@ def test_pending_run_retains_global_lease_and_rejects_tab_close(tmp_path):
     harness.complete_segment()
     status = control.status(second)
     assert status is not None and status.lifecycle == "done"
+
+
+def test_ended_script_reads_finishing_until_its_tab_is_released(tmp_path):
+    control, harness = make_control(tmp_path)
+    tab = control.open("synthetic")
+    run_id, _ = start_run(control, tab)
+    harness.background.execute()
+    # The script has returned; the owner still holds the lease and the tab.
+    for status in (control.status(run_id), control.stop(run_id)):
+        assert status is not None and status.lifecycle == "finishing"
+    assert not control.close(tab)
+    for command in (
+        lambda: control.start(tab),
+        lambda: control.apply_tunables(run_id, (), actor=Actor("agent", "test")),
+    ):
+        with pytest.raises(InvalidRunState, match="while workflow is finishing"):
+            command()
+    harness.background.deliver()
+    status = control.status(run_id)
+    assert status is not None and status.lifecycle == "done"
+    assert control.close(tab)
 
 
 def test_prepare_forms_recaptures_after_terminal_without_losing_authored_draft(
