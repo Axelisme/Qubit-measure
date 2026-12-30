@@ -719,7 +719,7 @@ def test_new_analysis_tab_loads_without_requiring_live_entry_or_point(
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     qapp: QApplication,
 ) -> None:
-    ui, variant = load_browser
+    ui, _variant = load_browser
     ui.click("Results browser…")
     wait_for_results(ui)
     ui.click(object_name="results.figure.0")

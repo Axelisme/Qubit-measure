@@ -868,7 +868,7 @@ class DocumentStore[T: BaseModel]:
         yaml.preserve_quotes = True
         raw: object = yaml.load(original.decode("utf-8"))
         # Retain round-trip nodes on the valid path and the schema error on bad roots.
-        document = (
+        document: dict[str, object] = (
             raw
             if _string_mapping(raw)
             else dict(yaml_map_adapter().validate_python(raw, strict=True))

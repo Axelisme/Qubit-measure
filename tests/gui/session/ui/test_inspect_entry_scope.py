@@ -32,7 +32,7 @@ class _NoArb:
 @pytest.fixture(params=["global", "point"])
 def entry_ui(
     qapp: QApplication, tmp_path: Path, request: pytest.FixtureRequest
-) -> Generator[tuple[ComponentDriver, ComponentDriver, Path, str]]:
+) -> Generator[tuple[ComponentDriver, ComponentDriver, str]]:
     before = registry_state()
     dialogs: list[InspectDialog] = []
     try:
