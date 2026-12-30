@@ -64,9 +64,9 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --log "$out.log" "$b
 
 JSON 分列 caller 和 worker 選路。`unchecked` 是略過檢查，不是通過；`停在deferred` 是已延後但沒有 worker 結果；prefix adopter 顯示沿用的 representative，不算另一次演化。Guard 計數是整次 evolve 的，會在該次各 batch 重複，不能加總 batch。以 `capture_file` basename 配對唯一 telemetry 列；沒有才報未配對，多列會失敗。Acquire 中途拋錯時，沒跑到的階段沒有時間：報表照列量到的時間，缺的與 `remainder_s` 都是 null。`remainder_s` 與 routing analyzer 一樣只扣三段。
 
-下例只比指定條件和錄製條件。`condition_differences` 列出差異，`新條件下重新評估` 不是重跑。顯示的 guard 與實際路徑仍來自錄製；沒有獨立參考解，不提供精度誤差。
+每個 batch 照列錄製時的精度預算、允許的 family 和版本。選路與 guard 都是錄製時的，不重算。沒有獨立參考解，不提供精度誤差。
 
 ```bash
 uv run --directory . --no-sync -- python tools/inspect_simulator_capture.py \
-  "$capture" --telemetry-directory "$telemetry" --budget 1e-7 --families '["direct"]'
+  "$capture" --telemetry-directory "$telemetry"
 ```

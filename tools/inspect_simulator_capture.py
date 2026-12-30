@@ -5,7 +5,7 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from pydantic import BaseModel, StrictBool, StrictFloat, TypeAdapter
+from pydantic import BaseModel, StrictBool, StrictFloat
 from zcu_tools.simulate.evolution import (
     CaptureMetadata,
     capture_directory,
@@ -84,7 +84,6 @@ def _prefix_adoptions(
 def _batch_report(
     metadata: CaptureMetadata,
     siblings: Sequence[CaptureMetadata],
-    conditions: dict[str, object],
 ) -> dict[str, object]:
     resolved = {
         (route["prefix_run"], route["point"], route["segment"])
@@ -103,12 +102,8 @@ def _batch_report(
         and any(candidate["guard"] == "deferred" for candidate in route["candidates"])
         and (route["prefix_run"], route["point"], route["segment"]) not in resolved
     ]
-    recorded: dict[str, object] = dict(metadata)
-    differences = [key for key, value in conditions.items() if value != recorded[key]]
     return {
         **metadata,
-        "condition_differences": differences,
-        "evaluation_status": "新條件下重新評估" if differences else "錄製條件未變",
         "routes_status": "下列仍是錄製時選路，未重算",
         "prefix_adoptions": _prefix_adoptions(metadata, siblings),
         "pending": pending,
@@ -116,11 +111,6 @@ def _batch_report(
         "reason": "未知",
         "error": "未提供",
     }
-
-
-def _parse_families(value: str) -> list[str] | None:
-    names = TypeAdapter(list[str] | None).validate_json(value, strict=True)
-    return None if names is None else sorted(set(names))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -131,11 +121,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     worktree-root .sim_telemetry, independent of cwd. Exact capture_file basename
     matches supply acquire times; missing/null keys do not match. Unreadable or
     invalid input raises, including duplicate matches naming the manifest.
-    Optional budget/families/source/version flags compare only metadata. Families
-    is a JSON string array or null for unrestricted. Omitted flags retain each
-    recorded condition. Differences label new-condition reevaluation; displayed
-    routes retain their recorded guard decisions. In particular, unchecked
-    means the accuracy check was skipped, not passed. Guard counts are
+    Conditions and routes are shown as recorded. In particular, an unchecked
+    guard means the accuracy check was skipped, not passed. Guard counts are
     evolve-wide, repeated per batch; null means unknown, not zero.
     No files, models, guards or routing state are changed.
     Return zero on success; argparse reports invalid command-line arguments.
@@ -147,19 +134,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         default=Path(__file__).resolve().parents[1] / ".sim_telemetry",
     )
-    parser.add_argument("--budget", type=float, default=argparse.SUPPRESS)
-    parser.add_argument("--families", type=_parse_families, default=argparse.SUPPRESS)
-    parser.add_argument("--source-identity", default=argparse.SUPPRESS)
-    parser.add_argument("--segment-numeric-version", default=argparse.SUPPRESS)
-    parser.add_argument(
-        "--frozen-physical-version", type=int, default=argparse.SUPPRESS
-    )
     args = parser.parse_args(argv)
-    conditions = {
-        key: value
-        for key, value in vars(args).items()
-        if key not in {"path", "telemetry_directory"}
-    }
     path = capture_directory() if args.path is None else args.path
     files = sorted(path.glob("capture-*.json.gz")) if path.is_dir() else [path]
     reports: list[dict[str, object]] = []
@@ -169,7 +144,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         report: dict[str, object] = {
             "file": capture.name,
             "status": "錄製實錄，未重算" if records else "沒有evolve被錄到",
-            "batches": [_batch_report(item, metadata, conditions) for item in metadata],
+            "batches": [_batch_report(item, metadata) for item in metadata],
         }
         timing = _matching_timing(args.telemetry_directory, capture.name)
         if timing is None:
