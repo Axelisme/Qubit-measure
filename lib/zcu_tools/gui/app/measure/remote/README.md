@@ -184,11 +184,11 @@ Run 不自動存資料。`tab.save_artifacts` 同步將保存報告投影成 [`S
 
 ## Named dialogs
 
-`view.open_dialog(name)` 開啟或聚焦對話框，最小化時恢復；可見後才回 `{name}`。`view.dialog_screenshot(name)` 只擷取可見的視窗，回 `{name, png_b64, bytes}`，不開窗、不動焦點、不寫檔。兩者都要 holder。名稱從 [`DialogName`](dialogs.py) 產生，與 Qt registry 共用。未知名稱回 `invalid_params`；沒有 Qt、開窗後不可見或擷取關閉／隱藏／最小化視窗時回 `precondition_failed`。見 [ADR-0068〈Measure 具名視窗〉](../../../../../../docs/adr/0068-remote-transport.md#measure-具名視窗)。
+`view.open_dialog(name)` 開啟或聚焦對話框，最小化時恢復；可見後才回 `{name}`。`view.dialog_screenshot(name)` 只擷取可見的視窗，回 `{name, png_b64, bytes}`，不開窗、不動焦點、不寫檔。兩者都要 holder。名稱從 [`DialogName`](dialogs.py) 產生，與 Qt registry 共用。未知名稱回 `invalid_params`；開窗後不可見，或擷取關閉／隱藏／最小化視窗時回 `precondition_failed`。見 [ADR-0068〈Measure 具名視窗〉](../../../../../../docs/adr/0068-remote-transport.md#measure-具名視窗)。
 
 ## Shutdown receipt
 
-`app.shutdown` 在同一 owner dispatch 先查任何 live handle，`tab.close` 只查目標 tab 的 handle。有則 `busy`；通過才查尚未保存的 `data`。`discard_unsaved` 只豁免後一項。`app.shutdown` 另須已有 view。
+`app.shutdown` 在同一 owner dispatch 先查任何 live handle，`tab.close` 只查目標 tab 的 handle。有則 `busy`；通過才查尚未保存的 `data`。`discard_unsaved` 只豁免後一項。
 
 接受後在回覆的 terminal send 觸發關窗：writer 卡住先不關；成功交給 OS 或送出、斷線、enqueue 失敗的終局都允許關窗。收據的 `shutting_down` 和 PID 不證明已退出，沒有收到也不證明未接受；deferred Qt close 解的是重入，不是 socket 交付。Transport 的 terminal send 和失敗回呼見 [Shared remote adapter](../../../remote/README.md)，觸發後的工作收尾見 [ADR-0066〈Shutdown 與 device 資源〉](../../../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
 

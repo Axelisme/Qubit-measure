@@ -36,7 +36,7 @@ Admission 拒絕、斷線或 timeout 都不自動重送。傳輸失敗不證明 
 先用 `rpc_describe(method="view.open_dialog")` 查詢 GUI 支援的名稱。
 例如 `rpc_call(method="view.open_dialog", params={"name":"predictor"})` 開啟或聚焦 Predictor，看到 `{name}` 表示 GUI 已顯示該視窗。
 `dialog_screenshot(name="predictor")` 將 GUI 的圖轉成一張 MCP PNG；文字只有 `name` 與 PNG 的 `bytes`，不存檔也不附 base64 文字。
-兩個操作都要求 holder。視窗須已開、可見且未最小化；取圖不開窗、不還原或改焦點。名稱錯誤、未掛載 Qt 或不可擷取時，依 [Measure RPC〈Named dialogs〉](../../gui/app/measure/remote/README.md#named-dialogs) 回報，不重送。
+兩個操作都要求 holder。視窗須已開、可見且未最小化；取圖不開窗、不還原或改焦點。名稱錯誤或不可擷取時，依 [Measure RPC〈Named dialogs〉](../../gui/app/measure/remote/README.md#named-dialogs) 回報，不重送。
 
 ## Point 檔案讀寫
 

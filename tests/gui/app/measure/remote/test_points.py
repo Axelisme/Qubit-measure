@@ -41,7 +41,12 @@ def opened_resource(info: EntryInfo) -> ResultEntry:
 def test_readiness_follows_the_entry_the_point_and_the_board(
     application: PointApplication,
 ) -> None:
-    ready = {"entry": False, "active_context": False, "soc": False, "point": None}
+    ready: dict[str, object] = {
+        "entry": False,
+        "active_context": False,
+        "soc": False,
+        "point": None,
+    }
     assert application.result("state.readiness", {}) == ready
     application.open_entry()
     ready |= {"entry": True, "active_context": True}
