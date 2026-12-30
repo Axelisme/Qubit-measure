@@ -109,7 +109,7 @@ Recipe 與 Workflow 各有自己的上層環境，共用 [`ScriptHost`](script_h
 
 ## Offline experiment probe
 
-從 [`zcu_tools.experiment.probe`](probe/__init__.py) 取單獨 stage，名稱按需載入。只 import `probe.generators` 不載入 acquisition 或 simulation。沒有全流程 wrapper 或 CLI。驗收方式見 [tests〈實驗定義〉](../../../tests/gui-validation.md#實驗定義)，圖形與腳本範例見 [Lab 離線驗收](../../../zcu_lab/README.md#實驗定義的離線驗收)。
+從 [`zcu_tools.experiment.probe`](probe/__init__.py) 取單獨 stage。沒有全流程 wrapper 或 CLI。驗收方式見 [tests〈實驗定義〉](../../../tests/gui-validation.md#實驗定義)，圖形與腳本範例見 [Lab 離線驗收](../../../zcu_lab/README.md#實驗定義的離線驗收)。
 
 | Stage | 輸入與結果 |
 | --- | --- |

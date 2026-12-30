@@ -2,7 +2,7 @@
 
 # `zcu_tools.datafile`
 
-從 `zcu_tools.datafile` 匯入[公開名稱](__init__.py)。只用路徑工具不載入 h5py。[ADR-0080〈獨立性〉](../../../docs/adr/0080-datafile-generic-container.md#獨立性)及 [ADR-0072〈模組定位〉](../../../docs/adr/0072-module-boundaries.md#模組定位)界定通用 codec 和實驗資料的分工。
+從 `zcu_tools.datafile` 匯入[公開名稱](__init__.py)。[ADR-0080〈獨立性〉](../../../docs/adr/0080-datafile-generic-container.md#獨立性)及 [ADR-0072〈模組定位〉](../../../docs/adr/0072-module-boundaries.md#模組定位)界定通用 codec 和實驗資料的分工。
 
 ## 快速開始：讀寫一份容器
 
