@@ -583,9 +583,7 @@ class MainWindow(QMainWindow):
             else:
                 QToolTip.hideText()
 
-    def _refresh_close_button(
-        self, tab_w: ExpTabWidget, snapshot: TabSnapshot
-    ) -> None:
+    def _refresh_close_button(self, tab_w: ExpTabWidget, snapshot: TabSnapshot) -> None:
         """Disable the tab's close button while its owner would refuse to close it."""
         assert snapshot.interaction is not None  # render snapshot fills live fields
         close = tab_close_button(self._tabs, self._tabs.indexOf(tab_w))

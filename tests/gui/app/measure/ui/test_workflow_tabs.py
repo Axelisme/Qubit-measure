@@ -207,9 +207,7 @@ def _status(driver: ComponentDriver, text: str) -> bool:
 
 def _closable(driver: ComponentDriver, caption: str) -> bool:
     return next(
-        w.enabled
-        for w in driver.visible().widgets
-        if w.tooltip == f"Close {caption}"
+        w.enabled for w in driver.visible().widgets if w.tooltip == f"Close {caption}"
     )
 
 
@@ -326,9 +324,7 @@ def test_failed_run_shows_author_error_until_the_next_run(workflow_window):
         if stop:
             qt_until(lambda: _status(driver, "waiting"), label="author Ask")
             driver.click("Stop")
-        qt_until(
-            lambda: _status(driver, lifecycle), label=f"{lifecycle} delivery"
-        )
+        qt_until(lambda: _status(driver, lifecycle), label=f"{lifecycle} delivery")
         return driver.observe(object_name="workflow.message").text
 
     assert run_to("failed") == "ValueError: Q1 line not found between 4.1 and 4.3 GHz"
@@ -824,9 +820,7 @@ def test_remote_workflow_stop_reclaims_before_cancelling_same_operation(
         assert ctrl.operation_control.operation_outcome(token) is None
         release_cleanup.set()
         # Released cleanup returns; the original owner must deliver cancellation.
-        qt_until(
-            lambda: _status(driver, "cancelled"), label="remote Stop delivery"
-        )
+        qt_until(lambda: _status(driver, "cancelled"), label="remote Stop delivery")
         _check_workflow_cancelled(driver, ctrl, run_id, token, author)
     finally:
         release_cleanup.set()
