@@ -164,6 +164,20 @@ def test_each_kind_of_work_is_listed_and_says_whether_it_can_be_cancelled(
         assert rpc.call("operation.active", {})["result"] == {"operations": []}
 
 
+def test_all_work_in_progress_is_listed_together(application: PointApplication) -> None:
+    runner = application.controller.session_services.runner
+    with (
+        runner.inline(other_hardware_operation("device")) as device,
+        runner.inline(other_hardware_operation("soc")) as soc,
+    ):
+        listed = application.result("operation.active", {})["operations"]
+        assert isinstance(listed, list)
+        assert {(row["op"], row["kind"]) for row in listed} == {
+            (device.token, "device"),
+            (soc.token, "soc"),
+        }
+
+
 def test_progress_reports_every_bar_and_the_age_of_the_operation(
     application: PointApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:

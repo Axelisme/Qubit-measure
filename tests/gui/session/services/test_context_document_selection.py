@@ -118,7 +118,14 @@ def clone_request(label: str, source: str) -> PointCreateRequest:
 
 
 @pytest.mark.parametrize(
-    "problem", ["missing source", "bad parameters", "bad library", "occupied"]
+    "problem",
+    [
+        "missing source",
+        "bad parameters",
+        "bad library",
+        "unreadable aliases",
+        "occupied",
+    ],
 )
 def test_failed_clone_keeps_the_selection_and_every_file(
     selected: tuple[ContextService, BaseEventBus, ResultEntry], problem: str
@@ -130,6 +137,8 @@ def test_failed_clone_keeps_the_selection_and_every_file(
         (points / "source/parameters.yaml").write_text("{broken")
     elif problem == "bad library":
         (points / "source/library.yaml").write_text("modules: [")
+    elif problem == "unreadable aliases":
+        (points / "source/aliases.yaml").mkdir()
     elif problem == "occupied":
         (points / "copy").mkdir()
         (points / "copy/notes.txt").write_text("keep me")

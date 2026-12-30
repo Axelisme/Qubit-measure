@@ -43,6 +43,7 @@ def test_token_is_needed_for_everything_except_the_version(
             versions = call(client, "wire.version")["result"]
             assert versions.items() >= VERSIONS.items()
             for method, params in (
+                ("rpc.catalog", {}),
                 ("state.readiness", {}),
                 ("entry.new", {"name": "intruder"}),
                 ("auth", {"token": "wrong"}),

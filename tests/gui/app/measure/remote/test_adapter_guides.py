@@ -8,7 +8,7 @@ from zcu_tools.gui.app.measure.registry import RegisteredAdapter
 
 from ._point_application import PointAdapter, PointApplication
 
-MARKDOWN = "# 自由 guide\n\n![pulse](not-read.png)\n"
+MARKDOWN = "# 自由 guide\n\n![pulse](not-read.png)\n" + "長篇說明。\n" * 10_000
 
 
 @pytest.fixture
