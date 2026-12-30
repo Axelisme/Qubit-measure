@@ -1,4 +1,4 @@
-"""Construct complete library proposals without replacing referenced children."""
+"""Construct complete library proposals from the module settings a Run used."""
 
 from __future__ import annotations
 
@@ -20,6 +20,24 @@ if TYPE_CHECKING:
     from zcu_tools.program.v2.modules import AbsModuleCfg
 
 
+def require_run_settings[C](
+    cfg: C | None, parameters: DocumentSetCapture | None
+) -> tuple[C, DocumentSetCapture]:
+    """Return the Run's cfg and captured parameters once both are present.
+
+    cfg is RunRecord.cfg or a module taken from it; parameters is ctx.parameters.
+    WritebackUnavailableError names the missing one. Let it propagate, so the
+    analysis stays and the pane shows the reason.
+    """
+    if cfg is None:
+        raise WritebackUnavailableError(
+            "the settings saved with this Run are unreadable"
+        )
+    if parameters is None:
+        raise WritebackUnavailableError("this Run has no captured parameters")
+    return cfg, parameters
+
+
 def calibrated_module_writeback(
     parameters: DocumentSetCapture,
     tested_module: AbsModuleCfg,
@@ -28,31 +46,25 @@ def calibrated_module_writeback(
     description: str,
     field_updates: Mapping[str, CfgInputValue],
 ) -> ModuleWriteback:
-    """Build a complete replacement from captured library Spec and exact updates.
+    """Propose the module the Run used, with the calibrated fields replaced.
 
-    parameters is the Run/Load read-only capture. target is a library key or
-    module slot (including scalar aliases). tested_module is its materialized
-    native Run cfg. field_updates maps exact dotted Spec paths to new values.
-    A path beginning with metadata. sets the literal key after that prefix to
-    a finite JSON value, keeping the other captured keys. The tested cfg may
-    differ at updated paths or in module metadata.
+    tested_module is the module from the Run cfg and is not modified. Its
+    settings replace the whole library module, whatever that module holds now;
+    referenced waveforms become inline Specs. target is a library key or module
+    slot (including scalar aliases), resolved in parameters, the Run/Load
+    capture. field_updates maps exact dotted Spec paths to new values. A path
+    beginning with metadata. sets the literal key after that prefix to a finite
+    JSON value, keeping the other metadata keys of the Run.
 
-    WritebackUnavailableError means this Run has no captured module to update:
-    the tested settings differ elsewhere, the alias or slot in target is unbound
-    or dangling, or the captured documents are unreadable or of another format
-    major. Let it propagate, so the analysis stays and the pane shows the reason.
-    An invalid update value or materialization raises ValueError. Missing keys may
-    raise KeyError, native asset I/O may raise OSError, and non-metadata update
-    paths can also raise the field owner's AttributeError.
-    The proposal retains untouched child keys and starts from captured metadata.
+    WritebackUnavailableError means the capture names no module to write: the
+    alias or slot in target is unbound or dangling, or the captured documents
+    are unreadable or of another format major. Let it propagate, so the analysis
+    stays and the pane shows the reason. An invalid update value raises
+    ValueError; an unknown update path raises the field owner's error.
     No files, live selection, provenance, draft or apply state are modified.
     """
     try:
         key = parameters.library_key(target)
-        library_module = ModuleCfgFactory.from_core(
-            parameters.library.get_module(key),
-            context=parameters.library.validation_context(),
-        )
     except (
         ContextSourceUnavailableError,
         LibraryFormatError,
@@ -60,19 +72,7 @@ def calibrated_module_writeback(
         RoleResolutionError,
     ) as exc:
         raise WritebackUnavailableError(str(exc)) from exc
-    differences = _differing_fields(
-        library_module.to_dict(),
-        tested_module.to_dict(),
-        (),
-        {tuple(path.split(".")) for path in field_updates},
-    )
-    if differences:
-        raise WritebackUnavailableError(
-            f"this Run used other settings than library module {key!r} "
-            f"({', '.join(differences)}). To write back, save the settings to that "
-            "module and Run again."
-        )
-    candidate = parameters.library.module_spec(key)
+    candidate = ModuleCfgFactory.to_spec(tested_module)
     metadata_updates: dict[str, CfgInputValue] = {}
     for path, value in field_updates.items():
         if path.startswith("metadata."):
@@ -87,37 +87,3 @@ def calibrated_module_writeback(
         description=description,
         proposal=module_spec_from_raw(raw),
     )
-
-
-def _differing_fields(
-    expected: object,
-    actual: object,
-    path: tuple[str, ...],
-    ignored: set[tuple[str, ...]],
-) -> list[str]:
-    if path in ignored:
-        return []
-    if isinstance(expected, Mapping) and isinstance(actual, Mapping):
-        differences: list[str] = []
-        for name in sorted(expected.keys() | actual.keys()):
-            child_path = (*path, name)
-            if name == "metadata" or child_path in ignored:
-                continue
-            if name not in expected or name not in actual:
-                differences.append(".".join(child_path))
-            else:
-                differences.extend(
-                    _differing_fields(expected[name], actual[name], child_path, ignored)
-                )
-        return differences
-    if (
-        isinstance(expected, list)
-        and isinstance(actual, list)
-        and len(expected) == len(actual)
-    ):
-        return [
-            field
-            for i, (left, right) in enumerate(zip(expected, actual, strict=True))
-            for field in _differing_fields(left, right, (*path, str(i)), ignored)
-        ]
-    return [] if expected == actual else [".".join(path)]

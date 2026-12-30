@@ -1,6 +1,5 @@
 """Measure entry for the two-preparation readout weight preview."""
 
-import logging
 from pathlib import Path
 from uuid import uuid4
 
@@ -18,8 +17,8 @@ from zcu_tools.gui.app.measure.writeback import (
     ArbAssetWriteback,
     WritebackItem,
     calibrated_module_writeback,
+    require_run_settings,
 )
-from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.twotone.ro_optimize.weights.core import (
@@ -30,8 +29,6 @@ from zcu_lab.v2.twotone.ro_optimize.weights.core import (
     GELookbackResult,
 )
 from zcu_lab.v2.twotone.ro_optimize.weights.form import make_form
-
-logger = logging.getLogger(__name__)
 
 
 def _run(
@@ -66,31 +63,19 @@ def _writeback(
         RunRecord[GELookbackCfg, GELookbackResult], GELookbackAnalysis
     ],
 ) -> list[WritebackItem]:
-    cfg = req.run_result.cfg
-    parameters = req.ctx.parameters
-    if cfg is None or parameters is None:
-        return []
-
+    cfg, parameters = require_run_settings(req.run_result.cfg, req.ctx.parameters)
     fit = req.analyze_result
     key = f"ge_weights_{uuid4().hex}"
-    try:
-        module = calibrated_module_writeback(
-            parameters,
-            cfg.readout,
-            target="$resonator.module.readout",
-            description="GE integration weights and ADC window",
-            field_updates={
-                "weights": ArbWaveformCfg(data=key),
-                "ro_length": fit.ro_length,
-            },
-        )
-    except OSError:
-        logger.exception("GE Lookback writeback failed to read the captured readout")
-        return []
-    except (InvalidInputError, ValueError, KeyError) as exc:
-        logger.info("GE Lookback writeback skipped: %s", exc)
-        return []
-
+    module = calibrated_module_writeback(
+        parameters,
+        cfg.readout,
+        target="$resonator.module.readout",
+        description="GE integration weights and ADC window",
+        field_updates={
+            "weights": ArbWaveformCfg(data=key),
+            "ro_length": fit.ro_length,
+        },
+    )
     note = (
         "Apply both rows together. Check board support and weight memory first. "
         "Recalibrate the classifier and remeasure fidelity with SingleShot GE."

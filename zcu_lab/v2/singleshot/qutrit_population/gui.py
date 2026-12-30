@@ -15,7 +15,10 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
+from zcu_tools.gui.app.measure.writeback import (
+    calibrated_module_writeback,
+    require_run_settings,
+)
 from zcu_tools.plotting.plots import Plots
 
 from .core import QutritPopulationCfg, QutritPopulationExp, QutritPopulationResult
@@ -51,11 +54,7 @@ def _writeback(
     ],
 ) -> Sequence[WritebackItem]:
     result = req.analyze_result
-    if req.ctx.parameters is None or req.run_result.cfg is None:
-        raise ValueError(
-            "Qutrit calibration requires a captured readout target. Save and bind "
-            "the readout library module, then Run again before Analyze/Apply."
-        )
+    cfg, parameters = require_run_settings(req.run_result.cfg, req.ctx.parameters)
     classifier = Centroid3Classifier(
         g_center=complex(result.centroids[0]),
         e_center=complex(result.centroids[1]),
@@ -64,8 +63,8 @@ def _writeback(
     )
     return [
         calibrated_module_writeback(
-            req.ctx.parameters,
-            req.run_result.cfg.readout,
+            parameters,
+            cfg.readout,
             target="$resonator.module.readout",
             description="Qutrit g/e/f centers and preparation-label training confusion",
             field_updates={"classifier": classifier},

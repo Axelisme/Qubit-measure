@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -44,25 +43,6 @@ def test_tab_close_with_saved_data_closes_immediately(
     window, ctrl = setup_window_with_tabs(main_window_control_factory, dialogs)
     tab = add_tab(window, "tab-1", has_run=True, saved=True, ctrl=ctrl)
     assert tab.has_unsaved_data() is False
-
-    experiment_tabs(window).tabCloseRequested.emit(0)
-
-    assert len(dialogs.calls) == 0
-    ctrl.tab_control.close_tab.assert_called_once_with("tab-1")
-
-
-def test_tab_close_with_loaded_data_closes_immediately(
-    main_window_control_factory, qapp
-):
-    """Loaded data is already in its file, so closing asks nothing."""
-    dialogs = RecordingDialogPresenter()
-    window, ctrl = setup_window_with_tabs(main_window_control_factory, dialogs)
-    tab = add_tab(window, "tab-1", has_run=True, saved=False, ctrl=ctrl)
-    acquired = make_tab_snapshot("tab-1", data_status=SaveStatus.NOT_SAVED)
-    assert acquired.run is not None
-    tab.update_interaction_state(
-        replace(acquired, run=replace(acquired.run, source_path="loaded.h5"))
-    )
 
     experiment_tabs(window).tabCloseRequested.emit(0)
 

@@ -18,8 +18,6 @@ from typing import (
 
 from pydantic import JsonValue
 
-from zcu_tools.experiment.artifacts import ArtifactRef
-from zcu_tools.gui.app.measure.artifacts import SaveStatus
 from zcu_tools.gui.form import FormPath
 
 if TYPE_CHECKING:
@@ -148,23 +146,6 @@ class TabSnapshot:
     post_analysis: PostAnalysisPaneSnapshot | None = None
     save: SavePaneSnapshot | None = None
     artifacts: tuple[ArtifactSectionSnapshot, ...] = ()
-
-    @property
-    def has_unsaved_data(self) -> bool:
-        """Whether closing this tab would lose measurement data.
-
-        True when the acquired data is not completely Saved. Loaded data is
-        already in its source file, so it is never unsaved, even while the Data
-        tab offers to write a copy under the current roots.
-        """
-        if self.run is not None and self.run.source_path is not None:
-            return False
-        return any(
-            artifact.ref == ArtifactRef("run", "measurement_data")
-            and artifact.status is not SaveStatus.SAVED
-            for section in self.artifacts
-            for artifact in section.artifacts
-        )
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,12 @@
-"""Calibration proposals update a fixed capture without losing sibling values."""
+"""Calibration proposals write the settings the Run used to its bound module."""
 
 import pytest
-from zcu_tools.cfg_model import Centroid3Classifier, CircleClassifier, PulseReadoutSpec
+from zcu_tools.cfg_model import (
+    Centroid3Classifier,
+    CircleClassifier,
+    ConstWaveformCfg,
+    PulseReadoutSpec,
+)
 from zcu_tools.gui.app.measure import writeback
 from zcu_tools.gui.app.measure.writeback import PaneWrite
 from zcu_tools.program.v2.modules import ModuleCfgFactory
@@ -40,11 +45,13 @@ def readout_source(session):
 
 
 @pytest.mark.parametrize("three_state", [False, True])
-def test_calibration_proposal_preserves_library_children_and_ignores_replaced_field(
+def test_calibration_proposal_writes_the_settings_the_run_used(
     session, readout_source, three_state
 ):
     _entry, control, service = session
     captured, tested = readout_source
+    tested.gain = 0.2
+    tested.waveform.length = 2.0
     calibration = (
         Centroid3Classifier(
             g_center=0j,
@@ -68,61 +75,33 @@ def test_calibration_proposal_preserves_library_children_and_ignores_replaced_fi
     apply_items(service, draft)
     actual = capture_focus(control).library.module_spec("Q1.main")
     assert isinstance(actual, PulseReadoutSpec)
-    assert actual.waveform == WAVEFORM
+    assert (actual.freq, actual.gain) == (100.0, 0.2)
+    assert actual.waveform == ConstWaveformCfg(length=2.0)
     assert actual.classifier == calibration
     assert tested.classifier is None
-    assert captured.library.module_spec("Q1.main").to_dict().get("classifier") is None
 
 
-def test_calibration_proposal_accepts_inline_readout_without_captured_metadata(
-    session, readout_source
+@pytest.mark.parametrize("run_metadata", [{}, {"fidelity": 0.7, "note": "kept"}])
+def test_calibration_proposal_sets_metadata_keys_without_replacing_other_run_keys(
+    readout_source, run_metadata
 ):
-    _entry, control, _service = session
     captured, tested = readout_source
-    target = "Q1.main"
-    recorded = captured.library.module_spec(target).with_updates(
-        metadata={"note": "measured before retuning"}
-    )
-    control.set_module(require_target(captured), target, recorded)
-    item = writeback.calibrated_module_writeback(
-        capture_focus(control),
-        tested,
-        target=target,
-        description="Centers from an inline readout",
-        field_updates={"classifier": CircleClassifier(g_center=0j, e_center=1 + 0j)},
-    )
-    assert item.proposal.metadata == {"note": "measured before retuning"}
-
-
-@pytest.mark.parametrize("had_metadata", [False, True])
-def test_calibration_proposal_sets_metadata_keys_without_replacing_other_keys(
-    session, readout_source, had_metadata
-):
-    _entry, control, _service = session
-    captured, tested = readout_source
-    target = "Q1.main"
-    original_metadata = {"fidelity": 0.7, "note": "untouched"} if had_metadata else {}
-    if had_metadata:
-        recorded = captured.library.module_spec(target).with_updates(
-            metadata=original_metadata
-        )
-        control.set_module(require_target(captured), target, recorded)
-        captured = capture_focus(control)
+    tested.metadata = dict(run_metadata)
     item = writeback.calibrated_module_writeback(
         captured,
         tested,
-        target=target,
+        target="Q1.main",
         description="Assignment fidelity",
         field_updates={
             "metadata.fidelity": 0.96,
             "metadata.fit.ci95": [0.94, 0.98],
         },
     )
-    expected = {"fidelity": 0.96, "fit.ci95": [0.94, 0.98]}
-    assert item.proposal.metadata == (
-        expected | {"note": "untouched"} if had_metadata else expected
-    )
-    assert captured.library.module_spec(target).metadata == original_metadata
+    assert item.proposal.metadata == run_metadata | {
+        "fidelity": 0.96,
+        "fit.ci95": [0.94, 0.98],
+    }
+    assert tested.metadata == run_metadata
 
 
 def test_calibration_proposal_rejects_non_json_metadata_at_the_updated_key(
@@ -137,24 +116,6 @@ def test_calibration_proposal_rejects_non_json_metadata_at_the_updated_key(
             description="Invalid metadata",
             field_updates={
                 "metadata.bad_fit": CircleClassifier(g_center=0j, e_center=1 + 0j)
-            },
-        )
-
-
-def test_calibration_proposal_rejects_changed_tested_fields(readout_source):
-    captured, tested = readout_source
-    tested.gain = 0.2
-    tested.waveform.length = 2.0
-    with pytest.raises(
-        writeback.WritebackUnavailableError, match=r"gain.*waveform.length"
-    ):
-        writeback.calibrated_module_writeback(
-            captured,
-            tested,
-            target="Q1.main",
-            description="Centers",
-            field_updates={
-                "classifier": CircleClassifier(g_center=0j, e_center=1 + 0j)
             },
         )
 
@@ -182,18 +143,29 @@ def test_calibration_proposal_names_a_target_the_run_did_not_bind(
         )
 
 
-def test_draft_without_a_matching_module_explains_instead_of_failing(
-    session, readout_source
+@pytest.mark.parametrize(
+    ("has_cfg", "has_parameters", "reason"),
+    [
+        pytest.param(False, True, "settings", id="unreadable-cfg"),
+        pytest.param(True, False, "parameters", id="no-capture"),
+        pytest.param(True, True, "Q1.module.readout", id="unset-slot"),
+    ],
+)
+def test_draft_explains_what_a_calibration_is_missing_instead_of_failing(
+    session, readout_source, has_cfg, has_parameters, reason
 ):
     _entry, _control, service = session
     captured, tested = readout_source
-    tested.gain = 0.2
+    source = captured if has_parameters else None
 
     def proposals():
+        module, parameters = writeback.require_run_settings(
+            tested if has_cfg else None, source
+        )
         yield writeback.calibrated_module_writeback(
-            captured,
-            tested,
-            target="Q1.main",
+            parameters,
+            module,
+            target="Q1.module.readout",
             description="Centers",
             field_updates={
                 "classifier": CircleClassifier(g_center=0j, e_center=1 + 0j)
@@ -201,11 +173,11 @@ def test_draft_without_a_matching_module_explains_instead_of_failing(
         )
 
     draft = service.create_draft(
-        proposals(), parameters=captured, experiment_name="synthetic"
+        proposals(), parameters=source, experiment_name="synthetic"
     )
     assert draft.preview_values() == {}
-    (reason,) = draft.unavailable_reasons
-    assert "Q1.main" in reason and "gain" in reason
+    (message,) = draft.unavailable_reasons
+    assert reason in message
 
 
 @pytest.mark.parametrize("mode", ["batch", "primary-post", "post-primary"])
@@ -253,10 +225,9 @@ def test_complete_classifier_replacements_follow_apply_order(
     actual = capture_focus(control).library.module_spec("Q1.main")
     assert isinstance(actual, PulseReadoutSpec)
     assert actual.classifier == (primary if mode == "post-primary" else post)
-    assert actual.waveform == WAVEFORM
 
 
-def test_indexed_proposal_changes_only_selected_element_and_checks_its_siblings(
+def test_indexed_proposal_changes_only_selected_element_of_the_run_settings(
     session,
 ):
     from zcu_tools.cfg_model import MuxReadoutSpec
@@ -274,6 +245,7 @@ def test_indexed_proposal_changes_only_selected_element_and_checks_its_siblings(
         MuxReadoutSpec.model_validate(tested.to_dict()),
     )
     capture = capture_focus(control)
+    tested.tones[0].freq += 1.0
     updated = CircleClassifier(g_center=0j, e_center=1 + 0j, radius=0.5)
     item = writeback.calibrated_module_writeback(
         capture,
@@ -284,12 +256,4 @@ def test_indexed_proposal_changes_only_selected_element_and_checks_its_siblings(
     )
     assert isinstance(item.proposal, MuxReadoutSpec)
     assert [tone.classifier for tone in item.proposal.tones] == [updated, original]
-    tested.tones[0].freq += 1.0
-    with pytest.raises(writeback.WritebackUnavailableError, match=r"tones.0.freq"):
-        writeback.calibrated_module_writeback(
-            capture,
-            tested,
-            target="Q1.mux",
-            description="Tone calibration",
-            field_updates={"tones.0.classifier": updated},
-        )
+    assert item.proposal.tones[0].freq == tested.tones[0].freq

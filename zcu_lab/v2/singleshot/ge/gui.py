@@ -21,7 +21,10 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
+from zcu_tools.gui.app.measure.writeback import (
+    calibrated_module_writeback,
+    require_run_settings,
+)
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.singleshot.ge.core import (
@@ -156,11 +159,10 @@ def _writeback(
     result = req.analyze_result
     result.validate_calibration()
     note = ge_calibration_review_note(result.fit_quality)
-    if req.ctx.parameters is None or req.run_result.cfg is None:
-        raise ValueError("GE writeback requires captured parameters and readout cfg")
+    cfg, parameters = require_run_settings(req.run_result.cfg, req.ctx.parameters)
     item = calibrated_module_writeback(
-        req.ctx.parameters,
-        req.run_result.cfg.readout,
+        parameters,
+        cfg.readout,
         target="$resonator.module.readout",
         description="Single-shot ground/excited centers",
         field_updates={
@@ -180,11 +182,10 @@ def _post_writeback(
 ) -> Sequence[WritebackItem]:
     result = req.post_analyze_result
     note = ge_post_review_note(req.analyze_result.fit_quality, result.condition_number)
-    if req.ctx.parameters is None or req.run_result.cfg is None:
-        raise ValueError("GE writeback requires captured parameters and readout cfg")
+    cfg, parameters = require_run_settings(req.run_result.cfg, req.ctx.parameters)
     item = calibrated_module_writeback(
-        req.ctx.parameters,
-        req.run_result.cfg.readout,
+        parameters,
+        cfg.readout,
         target="$resonator.module.readout",
         description=(
             "Single-shot centers, radius and prepared-to-measured confusion"

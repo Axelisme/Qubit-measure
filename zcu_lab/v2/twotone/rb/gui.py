@@ -18,7 +18,10 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
+from zcu_tools.gui.app.measure.writeback import (
+    calibrated_module_writeback,
+    require_run_settings,
+)
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 
@@ -44,10 +47,7 @@ def _writeback(
         logger.info("RB fidelity writeback skipped: no interleaved analysis")
         return []
 
-    cfg = req.run_result.cfg
-    if cfg is None:
-        logger.info("RB fidelity writeback skipped: no saved run configuration")
-        return []
+    cfg, parameters = require_run_settings(req.run_result.cfg, req.ctx.parameters)
     match cfg.target_gate:
         case "X180":
             slot, tested_pulse = "$qubit.module.x180", cfg.X180_pulse
@@ -59,11 +59,6 @@ def _writeback(
                 cfg.target_gate,
             )
             return []
-
-    parameters = req.ctx.parameters
-    if parameters is None:
-        logger.info("RB fidelity writeback skipped: no run capture for %s", slot)
-        return []
 
     try:
         proposal = calibrated_module_writeback(
@@ -79,7 +74,7 @@ def _writeback(
                 ],
             },
         )
-    except (ValueError, KeyError, OSError) as exc:
+    except ValueError as exc:
         logger.info("RB fidelity writeback skipped for %s: %s", slot, exc)
         return []
     return [proposal]

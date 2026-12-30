@@ -12,7 +12,7 @@ Bind the `mux` alias to a `group/mux` with matching qubits and resonators in rea
 
 **Tones** chooses what to edit. **Participants** takes a nonempty list of unique zero-based positions in run order, e.g. `[2, 0]`. It selects both drives and emitted readout tones. The `participants` alias seeds those positions; if absent, unbound, or empty, the form starts with all tones. Editing the selection preserves tone values. Fill required pulse and sweep fields for any newly selected tone, using distinct drive generators separate from readout.
 
-Set **Shots** per preparation; there is one round and no averaging into mean-IQ points. For classifier writeback, use the library **Readout** in the group's readout slot without changing frequency, ADC or other acquisition settings. With a mismatch, Analyze still shows the result and **Writeback** names the differing fields instead of a proposal.
+Set **Shots** per preparation; there is one round and no averaging into mean-IQ points. For classifier writeback, bind a mux readout to the group's readout slot before Run.
 
 **Initial state** labels probe-off as predominantly g or e, not a guaranteed pure state. **Length ratio** is integration length / T1; leave blank to fit it from the decay tail. Mux **Post-Analysis** chooses the radius automatically.
 
@@ -30,8 +30,8 @@ In `mux_singleshot_ge`, omission retains settings. Null `participants` leaves a 
 
 Primary preselection checks joint-fit quality for every included tone. If it is unchecked, read the **Writeback** note. Post must also have a finite condition number ≤ 10 to be preselected.
 
-Writeback proposes complete replacements of the captured library readout: Primary adds fitted g/e centers to each successful tone's classifier; Post adds centers, radius and confusion matrix. Failed tones keep their previous classifiers. If applying separately, applying Primary after Post removes radius and matrix.
+Writeback proposes the readout settings this Run used, including any frequency, gain or ADC change made in the form, for the group's readout module: Primary adds fitted g/e centers to each successful tone's classifier; Post adds centers, radius and confusion matrix. Failed tones keep the classifiers the Run used. If applying separately, applying Primary after Post removes radius and matrix.
 
-Both proposals replace `metadata.fidelity` with one entry per readout tone, in module order rather than Participants order. Each updated tone gets its Primary prepared-label assignment fidelity. Tones without a classifier update in that proposal get `null`, not their previous scores. Other captured metadata keys stay unchanged.
+Both proposals replace `metadata.fidelity` with one entry per readout tone, in module order rather than Participants order. Each updated tone gets its Primary prepared-label assignment fidelity. Tones without a classifier update in that proposal get `null`, not their previous scores. Other metadata keys stay as the Run used them.
 
 Changing readout settings does not invalidate stored classifiers automatically; run GE and Post again before trusting them. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

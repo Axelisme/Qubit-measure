@@ -18,7 +18,6 @@ from zcu_tools.gui.app.measure.artifacts import (
 
 if TYPE_CHECKING:
     from zcu_tools.experiment.artifacts import SaveReport
-    from zcu_tools.gui.app.measure.services.ports import TabSnapshot
 
 
 ArtifactStatusWire = Literal["Not saved", "Saved", "Partially saved", "Unsaved changes"]
@@ -76,9 +75,8 @@ class RawDataStateWire(BaseModel):
     """Current native raw evidence, independent of analysis artifact persistence.
 
     run_id is the fixed Run/Load metadata identity, including before saving.
-    saved is true when measurement_data is fully Saved in the owner tracker, or
-    was loaded from a file. False also covers a tab without data. It does not
-    stat files or treat saved analysis outputs as saved raw data.
+    saved is true only when measurement_data is fully Saved in the owner tracker.
+    It does not stat files or treat saved analysis outputs as saved raw data.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -86,18 +84,21 @@ class RawDataStateWire(BaseModel):
     saved: bool
 
 
-def project_raw_data_state(snapshot: TabSnapshot) -> RawDataStateWire:
-    """Project the tab's raw data without saving or inferring output success.
+def project_raw_data_state(
+    sections: tuple[ArtifactSectionSnapshot, ...], *, run_id: str | None
+) -> RawDataStateWire:
+    """Project the Run's raw status without saving or inferring output success.
 
-    run_id is the Run/Load metadata identity, not the confirmed identity from a
-    previous Save reply.
+    sections is the current artifact tracker snapshot; run_id is the Run/Load
+    metadata identity, not the confirmed identity from a previous Save reply.
     """
-    run = snapshot.run
-    has_data = run is not None and run.result is not None
-    return RawDataStateWire(
-        run_id=None if run is None else run.acquisition_run_id,
-        saved=has_data and not snapshot.has_unsaved_data,
+    saved = any(
+        artifact.ref.name == "measurement_data" and artifact.status is SaveStatus.SAVED
+        for section in sections
+        if section.section == "run"
+        for artifact in section.artifacts
     )
+    return RawDataStateWire(run_id=run_id, saved=saved)
 
 
 class SaveSnapshotWire(BaseModel):

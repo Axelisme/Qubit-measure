@@ -16,7 +16,10 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
+from zcu_tools.gui.app.measure.writeback import (
+    calibrated_module_writeback,
+    require_run_settings,
+)
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.singleshot.ge_review import ge_post_review_note
@@ -45,18 +48,14 @@ def _analyze(
 def _get_writeback_items(
     req: WritebackRequest[SingleshotGERun, SingleshotGEAnalysis],
 ) -> Sequence[WritebackItem]:
-    """Propose one readout replacement with both qubits' new classifiers.
+    """Propose the readout this Run used with both qubits' new classifiers.
 
     Nothing is proposed unless both qubits have a calibration. Other tones keep
-    their classifiers and fidelities. A poor fit deselects the proposal; a
+    the Run's classifiers and fidelities. A poor fit deselects the proposal; a
     center shift above 10% only adds a warning.
     """
-    cfg, parameters = req.run_result.cfg, req.ctx.parameters
-    if cfg is None or parameters is None:
-        return []
-    slot = "$mux.module.readout"
-    saved = parameters.library.module_spec(parameters.library_key(slot))
-    scores = saved.metadata.get("fidelity")
+    cfg, parameters = require_run_settings(req.run_result.cfg, req.ctx.parameters)
+    scores = cfg.readout.metadata.get("fidelity")
     fidelities: list[JsonValue] = (
         list(scores)
         if isinstance(scores, list) and len(scores) == len(cfg.readout.tones)
@@ -89,7 +88,7 @@ def _get_writeback_items(
     item = calibrated_module_writeback(
         parameters,
         cfg.readout,
-        target=slot,
+        target="$mux.module.readout",
         description=(
             "Qubit1 and Qubit2 single-shot centers, radii and 3×3 matrices"
             if both_circle

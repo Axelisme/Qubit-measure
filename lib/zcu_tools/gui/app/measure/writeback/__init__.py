@@ -27,7 +27,7 @@ if TYPE_CHECKING:
         WrittenItem,
     )
     from .control import WritebackControlFacet, WritebackControlPort
-    from .proposal import calibrated_module_writeback
+    from .proposal import calibrated_module_writeback, require_run_settings
     from .service import WritebackDraft, WritebackService
     from .widget import WritebackWidget
 
@@ -35,6 +35,7 @@ __all__ = [
     "ArbAssetWriteback",
     "ModuleWriteback",
     "calibrated_module_writeback",
+    "require_run_settings",
     "ParameterWriteback",
     "RecordWriteback",
     "WritebackItem",
@@ -55,6 +56,7 @@ __all__ = [
 
 _EXPORT_MODULES = {
     "calibrated_module_writeback": ".proposal",
+    "require_run_settings": ".proposal",
     "WritebackControlFacet": ".control",
     "WritebackControlPort": ".control",
     "WritebackPane": ".contracts",

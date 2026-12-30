@@ -6,13 +6,13 @@ Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資�
 
 查目的地與分組順序，讀 [Apply](#apply)。核對預檢與已確認的寫入，讀 [Captured acceptance](#captured-acceptance)。
 
-Run 擷取的參數無法支持某筆提案時，draft 不含任何提案，`unavailable_reasons` 寫明原因，分析結果照常發布。例如 Run 的 readout 設定和 library module 不同、slot 或 alias 沒有綁定、擷取的文件讀不到，或 library 是別的主版本。Adapter 拋 [`WritebackUnavailableError`](items.py) 表示這種情況，`calibrated_module_writeback` 已代為轉換。其他錯誤仍讓分析失敗。
+Run 留下的資料不足以提案時，draft 不含任何提案，`unavailable_reasons` 寫明原因，分析結果照常發布。例如存檔的 cfg 讀不回來、沒有擷取參數、slot 或 alias 沒有綁定、擷取的文件讀不到，或 library 是別的主版本。Adapter 拋 [`WritebackUnavailableError`](items.py) 表示這種情況。[`require_run_settings` 和 `calibrated_module_writeback`](proposal.py) 遇到上述情況都會拋出，adapter 不必接住。其他錯誤仍讓分析失敗。
 
 ## Complete module proposals
 
-[`calibrated_module_writeback`](proposal.py) 從 Run／Load 的只讀 capture 建立完整 `ModuleWriteback`。用當次受測 cfg 核對 capture 所指的 module，排除 metadata 和本次精確更新的欄位；例如更新 `tones.1.classifier` 仍核對該 tone 的頻率和 ADC。等值 inline 副本可匹配，也可匹配以不同 child key 表示的等值 cfg；提案保留 capture 的原 child key。
+[`calibrated_module_writeback`](proposal.py) 取 Run 實際使用的 module，只換上本次校準的欄位，建立完整 `ModuleWriteback`。例如 library 的 gain 是 0.0005、Run 用 0.2，提案就是 gain 0.2 加上新的 classifier。它不和 library 比對，差異由 **Changes from library** 列給人看。Run／Load 的只讀 capture 只用來把 slot 或 alias 解析成 library key。Run cfg 裡的波形已展開，所以提案是 inline 波形，不保留原本的 child key。
 
-`metadata.<key>` 更新單個 literal key，保留同份 capture 的其他 key；值須是有限 JSON。其餘更新透過 model field path，完成後驗整份 Spec。Builder 不讀 live library。Apply 用完整提案替換，所以被替換的舊 metadata 不會自動合併，後 Apply 的完整提案也可移除前一筆寫入的欄位。**Changes from library** 比對目前與提案的葉，含 metadata 新增和移除；布林與數字分開，含點的 key 用如 `metadata["fit.ci"]` 的表示。
+`metadata.<key>` 更新單個 literal key，保留 Run cfg 帶的其他 key；readout 若在表單轉成 inline，cfg 就不帶原 module 的 metadata；值須是有限 JSON。其餘更新透過 model field path，完成後驗整份 Spec。Builder 不讀 live library。Apply 用完整提案替換，所以被替換的舊 metadata 不會自動合併，後 Apply 的完整提案也可移除前一筆寫入的欄位。**Changes from library** 比對目前與提案的葉，含 metadata 新增和移除；布林與數字分開，含點的 key 用如 `metadata["fit.ci"]` 的表示。
 
 ## Dialog lifetime
 

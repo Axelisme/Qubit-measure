@@ -6,7 +6,10 @@ import numpy as np
 from zcu_tools.analysis.fitting.singleshot_rabi import RabiJointFitSummary
 from zcu_tools.cfg_model import CircleClassifier
 from zcu_tools.gui.app.measure.adapter import WritebackItem
-from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
+from zcu_tools.gui.app.measure.writeback import (
+    calibrated_module_writeback,
+    require_run_settings,
+)
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg, ReadoutCfg
 
@@ -16,12 +19,13 @@ def rabi_calibration_writeback(
     readout: ReadoutCfg | None,
     parameters: DocumentSetCapture | None,
 ) -> Sequence[WritebackItem]:
-    """Propose the complete fitted circle on the captured resonator readout slot.
+    """Propose the readout the Run used, with the complete fitted circle.
 
-    Fit centers/radius are raw ADC divided by readout length, without offset.
-    Invalid/nonfinite fits yield no items. A valid fit requires saved cfg and
-    capture; absent sources, multiple Mux tones or non-classifier cfg differences
-    raise ValueError. Preserve library child keys in one complete replacement.
+    The target is the resonator readout slot bound in parameters. Fit
+    centers/radius are raw ADC divided by readout length, without offset.
+    Invalid/nonfinite fits yield no items. With a valid fit, a missing readout
+    or capture, or an unbound slot, raises WritebackUnavailableError; more than
+    one Mux tone raises ValueError.
     """
     calibration_is_finite = (
         fit.backend.valid
@@ -32,8 +36,7 @@ def rabi_calibration_writeback(
     )
     if not calibration_is_finite:
         return []
-    if readout is None or parameters is None:
-        raise ValueError("Rabi writeback requires captured parameters and readout cfg")
+    readout, parameters = require_run_settings(readout, parameters)
     if isinstance(readout, PulseReadoutCfg):
         path = "classifier"
     else:

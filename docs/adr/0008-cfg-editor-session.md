@@ -10,9 +10,9 @@ Adapter 只提案，不在分析時改工作文件。GUI 和 MCP 操作同一份
 
 ## Writeback proposal 與提交
 
-Adapter 提供 parameter、module、record 或 arb asset 提案。更新既有校準時，module builder 從原 library Spec 建立完整 replacement，只改作者指定的欄位。其餘可執行內容須與 Run 的 native cfg 相符，否則拒絕；這讓校準能更新一個值而不抹掉既有 child library key 或 metadata，也不用 framework 解讀 classifier。寫 metadata 也走完整 module 提案；寫其他欄位時保留捕捉時的 metadata，由人判斷是否過時。Apply 寫草稿輸出的完整 Spec，不把目標後來變更的 metadata 合併回去。生成表單未呈現的選填硬體欄位依 Spec 初值，見 [`WritebackService.create_draft` 的建構契約](../../lib/zcu_tools/gui/app/measure/writeback/service.py)；framework 不加 provenance，也不解析各實驗的 key。比對細節見 [writeback README〈Complete module proposals〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#complete-module-proposals)。
+Adapter 提供 parameter、module、record 或 arb asset 提案。校準寫回時，module builder 取 Run 實際使用的 module 設定，換上作者指定的欄位，建立完整 replacement。不和 library 比對，也不因兩邊不同而拒絕：校準值只對量測時的設定成立，連同那份設定一起寫回才一致，差異由審查視窗列給人看。代價是 library 引用的具名波形變成 inline。Framework 不解讀 classifier。寫 metadata 也走完整 module 提案；寫其他欄位時保留 Run cfg 帶的 metadata，由人判斷是否過時。缺 cfg、擷取參數或寫回目標時不提案，分析結果保留並顯示原因。Apply 寫草稿輸出的完整 Spec，不把目標後來變更的 metadata 合併回去。生成表單未呈現的選填硬體欄位依 Spec 初值，見 [`WritebackService.create_draft` 的建構契約](../../lib/zcu_tools/gui/app/measure/writeback/service.py)；framework 不加 provenance，也不解析各實驗的 key。提案內容見 [writeback README〈Complete module proposals〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#complete-module-proposals)。
 
-**依據。** 使用者 2026-10-29 裁定採完整 Spec replacement；2026-12-05 裁定 [普通欄位寫回保留 metadata 的規則](../discussions/2026-12-05-module-metadata.md)。
+**依據。** 使用者 2026-10-29 裁定採完整 Spec replacement；2026-12-05 裁定 [普通欄位寫回保留 metadata 的規則](../discussions/2026-12-05-module-metadata.md)；2026-12-30 裁定以 Run 的設定直接寫回，取代從 library Spec 出發並核對 Run 設定的做法。舊做法在兩邊不同時讓整個分析失敗，要先改 library 再重量。使用者接受具名波形變成 inline，以及表單轉成 inline 後不保留原 metadata。
 
 Apply 使用歷史 Run／Load 來源求值，用命令當下作用中的文件組提交。Global 和 point 都可寫，不另要求選 point，也不自動建 point。Preview 不是寫入許可，不鎖定 Apply 的目的地；未開 entry 時仍可預覽，但非空 Apply 拒絕。缺歷史來源不阻擋不依賴來源的提案。詳見 [writeback README〈Apply〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#apply)的來源與位置。
 

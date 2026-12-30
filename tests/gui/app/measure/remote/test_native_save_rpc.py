@@ -310,28 +310,6 @@ def test_native_load_rpc_retains_history_on_analysis_partial_failure(
         )
 
 
-def test_loaded_data_counts_as_saved_and_does_not_block_closing(
-    tmp_path: Path, qapp: QApplication
-) -> None:
-    with native_save_rpc(tmp_path, qapp) as (session, sock):
-        session.save()
-        path = str(session.native_data_path)
-        assert call(sock, "context.snapshot", {})["ok"] is True
-        opened = call(
-            sock, "tab.open_file", {"adapter_name": "saving", "data_path": path}
-        )
-        assert opened["ok"] is True, opened
-        tab_id = opened["result"]["tab_id"]
-
-        (tab,) = call(sock, "tab.snapshot", {"tab_id": tab_id})["result"]["tabs"]
-        assert tab["raw_data"]["saved"] is True
-        # The Data tab still offers to write a copy under the current roots.
-        assert tab["artifacts"]["run"]["measurement_data"]["status"] == "Not saved"
-
-        closed = call(sock, "tab.close", {"tab_id": tab_id})
-        assert closed["ok"] is True, closed
-
-
 @pytest.mark.parametrize("unbound_capture", [False, True])
 @pytest.mark.parametrize("analysis_failure", [False, True])
 def test_native_open_file_rpc_retains_history_after_explicit_context_read(

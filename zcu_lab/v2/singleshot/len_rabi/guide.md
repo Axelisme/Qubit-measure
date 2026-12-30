@@ -22,6 +22,6 @@ Check the projected IQ histogram and fitted confusion matrix for separation. Neg
 
 ## Next step
 
-Extend the sweep if π is beyond the measured range or there is no full oscillation. A valid joint fit with finite calibration can propose a complete circle classifier on the bound readout module (on the sole tone for Mux); it does not write the drive length. The measured readout settings must match that captured module apart from its classifier.
+Extend the sweep if π is beyond the measured range or there is no full oscillation. A valid joint fit with finite calibration proposes the readout settings this Run used, with a complete circle classifier (on the sole tone for Mux), for the readout module bound at Run. It does not write the drive length.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

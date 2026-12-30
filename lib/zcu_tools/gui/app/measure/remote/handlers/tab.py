@@ -116,7 +116,9 @@ def tab_operation_state(
         **project_save_snapshot(snap.artifacts, run_id=snap.run.run_id).model_dump(
             mode="json"
         ),
-        "raw_data": project_raw_data_state(snap).model_dump(mode="json"),
+        "raw_data": project_raw_data_state(
+            snap.artifacts, run_id=snap.run.acquisition_run_id
+        ).model_dump(mode="json"),
         # Revisions distinguish replacements even when availability and source
         # path stay unchanged. Payload arrays remain with the application owner.
         "result_state": {

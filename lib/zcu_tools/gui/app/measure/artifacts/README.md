@@ -24,8 +24,6 @@ Recipe 如何固定要保存的 Run，見[保存 Run](../../../../mcp/measure/re
 
 **依據。** 使用者 2026-12-22 裁定 Save All 不重存已存的項目。原本的 `all` 含 SAVED，每按一次 Labber 就多一份 `_1.hdf5`。
 
-關分頁、關窗和 `raw_data.saved` 看 [`TabSnapshot.has_unsaved_data`](../services/ports.py)。Load 的資料已在原檔，不算未保存，關閉時不提示。它在 Data 分頁仍是 NOT SAVED，因為目前的 roots 下還沒有副本，操作者可用 Save 存一份。
-
 [`ArtifactTracker.apply_report`](tracker.py) 以最新報告取代所選產物的輸出狀態。報告給實際路徑和逐檔成敗，失敗項不保留上次成功的連結，不等於刪除舊檔；未選的產物不受影響。預覽的 reserved outputs 不表示已保存。
 
 [`ArtifactSaveCenter`](save_center.py) 只顯示 tracker 的狀態和轉交保存意圖。全部已 SAVED 時停用 Save All 和各列 Save。顯示未保存產物時，按鈕仍要求 idle、可寫與 active context；後者是 Qt 的額外門檻，並非 `SaveService` 的來源條件。保存與寫回的依賴分界見 [Measure〈Owners〉](../README.md#owners)。

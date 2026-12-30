@@ -24,7 +24,10 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
+from zcu_tools.gui.app.measure.writeback import (
+    calibrated_module_writeback,
+    require_run_settings,
+)
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.measure.mux_results import (
@@ -217,15 +220,13 @@ def _get_writeback_items(
 ) -> Sequence[WritebackItem]:
     """Propose one complete module with all successful tones' circle centers.
 
-    Use the Run/Load readout slot and captured binding, never the current Form.
-    Replace metadata.fidelity in full tone order, with None for skipped tones.
-    Failed/partial tones keep their library classifiers. Review notes from any
+    Write the readout this Run used to the slot bound in its capture, never the
+    current Form. Replace metadata.fidelity in full tone order, with None for
+    skipped tones. Failed/partial tones keep the classifiers the Run used. Review notes from any
     successful tone deselect the whole proposal for manual review. No Apply.
     """
-    snapshot = req.run_result.cfg
-    if snapshot is None or req.ctx.parameters is None:
-        return []
-    qubits = captured_qubits(req.ctx.parameters, tuple(t.name for t in snapshot.tones))
+    snapshot, parameters = require_run_settings(req.run_result.cfg, req.ctx.parameters)
+    qubits = captured_qubits(parameters, tuple(t.name for t in snapshot.tones))
     if qubits is None:
         return []
     updates: dict[str, CircleClassifier] = {}
@@ -249,7 +250,7 @@ def _get_writeback_items(
     if not updates:
         return []
     item = calibrated_module_writeback(
-        req.ctx.parameters,
+        parameters,
         snapshot.readout,
         target="$mux.module.readout",
         description="Mux single-shot ground/excited centers",
@@ -266,15 +267,13 @@ def _get_post_writeback_items(
 ) -> Sequence[WritebackItem]:
     """Propose one complete module with successful same-source Post classifiers.
 
-    Keep failed/partial classifiers unchanged. Every updated circle contains its
+    Failed/partial tones keep the classifiers the Run used. Every updated circle contains its
     primary centers and Post radius/3x3 prepared-to-measured confusion matrix.
     Replace metadata.fidelity with primary scores for updated tones and None
     for the other tones. Any review note deselects the whole proposal. No Apply.
     """
-    snapshot = req.run_result.cfg
-    if snapshot is None or req.ctx.parameters is None:
-        return []
-    qubits = captured_qubits(req.ctx.parameters, tuple(t.name for t in snapshot.tones))
+    snapshot, parameters = require_run_settings(req.run_result.cfg, req.ctx.parameters)
+    qubits = captured_qubits(parameters, tuple(t.name for t in snapshot.tones))
     if qubits is None:
         return []
     updates: dict[str, CircleClassifier] = {}
@@ -304,7 +303,7 @@ def _get_post_writeback_items(
     if not updates:
         return []
     item = calibrated_module_writeback(
-        req.ctx.parameters,
+        parameters,
         snapshot.readout,
         target="$mux.module.readout",
         description="Mux single-shot centers, radius and confusion",
