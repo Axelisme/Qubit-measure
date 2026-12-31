@@ -89,52 +89,51 @@ def _edit_cell(ui: ComponentDriver, row: int, column: int, value: str) -> None:
     ui.press_key(Qt.Key.Key_Return)
 
 
-def test_edits_redraw_and_the_draft_survives_closing_and_restart(
+def test_edits_redraw_survive_a_restart_and_start_a_design(
     host: DesignerHost,
 ) -> None:
-    designer = host.start(carrier="4000", avoid=[AvoidLine(5100, 3, 1, 1)] * 2)
+    rows = [AvoidLine(5105, 0.25, 1, 1), AvoidLine(5112.5, 1.25, 1, 1)]
+    designer = host.start(carrier="4000", beta="-7", avoid=rows)
     blank, drawn = [0, 0, 0], [3, 2, 2]
     for carrier, curves in (("", blank), ("100001", blank), ("5100", drawn)):
+        designer.enter_text("時長 (ns)", "95")
         designer.enter_text("載頻 (MHz)", carrier)
         assert [axis.visible_curves for axis in designer.plots().axes] == curves
         for button in ("新增", "設計"):
             assert designer.observe(button).enabled is (curves == drawn), carrier
 
-    designer.enter_text("時長 (ns)", "95")
-    assert designer.plots().axes[0].xlim == (0.0, 95.0)
-    for caption, value in (("β (ns)", "-7"), ("c₂", "0.25")):
-        before = designer.plots().axes
-        designer.enter_text(caption, value)
-        for old, new in zip(before, designer.plots().axes, strict=True):
-            assert old != new, caption
+    before = designer.plots().axes
+    assert before[0].xlim == (0.0, 95.0)
+    designer.enter_text("c₂", "0.25")
+    for old, new in zip(before, designer.plots().axes, strict=True):
+        assert old != new
     designer.press_key(Qt.Key.Key_Up, object_name="fast_drag.harmonics")
     assert designer.observe(object_name="fast_drag.c4").visible
 
     _edit_cell(designer, 0, 3, "2")
-    rows = [("5100", "3", "1", "2"), ("5100", "3", "1", "1")]
     assert [len(axis.annotations) for axis in designer.plots().axes[1:]] == [1, 1]
     draft = _draft(designer)
-    assert draft == ("95", "5100", "1", "0.25", "0", "0", "-7", *rows)
+    assert draft[:7] == ("95", "5100", "1", "0.25", "0", "0", "-7")
+    assert draft[7:] == (("5105", "0.25", "1", "2"), ("5112.5", "1.25", "1", "1"))
     designer.close_window()
     assert _draft(host.open()) == draft
-    assert _draft(host.start()) == draft
+    designer = host.start()
+    assert _draft(designer) == draft
 
-
-def test_design_fills_the_shape_and_warns_at_the_beta_bound(host: DesignerHost) -> None:
-    designer = host.start(
-        duration="80",
-        carrier="5100",
-        beta="7",
-        avoid=[AvoidLine(5112.5, 1.25, 1, 1), AvoidLine(5105, 0.25, 1, 2)],
-    )
     before = designer.plots()
     designer.click("設計")
     status = designer.status().text
     assert status.startswith("設計完成") and "清單外" not in status
-    assert _text(designer, "beta") != "7"
-    assert (_text(designer, "c2"), _text(designer, "c3")) != ("0", "0")
+    assert _text(designer, "beta") != "-7"
+    assert (_text(designer, "c2"), _text(designer, "c3")) != ("0.25", "0")
     assert designer.plots() != before
+    # Each field is read before the ones already broken.
+    for caption in ("β (ns)", "c₁", "時長 (ns)"):
+        designer.enter_text(caption, "abc")
+        assert designer.status().text == f"{caption} 必須是數字"
 
+
+def test_a_design_at_the_beta_bound_warns(host: DesignerHost) -> None:
     designer = host.start(
         duration="80", carrier="0", weights=["1"], avoid=[AvoidLine(-6.25, 0, 1, 2)]
     )
@@ -146,8 +145,8 @@ def test_design_fills_the_shape_and_warns_at_the_beta_bound(host: DesignerHost) 
 def test_avoid_rows_keep_valid_values_and_scroll_past_eight(host: DesignerHost) -> None:
     ui = host.start(carrier="5100", avoid=[AvoidLine(5100, 3, 1, 1)] * 8)
     for column, typed, kept in (
-        (3, "7", "2"),
         (3, "-5", "1"),
+        (3, "7", "2"),
         (0, "abc", "5100"),
         (0, "", "5100"),
         (1, "100001", "3"),
@@ -156,27 +155,19 @@ def test_avoid_rows_keep_valid_values_and_scroll_past_eight(host: DesignerHost) 
         _edit_cell(ui, 0, column, typed)
         assert _rows(ui)[0][column] == kept, typed
 
-    first, added = _rows(ui)[0], ("5100", "3", "1", "1")
+    first, added = ("5100", "1.25", "1", "2"), ("5100", "3", "1", "1")
     ui.click("新增")
     assert _rows(ui) == [first, *[added] * 7]
-    assert len(ui.plots().axes[1].annotations) == 9
+    assert len(ui.plots().axes[1].annotations) == 8
     ui.click_table_cell(7, 0, object_name=_TABLE)
     ui.press_key(Qt.Key.Key_Down, object_name=_TABLE)
     assert _rows(ui) == [added] * 8, "The ninth row scrolls the first one away"
     ui.click("刪除選取列")
     assert _rows(ui) == [first, *[added] * 7]
-    assert len(ui.plots().axes[1].annotations) == 8
+    assert len(ui.plots().axes[1].annotations) == 7
 
 
-def test_a_field_that_is_not_a_number_is_named(host: DesignerHost) -> None:
-    designer = host.start(carrier="5100")
-    # Each field is read before the ones already broken.
-    for caption in ("β (ns)", "c₁", "時長 (ns)"):
-        designer.enter_text(caption, "abc")
-        assert designer.status().text == f"{caption} 必須是數字"
-
-
-def test_a_design_is_saved_to_the_open_entry_and_loaded_without_writing(
+def test_an_entry_keeps_every_saved_design_and_registered_waveform(
     host: DesignerHost,
 ) -> None:
     designer = host.start(
@@ -186,7 +177,11 @@ def test_a_design_is_saved_to_the_open_entry_and_loaded_without_writing(
         beta="-2.5",
         avoid=[AvoidLine(4712.5, 2.5, 1, 2)],
     )
-    assert not designer.observe("存設計檔…").enabled
+
+    def writable() -> set[bool]:
+        return {designer.observe(b).enabled for b in ("存設計檔…", "註冊波形")}
+
+    assert writable() == {False}
     foreign = host.new_entry("other")
     designer.click("存設計檔…")
     directory = host.new_entry("current")
@@ -195,12 +190,28 @@ def test_a_design_is_saved_to_the_open_entry_and_loaded_without_writing(
     path = directory / "fast_drag_80p13ns_4772p093MHz.json"
     assert path.name in designer.status().text
 
-    designer.enter_text("載頻 (MHz)", "5100")
+    assets = host.controller.arb_waveforms
+    waveforms = []
+    for beta, name in (("-2.5", "my_pulse"), ("-7", "my_pulse_2")):
+        designer.enter_text("β (ns)", beta)
+        designer.click("註冊波形")
+        prompt = designer.dialog("註冊波形")
+        assert prompt.focused_input().text == path.stem
+        prompt.type_text("my_pulse")  # Replaces the selected suggestion.
+        prompt.click("OK")
+        assert name in designer.status().text
+        waveforms.append(assets.load_data(name))
+    first, second = waveforms
+    assert first.recipe is not None and first.recipe.segments[0].formula
+    assert (first.qdata != second.qdata).any()
+    assert (assets.load_data("my_pulse").qdata == first.qdata).all()
+    assert set(assets.list_data_keys()) == {"my_pulse", "my_pulse_2"}
+
     designer.click_table_cell(0, 0, object_name=_TABLE)
     designer.click("刪除選取列")
     edited = _draft(designer)
     host.controller.control_identity.connect("remote", "remote", "owner")
-    assert not designer.observe("存設計檔…").enabled
+    assert writable() == {False} and designer.observe("設計").enabled
     files = (host.cache, path)
     before = [file.read_bytes() for file in files]
     designer.choose_file("載入設計檔…", foreign / path.name, chooser_title="載入設計檔")
@@ -211,34 +222,3 @@ def test_a_design_is_saved_to_the_open_entry_and_loaded_without_writing(
     assert designer.plots().axes[0].xlim == (0.0, 80.13)
     assert [file.read_bytes() for file in files] == before
     assert list(directory.iterdir()) == [path]
-
-
-def test_registering_a_waveform_never_replaces_one(host: DesignerHost) -> None:
-    def register() -> None:
-        designer.click("註冊波形")
-        prompt = designer.dialog("註冊波形")
-        assert prompt.focused_input().text == "fast_drag_80p13ns_4772p093MHz"
-        prompt.type_text(name)  # Replaces the selected suggestion.
-        prompt.click("OK")
-
-    name = "my_pulse"
-    assets = host.controller.arb_waveforms
-    identity = host.controller.control_identity
-    designer = host.start(duration="80.13", carrier="4772.093", beta="7")
-    assert not designer.observe("註冊波形").enabled
-    host.new_entry("current")
-    identity.connect("remote", "remote", "owner")
-    assert not designer.observe("註冊波形").enabled
-    assert designer.observe("設計").enabled
-    identity.reclaim_local()
-
-    register()
-    assert name in designer.status().text
-    first = assets.load_data(name)
-    assert first.recipe is not None and first.recipe.segments[0].formula
-    designer.enter_text("β (ns)", "-7")
-    register()
-    assert f"{name}_2" in designer.status().text
-    assert set(assets.list_data_keys()) == {name, f"{name}_2"}
-    assert (assets.load_data(name).qdata == first.qdata).all()
-    assert (assets.load_data(f"{name}_2").qdata != first.qdata).any()

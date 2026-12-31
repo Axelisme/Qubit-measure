@@ -89,8 +89,10 @@ def test_remote_leaves_the_predictor_viewable_and_the_draft_intact(
         indicator()
 
 
-def test_open_plot_editors_and_save_dialogs_refuse_remote(
-    predictor_ui: tuple[ComponentDriver, socket.socket], qapp: QApplication
+def test_plot_editors_and_exports_hold_control_only_while_open(
+    predictor_ui: tuple[ComponentDriver, socket.socket],
+    qapp: QApplication,
+    tmp_path: Path,
 ) -> None:
     main, client = predictor_ui
     predictor = _open(main)
@@ -109,16 +111,6 @@ def test_open_plot_editors_and_save_dialogs_refuse_remote(
             partial(predictor.click, button),
             [(QFileDialog, lambda picker: refuse(ComponentDriver(picker)))],
         )
-    assert call(client, "control.connect", {"label": "agent"})["ok"]
-
-
-def test_a_failed_plot_export_says_why_and_does_not_hold_control(
-    predictor_ui: tuple[ComponentDriver, socket.socket],
-    qapp: QApplication,
-    tmp_path: Path,
-) -> None:
-    main, client = predictor_ui
-    predictor = _open(main)
 
     def save_as(name: str, picker: QFileDialog) -> None:
         chooser = ComponentDriver(picker)

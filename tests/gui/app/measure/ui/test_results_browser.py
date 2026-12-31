@@ -121,10 +121,11 @@ def host(qapp: QApplication, tmp_path: Path) -> Iterator[BrowserHost]:
 @pytest.fixture
 def browser(host: BrowserHost) -> BrowserHost:
     """Three runs. Entries alpha and beta share a run name, point and experiment."""
-    several = {f"plot-{i}.png": png("cyan" if i % 2 else "yellow") for i in range(8)}
+    yellow, cyan = png("yellow"), png("cyan")
+    several = {f"plot-{i}.png": cyan if i % 2 else yellow for i in range(8)}
     for entry, point, name, day, saved in (
         ("alpha", "p1", _FIRST, 21, several),
-        ("alpha", "p2", _SECOND, 22, {"plot-0.png": png("yellow")}),
+        ("alpha", "p2", _SECOND, 22, {"plot-0.png": yellow}),
         ("beta", "p1", _FIRST, 23, several),
     ):
         # Just past midnight here, and the day before as the file records it.
@@ -322,10 +323,11 @@ def test_a_run_without_figures_is_reached_from_the_tree(host: BrowserHost) -> No
 def test_only_figures_on_screen_are_decoded(
     host: BrowserHost, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    red = png("red")
     for number in range(40):
         saved = host.root / f"Database/many/runs/run-{number:06d}/figures/plot.png"
         saved.parent.mkdir(parents=True)
-        saved.write_bytes(png("red"))
+        saved.write_bytes(red)
     reads: list[str] = []
     original = ResultsIndex.read_figure
 
