@@ -41,13 +41,10 @@ def named_dialog_host(
     """Start a real Measure window and loopback owner without hardware or solvers."""
     from qtpy.QtCore import QCoreApplication, QEvent
     from zcu_tools.gui.app.measure.controller import Controller
-    from zcu_tools.gui.app.measure.registry import Registry
     from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapter
-    from zcu_tools.gui.app.measure.state import State
     from zcu_tools.gui.app.measure.ui.main_window import MainWindow
-    from zcu_tools.gui.event_bus import BaseEventBus
-    from zcu_tools.gui.session.types import SessionEnv
 
+    from tests.gui.app.measure._offline_app import offline_controller
     from tests.gui.session.ui._predictor_support import SyntheticCurves
 
     monkeypatch.chdir(tmp_path)
@@ -56,13 +53,7 @@ def named_dialog_host(
     monkeypatch.setattr(
         Controller, "predictor_control", property(lambda _: SyntheticCurves())
     )
-    controller = Controller(
-        State(SessionEnv(parameters=None, soc=None, soccfg=None)),
-        Registry(),
-        None,
-        BaseEventBus(),
-        project_root=str(tmp_path),
-    )
+    controller = offline_controller(tmp_path)
     window = MainWindow(controller, templates=lambda: {})
     controller.add_view(window)
     remote = RemoteControlAdapter(

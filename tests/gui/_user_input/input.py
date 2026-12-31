@@ -8,7 +8,6 @@ from PyQt6.QtGui import QCursor, QKeyEvent, QMouseEvent, QWheelEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
-    QSplitter,
     QStyle,
     QStyleOptionComboBox,
     QWidget,
@@ -333,56 +332,4 @@ def choose_option(widget: QComboBox, value: str) -> None:
         popup = QApplication.activePopupWidget()
         if popup is not None:
             key_click(popup, Qt.Key.Key_Escape)
-    QApplication.processEvents()
-
-
-def drag_splitter(splitter: QSplitter, delta: int) -> None:
-    """Drag the first splitter handle by delta logical pixels along its axis.
-
-    A missing handle raises ValueError. Unusable handles or clipped endpoints
-    are no-ops; the splitter must already have the requested widget type."""
-    handle = splitter.handle(1)
-    if handle is None:
-        raise ValueError("Splitter has no handle")
-    if not can_interact(handle):
-        return
-    start = handle.rect().center()
-    end = start + (
-        QPoint(delta, 0)
-        if splitter.orientation() == Qt.Orientation.Horizontal
-        else QPoint(0, delta)
-    )
-    if not splitter.rect().contains(handle.mapTo(splitter, end)):
-        return
-    for kind, point, button, buttons in (
-        (
-            QEvent.Type.MouseButtonPress,
-            start,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.LeftButton,
-        ),
-        (
-            QEvent.Type.MouseMove,
-            end,
-            Qt.MouseButton.NoButton,
-            Qt.MouseButton.LeftButton,
-        ),
-        (
-            QEvent.Type.MouseButtonRelease,
-            end,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.NoButton,
-        ),
-    ):
-        QApplication.sendEvent(
-            handle,
-            QMouseEvent(
-                kind,
-                QPointF(point),
-                QPointF(handle.mapToGlobal(point)),
-                button,
-                buttons,
-                Qt.KeyboardModifier.NoModifier,
-            ),
-        )
     QApplication.processEvents()

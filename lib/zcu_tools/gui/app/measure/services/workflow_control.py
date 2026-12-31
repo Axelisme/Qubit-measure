@@ -45,9 +45,8 @@ class WorkflowTabSnapshot:
 
     status is WorkflowController.status, None until acceptance. busy includes pending owner
     delivery and Ask lease ownership. error is the last producer failure text,
-    or None when no failure was delivered. pending_question is the detached
-    answerable Ask envelope, or None outside a delivered unanswered Ask.
-    last_exchange retains the latest per-run question and accepted answer facts.
+    or None when no failure was delivered. last_exchange is this run's latest
+    question with its accepted answer and state, or None before an Ask.
     """
 
     tab_id: str
@@ -57,8 +56,15 @@ class WorkflowTabSnapshot:
     status: RunStatus | None
     busy: bool
     error: str | None
-    pending_question: PendingQuestion | None = None
     last_exchange: QuestionExchange | None = None
+
+    @property
+    def pending_question(self) -> PendingQuestion | None:
+        """The question that can be answered now, or None."""
+        exchange = self.last_exchange
+        if exchange is None or exchange.state != "waiting":
+            return None
+        return exchange.question
 
 
 @dataclass(frozen=True)
@@ -206,9 +212,6 @@ class WorkflowControlFacet:
                 tab.run.status(),
                 tab.busy,
                 tab.error,
-                None
-                if tab.run.run_id is None
-                else tab.run.pending_question(tab.run.run_id),
                 tab.run.last_exchange,
             )
             for key, tab in self._tabs.items()
@@ -263,9 +266,8 @@ class WorkflowControlFacet:
         are renderer-local errors that block submission. A busy tab raises
         InvalidRunState; any other start_admission denial raises GuardError with
         the same reason and message. Form errors come before no_soc, as in Run.
-        before_submit runs once these checks pass, before the hardware gate; if
-        it raises, nothing starts.
-        The session hardware gate arbitrates experiments and every workflow tab.
+        The session hardware gate then arbitrates experiments and every workflow
+        tab. before_submit runs after these checks; if it raises, nothing starts.
         Native/source/admission failures propagate without accepting draft bases.
         """
         return self._tabs[tab_id].start(
@@ -274,15 +276,11 @@ class WorkflowControlFacet:
             before_submit=before_submit,
         )
 
-    def status(self, run_id: str) -> RunStatus | None:
-        """Read WorkflowController.status; None means still pending acceptance."""
-        return self._run_tab(run_id).run.status()
-
     def cancel(
         self, run_id: str, scope: str = "workflow", *, expected: int | None = None
     ) -> CancelResult:
         """Match one scope in the explicit native run, acknowledging without drain."""
-        result = self._run_tab(run_id).run.cancel(run_id, scope, expected=expected)
+        result = self._run_tab(run_id).run.cancel(scope, expected=expected)
         self._notify()
         return result
 
@@ -292,7 +290,7 @@ class WorkflowControlFacet:
         Control I/O failure ends as failed teardown, not cancellation. The original
         error propagates; worker drain runs author cleanup before terminal delivery.
         """
-        result = self._run_tab(run_id).run.stop(run_id)
+        result = self._run_tab(run_id).run.stop()
         self._notify()
         return result
 
@@ -355,10 +353,6 @@ class WorkflowControlFacet:
         self._tabs[tab_id].discard_tunables()
         self._notify()
 
-    def tunables(self, run_id: str) -> TunablesSnapshot:
-        """Read detached native values and revision after acceptance."""
-        return self._run_tab(run_id).tunables(run_id)
-
     def apply_tunables(
         self,
         run_id: str,
@@ -376,7 +370,6 @@ class WorkflowControlFacet:
         """
         try:
             return self._run_tab(run_id).run.apply_tunables(
-                run_id,
                 batch,
                 actor=actor,
                 local_errors=local_errors,
@@ -387,7 +380,7 @@ class WorkflowControlFacet:
 
     def records(self, run_id: str, *, since: int = 0) -> tuple[CommittedRecord, ...]:
         """Read committed summaries strictly after since; never scan saved files."""
-        return self._run_tab(run_id).records(run_id, since)
+        return self._run_tab(run_id).run.records(since)
 
     def set_plot_host(self, tab_id: str, host: PlotHost) -> None:
         """Attach a driving PlotHost while idle; caller retains it through delivery."""
@@ -399,26 +392,21 @@ class WorkflowControlFacet:
 
     def figures(self, run_id: str) -> tuple[str, ...]:
         """Read retained names for an accepted run; no rendering or hardware I/O."""
-        tab = self._run_tab(run_id)
-        tab.tunables(run_id)
-        return () if tab.plots is None else tuple(tab.plots.figures())
+        plots = self._run_plots(run_id)
+        return () if plots is None else tuple(plots.figures())
 
     def figure_png(self, run_id: str, name: str) -> bytes:
         """Render a named retained figure on owner; unknown name raises KeyError."""
-        tab = self._run_tab(run_id)
-        tab.tunables(run_id)
-        if tab.plots is None:
+        plots = self._run_plots(run_id)
+        if plots is None:
             raise RuntimeError("Run plots have been released")
-        return render_figure_reading_png(tab.plots.figures()[name])
+        return render_figure_reading_png(plots.figures()[name])
 
-    def pending_question(self, run_id: str) -> PendingQuestion | None:
-        """Read a detached question/type/schema envelope, or None outside Ask.
-
-        The original worker remains pending while the question is answerable.
-        Reads do not consume it, execute author code or change selection. Stale
-        run targets raise RunMismatch.
-        """
-        return self._run_tab(run_id).run.pending_question(run_id)
+    def _run_plots(self, run_id: str) -> WorkflowPlots | None:
+        tab = self._run_tab(run_id)
+        if tab.run.status() is None:
+            raise RuntimeError("Figures require native acceptance")
+        return tab.plots
 
     def answer(
         self, run_id: str, answer: Answer | JsonValue, *, request_id: str
@@ -432,6 +420,6 @@ class WorkflowControlFacet:
         Start, not terminal completion. Author code stays on its original worker;
         no new Execute or Runner continuation follows.
         """
-        result = self._run_tab(run_id).run.answer(run_id, answer, request_id=request_id)
+        result = self._run_tab(run_id).run.answer(answer, request_id=request_id)
         self._notify()
         return result

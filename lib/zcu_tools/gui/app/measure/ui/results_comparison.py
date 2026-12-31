@@ -24,7 +24,7 @@ from zcu_tools.gui.app.measure.services.results_index import ResultRun, ResultsI
 from zcu_tools.gui.local_time import local_time
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
-from .results_gallery import ResultImage
+from .results_gallery import ResultImage, read_raster
 
 
 class _RunHeader(QLabel):
@@ -114,7 +114,7 @@ class ResultsComparison(QWidget):
         self._table.setColumnCount(len(table.columns))
         self._table.setHorizontalHeaderLabels(table.columns)
         for row, values in enumerate(table.rows):
-            for column, value in enumerate(values.cells):
+            for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setToolTip(value)
                 self._table.setItem(row, column, item)
@@ -164,7 +164,7 @@ class ResultsComparison(QWidget):
                 cell: QWidget
                 if filename in paths:
                     try:
-                        image = ResultImage(self._index.read_figure(run.key, filename))
+                        image = ResultImage(read_raster(self._index, run.key, filename))
                     except (OSError, ValueError, KeyError) as error:
                         cell = QLabel(f"{filename}: {error}")
                     else:

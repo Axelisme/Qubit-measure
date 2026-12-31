@@ -35,6 +35,6 @@ App owner 借用 executor 和 owner scheduler 交付每個 entry，沿用 [ADR-0
 
 正式配對以 main `1ae244996` 為基線，同一合成工作區、同一 CPU slot 各三次。23 個 entry、5,948 筆 run 中，98 筆沒有 HDF5，1,661 筆在 legacy entry。無 UI 掃描中位數由 17.865 降至 8.186 秒，為基線 45.82%；開窗到首次 Paint 由 16.519 秒降至 0.040 秒。Designer 代裁以無 UI 完整掃描判 50% 門檻，以 offscreen Qt 的首次 Paint 判 2 秒門檻，不把它當實體螢幕延遲。開窗當次掃描、畫面渲染與縮圖同跑，掃描耗時為基線的 53.64%，只記錄。
 
-以下兩個測試驗行為，不重現效能數字。取消接縫用[大 entry 的讀取阻塞案例](../../tests/gui/app/measure/services/test_results_index_shutdown.py)檢查不再掃後續 run，不按秒數斷言。[合成元件情境](../../tests/gui/app/measure/ui/test_results_browser_progress.py)核對頁面逐批進展及主窗關閉。
+以下兩個測試驗行為，不重現效能數字。取消接縫用[關閉應用時停止掃描的案例](../../tests/gui/app/measure/services/test_results_index.py)檢查不再掃後續 run，不按秒數斷言。[視窗案例](../../tests/gui/app/measure/ui/test_results_browser.py)核對頁面逐批進展。
 
 合成工作區無法代表實驗室的檔案系統速度、HDF5 內容或圖檔大小。實驗室前後對照由使用者安排。原始工作檔未入庫。

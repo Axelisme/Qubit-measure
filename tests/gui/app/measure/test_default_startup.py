@@ -15,7 +15,7 @@ from tests.gui.app.measure._history_form_support import history_controller
 from tests.gui.app.measure._load_support import write_native_file
 from tests.gui.app.measure._startup_support import run_script, write_script
 from tests.gui.app.measure._synthetic import SampleAdapter
-from tests.gui.app.measure._workflow_ask import AskAuthor
+from tests.gui.app.measure._workflow_ask import asking
 from tests.program._profiles import load_soccfg
 
 
@@ -235,7 +235,7 @@ def test_workflow_drafts_survive_a_restart_behind_the_experiment_tabs(
     behavior, assembly, ctrl, window, _probe = startup_app
     window.show()
     control = ctrl.workflow_control()
-    control.configure((AskAuthor().attachment(),))
+    control.configure((asking(),))
 
     def saved_workflow(name: str, **removed: int) -> dict[str, str]:
         plan = {"value": {"expr": "unfinished +"}, **removed}

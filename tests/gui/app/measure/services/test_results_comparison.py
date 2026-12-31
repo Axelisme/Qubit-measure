@@ -1,164 +1,85 @@
-"""Saved summaries project as neutral JSON, independent of experiment names."""
+"""Saved summaries become one table, whatever experiment saved them."""
 
-import json
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from zcu_tools.gui.app.measure.services.results_comparison import build_comparison
-from zcu_tools.gui.app.measure.services.results_index import ResultsIndex
+from zcu_tools.datafile import JsonObject
+from zcu_tools.gui.app.measure.services.results_comparison import (
+    ComparisonTable,
+    build_comparison,
+)
+from zcu_tools.gui.app.measure.services.results_index import scan_results
 
-from tests.gui.app.measure._comparison_support import saved_run
+from tests.gui.app.measure._saved_runs import save_run
+
+_IDENTITY = ("entry", "point", "experiment", "time")
 
 
-@pytest.mark.parametrize("experiment", ["retired/custom", "mux/t2ramsey", "t1"])
-def test_summary_paths_union_follows_pin_and_json_order(
-    tmp_path: Path, experiment: str
-) -> None:
-    first = saved_run(
+def _compare(root: Path, *names: str) -> ComparisonTable:
+    return build_comparison(scan_results(root), tuple(f"e/{name}" for name in names))
+
+
+def test_columns_join_every_summary_in_pin_order(tmp_path: Path) -> None:
+    save_run(
         tmp_path,
+        "e",
         "first",
-        experiment,
-        {"unknown": 12.5, "fit_quality": {"nested": {"r2": 0.03}}, "zero": 0},
+        experiment="retired/custom",
+        summary={"unknown": 12.5, "fit": {"nested": {"r2": 0.03}}, "zero": 0},
     )
-    second = saved_run(
-        tmp_path, "second", "arbitrary/name", {"zero": False, "later": "saved"}
+    save_run(
+        tmp_path, "e", "second", point=None, summary={"zero": False, "later": "saved"}
     )
-    index = ResultsIndex(tmp_path, (first, second), database_root=tmp_path / "Database")
-    table = build_comparison(index, (first.key, second.key))
-    assert table.columns == (
-        "entry",
-        "point",
-        "experiment",
-        "time",
-        "unknown",
-        "fit_quality.nested.r2",
-        "zero",
-        "later",
-    )
-    assert table.rows[0].cells == (
-        "sample",
-        "first",
-        experiment,
-        "—",
-        "12.5",
-        "0.03",
-        "0",
-        "—",
-    )
-    assert table.rows[1].cells == (
-        "sample",
-        "second",
-        "arbitrary/name",
-        "—",
-        "—",
-        "—",
-        "false",
-        "saved",
-    )
-    reversed_table = build_comparison(index, (second.key, first.key))
-    assert reversed_table.columns[4:] == (
-        "zero",
-        "later",
-        "unknown",
-        "fit_quality.nested.r2",
-    )
-    assert tuple(row.run_key for row in reversed_table.rows) == (second.key, first.key)
-
-
-def test_object_lists_union_leaf_paths_and_use_indices_not_labels(
-    tmp_path: Path,
-) -> None:
-    run = saved_run(
-        tmp_path,
-        "lists",
-        "unknown/object-list",
-        {
-            "items": [
-                {"name": "Q5", "value": 2.5, "nested": {"enabled": True}},
-                {"label": "Q9", "nested": {"extra": "saved"}},
-                {},
-            ],
-            "scalars": [1, "two", None, False],
-            "mixed": [{"value": 3}, 4],
-            "empty_list": [],
-            "empty_object": {},
-            "null_value": None,
-        },
-    )
-    index = ResultsIndex(tmp_path, (run,), database_root=tmp_path / "Database")
-    table = build_comparison(index, (run.key,))
-    assert table.columns[4:] == (
-        "items.name",
-        "items.value",
-        "items.nested.enabled",
-        "items.label",
-        "items.nested.extra",
-        "scalars",
-        "mixed",
-        "empty_list",
-        "null_value",
-    )
-    assert table.rows[0].cells[4:] == (
-        "0: Q5\n1: —\n2: —",
-        "0: 2.5\n1: —\n2: —",
-        "0: true\n1: —\n2: —",
-        "0: —\n1: Q9\n2: —",
-        "0: —\n1: saved\n2: —",
-        '[1, "two", null, false]',
-        '[{"value": 3}, 4]',
-        "[]",
-        "null",
-    )
-
-
-def test_analysis_members_merge_without_parameters_and_isolate_bad_json(
-    tmp_path: Path,
-) -> None:
-    run = saved_run(tmp_path, "members", None, {"entry": "saved entry", "value": 1})
-    (first,) = run.analysis_paths
-    first.write_text(
-        json.dumps(
-            {
-                "summary": {"entry": "saved entry", "value": 1},
-                "parameters": {"hidden_parameter": 999},
-            }
-        ),
-        encoding="utf-8",
-    )
-    second = first.with_name("second.json")
-    second.write_text(
-        json.dumps({"summary": {"value": 2, "later": None}}), encoding="utf-8"
-    )
-    broken = first.with_name("broken.json")
-    broken.write_text("broken JSON", encoding="utf-8")
-    run = replace(run, analysis_paths=(first, second, broken))
-    index = ResultsIndex(tmp_path, (run,), database_root=tmp_path / "Database")
+    (tmp_path / "Database/e/runs/bare").mkdir()
+    table = _compare(tmp_path, "first", "second", "bare")
+    assert table.columns == (*_IDENTITY, "unknown", "fit.nested.r2", "zero", "later")
+    assert [row[:3] + row[4:] for row in table.rows] == [
+        ("e", "p1", "retired/custom", "12.5", "0.03", "0", "—"),
+        ("e", "—", "mux/readout", "—", "—", "false", "saved"),
+        ("e", "—", "—", "—", "—", "—", "—"),
+    ]
+    assert table.rows[2][3] == "—" != table.rows[0][3]
+    swapped = _compare(tmp_path, "second", "first")
+    assert swapped.columns[4:] == ("zero", "later", "unknown", "fit.nested.r2")
+    assert swapped.rows[0][1] == "—"
+    assert _compare(tmp_path) == ComparisonTable(_IDENTITY, ())
     with pytest.raises(KeyError):
-        build_comparison(index, ("missing",))
-    table = build_comparison(index, (run.key,))
-    assert table.columns == (
-        "entry",
-        "point",
-        "experiment",
-        "time",
-        "entry",
-        "value",
-        "later",
-    )
-    assert table.rows[0].cells == (
-        "sample",
-        "members",
-        "—",
-        "—",
-        "analysis.json: saved entry",
+        _compare(tmp_path, "missing")
+
+
+@pytest.mark.parametrize(
+    ("value", "cells"),
+    [
+        (
+            [{"a": "Q5", "b": {"c": True}}, {}],
+            {".a": "0: Q5\n1: —", ".b.c": "0: true\n1: —"},
+        ),
+        ([1, "two", None], {"": '[1, "two", null]'}),
+        ([{"a": 3}, 4], {"": '[{"a": 3}, 4]'}),
+        ([], {"": "[]"}),
+        ({}, {}),
+        (None, {"": "null"}),
+    ],
+)
+def test_nested_values_become_readable_cells(
+    tmp_path: Path, value: JsonObject, cells: dict[str, str]
+) -> None:
+    save_run(tmp_path, "e", "run", summary={"x": value})
+    table = _compare(tmp_path, "run")
+    assert dict(zip(table.columns[4:], table.rows[0][4:], strict=True)) == {
+        f"x{path}": cell for path, cell in cells.items()
+    }
+
+
+def test_several_analysis_files_share_cells_and_a_broken_one_is_skipped(
+    tmp_path: Path,
+) -> None:
+    analysis = save_run(tmp_path, "e", "run", summary={"value": 1}) / "analysis"
+    (analysis / "second.json").write_text('{"summary": {"value": 2, "later": null}}')
+    (analysis / "broken.json").write_text("{")
+    table = _compare(tmp_path, "run")
+    assert table.columns == (*_IDENTITY, "value", "later")
+    assert table.rows[0][4:] == (
         "analysis.json: 1\nsecond.json: 2",
         "second.json: null",
     )
-    assert build_comparison(index, ()).columns == (
-        "entry",
-        "point",
-        "experiment",
-        "time",
-    )
-    assert build_comparison(index, ()).rows == ()

@@ -44,7 +44,6 @@ from zcu_tools.resources.fast_drag_design_file import (
     default_fast_drag_name,
     load_fast_drag_design_file,
     save_fast_drag_design_file,
-    unique_fast_drag_name,
 )
 from zcu_tools.resources.waveform_assets import (
     fast_drag_formula_recipe,
@@ -57,6 +56,13 @@ if TYPE_CHECKING:
     from zcu_tools.gui.session.arb_waveform import ArbWaveformPort
 
 _SUBSCRIPTS = "₁₂₃₄₅₆₇"
+
+
+def _number(caption: str, field: QLineEdit) -> float:
+    try:
+        return float(field.text())
+    except ValueError:
+        raise ValueError(f"{caption} 必須是數字") from None
 
 
 class _DesignerSnapshot(BaseModel):
@@ -247,7 +253,6 @@ class FastDragDesigner(QDialog):
             )
             name = register_fast_drag_asset(
                 base_name.strip(),
-                self._arb_waveforms.list_data_keys(),
                 create=lambda key: self._arb_waveforms.set_formula(
                     key, recipe, overwrite=False
                 ),
@@ -284,19 +289,11 @@ class FastDragDesigner(QDialog):
                     created_at=datetime.now(timezone.utc).isoformat()
                 ),
             )
-            base_name = default_fast_drag_name(request.duration_ns, request.carrier_mhz)
-            occupied = {path.stem for path in directory.glob("*.json")}
-            while True:
-                name = unique_fast_drag_name(base_name, occupied)
-                path = directory / f"{name}.json"
-                try:
-                    save_fast_drag_design_file(path, record)
-                except FileExistsError:
-                    if not (path.exists() or path.is_symlink()):
-                        raise
-                    occupied.add(name)
-                else:
-                    break
+            path = save_fast_drag_design_file(
+                directory,
+                default_fast_drag_name(request.duration_ns, request.carrier_mhz),
+                record,
+            )
         except (ValueError, OSError) as exc:
             self._status.showMessage(str(exc))
             return
@@ -360,7 +357,7 @@ class FastDragDesigner(QDialog):
         if carrier is None:
             raise ValueError(f"請輸入載頻 (0–{MAX_FREQUENCY_MHZ} MHz)")
         return DesignRequest(
-            float(self._duration.text()),
+            _number("時長 (ns)", self._duration),
             carrier,
             self._harmonics.value(),
             self._avoid.lines(),
@@ -369,10 +366,12 @@ class FastDragDesigner(QDialog):
     def _shape(self) -> FastDragShape:
         return FastDragShape(
             tuple(
-                float(field.text())
-                for field in self._weights[: self._harmonics.value()]
+                _number(f"c{subscript}", field)
+                for subscript, field in zip(
+                    _SUBSCRIPTS[: self._harmonics.value()], self._weights, strict=False
+                )
             ),
-            beta_ns=float(self._beta.text()),
+            beta_ns=_number("β (ns)", self._beta),
         )
 
     def _fill_shape(self, shape: FastDragShape) -> None:

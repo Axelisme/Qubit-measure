@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QPoint, QSize, Qt
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QAbstractScrollArea,
     QApplication,
     QCalendarWidget,
@@ -19,7 +20,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QSplitter,
     QStyle,
     QStyleOptionButton,
     QTableView,
@@ -266,15 +266,16 @@ class ComponentDriver:
                     matches.append((listing, item))
         return unique(text, matches, [i.text() for _, i in matches])
 
-    def _table_view(self, object_name: str) -> QTableView:
+    def item_view(self, object_name: str) -> QAbstractItemView:
+        """Find a table, tree or list; other widgets raise TypeError."""
         table = self._find(None, object_name)
-        if not isinstance(table, QTableView):
-            raise TypeError(f"{object_name!r} is not a QTableView")
+        if not isinstance(table, QAbstractItemView):
+            raise TypeError(f"{object_name!r} is not an item view")
         return table
 
     def table_rows(self, *, object_name: str) -> tuple[TableRowObservation, ...]:
-        """Observe rows intersecting the named QTableView viewport."""
-        table = self._table_view(object_name)
+        """Observe rows intersecting the named table or list viewport."""
+        table = self.item_view(object_name)
         return collections.table_rows(table) if on_screen(table) else ()
 
     def click_table_cell(
@@ -286,7 +287,7 @@ class ComponentDriver:
         are not driven. Double click sends the native edit gesture.
         """
         collections.click_table_cell(
-            self._table_view(object_name), row, column, double_click=double_click
+            self.item_view(object_name), row, column, double_click=double_click
         )
 
     def select_table_row(
@@ -304,18 +305,6 @@ class ComponentDriver:
         if not can_interact(table):
             return
         collections.select_table_row(table, text, double_click=double_click)
-
-    def drag_column(self, column: int, delta: int, *, object_name: str) -> None:
-        """Drag a visible table/tree header's right boundary by delta pixels.
-
-        column is a zero-based logical column. Hidden, disabled or clipped
-        boundaries are not driven. A non-table selector raises TypeError;
-        out-of-range columns raise IndexError. Resize mode is left unchanged.
-        """
-        table = self._find(None, object_name)
-        if not isinstance(table, (QTableWidget, QTreeWidget)):
-            raise TypeError(f"{object_name!r} is not a table or tree")
-        collections.drag_column(table, column, delta)
 
     def edit_table_value(
         self, current: str, value: str, *, object_name: str, column: str
@@ -455,17 +444,6 @@ class ComponentDriver:
                 mouse_double_click(widget, point)
             else:
                 mouse_click(widget, point)
-
-    def drag_splitter(self, delta: int, *, object_name: str) -> None:
-        """Drag the first visible splitter handle by delta pixels along its axis.
-
-        The splitter must have two or more children. Hidden/disabled handles and
-        clipped drag endpoints are not driven. Non-splitters raise TypeError.
-        """
-        splitter = self._find(None, object_name)
-        if not isinstance(splitter, QSplitter):
-            raise TypeError(f"{object_name!r} is not a splitter")
-        input.drag_splitter(splitter, delta)
 
     def expand_section(self, object_name: str) -> None:
         """Click a visible folded section title; leave an expanded title open.

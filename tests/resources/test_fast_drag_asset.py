@@ -23,9 +23,8 @@ from zcu_tools.resources.waveform_assets import (
 from tests.program._profiles import load_soccfg
 
 
-@pytest.mark.parametrize("late_collision", [False, True], ids=["known", "late"])
 def test_formula_registration_preserves_an_occupied_key_and_retries(
-    tmp_path: Path, late_collision: bool
+    tmp_path: Path,
 ) -> None:
     repository = ArbWaveformDatabase(tmp_path)
     duration_ns = 8.0
@@ -37,13 +36,9 @@ def test_formula_registration_preserves_an_occupied_key_and_retries(
         duration_ns=duration_ns, i_weights=(2.0,), beta_ns=-4.0
     )
 
-    occupied = repository.list()
     repository.create_from_formula(base_key, first, overwrite=False)
-    if not late_collision:
-        occupied = repository.list()
     key = register_fast_drag_asset(
         base_key,
-        occupied,
         create=lambda name: repository.create_from_formula(
             name, second, overwrite=False
         ),

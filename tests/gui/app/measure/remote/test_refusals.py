@@ -128,7 +128,8 @@ def test_action_shows_its_pane_first_and_never_starts_without_it(
 ) -> None:
     order: list[object] = []
 
-    def start(*args: object, **kwargs: object) -> None:
+    def start(*args: object, before_submit=lambda: None, **kwargs: object) -> None:
+        before_submit()
         order.append("started")
         raise RuntimeError("programming error")
 

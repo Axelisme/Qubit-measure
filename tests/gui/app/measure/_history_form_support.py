@@ -8,21 +8,19 @@ from zcu_tools.cfg_model import PulseCfg, PulseSpec, Template
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
-from zcu_tools.gui.app.measure.state import State
-from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
     PointCreateRequest,
 )
-from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.resources.entry import component_registry
 from zcu_tools.resources.entry.schema import ComponentSchema
 
 from tests.experiment._saving_support import SavingCfg
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._native_save_support import SavingAdapter
+from tests.gui.app.measure._offline_app import offline_controller
 from tests.gui.app.measure._record_support import require_target
 
 
@@ -82,13 +80,7 @@ def history_controller(
     try:
         registry = registry if registry is not None else Registry()
         registry.register("history", SourceDependentAdapter)
-        ctrl = Controller(
-            State(SessionEnv(parameters=None, soc=None, soccfg=None)),
-            registry,
-            None,
-            BaseEventBus(),
-            project_root=str(root),
-        )
+        ctrl = offline_controller(root, registry)
         try:
             yield ctrl
         finally:

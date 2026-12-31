@@ -5,11 +5,10 @@ from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.run_core import run_core
 from zcu_tools.experiment.workflows import Failed, Live, WorkflowEnv, workflow
-from zcu_tools.gui.app.measure.services.workflow_attachment import WorkflowAttachment
 
 from tests._plotting import create_trace
 
-from ._workflow_ask import Choose, Native, Values
+from ._workflow_ask import Choose, Native, Registration, registration
 
 
 class PlotCfg(ConfigBase):
@@ -36,13 +35,6 @@ async def script(env: WorkflowEnv[None], plan: Native, tun: Live[Native]) -> Non
         await env.ask(Choose(point=stage))
 
 
-def attachment() -> WorkflowAttachment[Native, Native, None, Values, Values, None]:
+def attachment() -> Registration:
     """Supply ordinary forms and a core-shaped plotting operation, without hardware."""
-    return WorkflowAttachment(
-        script=script,
-        plan_model=Values,
-        knobs_model=Values,
-        plan_to_cfg=lambda form, env, snapshot: Native(value=form.value),
-        knobs_to_cfg=lambda form: Native(value=form.value),
-        seed=lambda plan, form: None,
-    )
+    return registration(script)

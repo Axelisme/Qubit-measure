@@ -21,7 +21,7 @@ class ResultLightbox(QWidget):
     """Cover the parent browser with one saved raster until dismissed.
 
     The browser must keep this child's geometry equal to its content rectangle.
-    present accepts an unscaled raster and one-line identity caption. While
+    present accepts a nonempty unscaled raster and one-line identity caption. While
     visible it ignores further presentations. Clicks outside the fitted image,
     including the caption, or Escape hide it; image clicks keep it open.
     All operations run on the Qt owner thread. No independent window is created.
@@ -50,7 +50,7 @@ class ResultLightbox(QWidget):
     def present(self, raster: QPixmap, caption: str) -> None:
         """Show a valid native raster with its short run id / exact PNG filename.
 
-        An empty raster raises ValueError. Ignore requests while already visible,
+        Ignore requests while already visible,
         so an overlay cannot silently swap its image. Reuse no top-level window.
         """
         if self.isVisible():
@@ -62,7 +62,6 @@ class ResultLightbox(QWidget):
         self._image = ResultImage(raster, self._area)
         self._image.setMinimumWidth(0)
         self._image.setObjectName("results.lightbox.image")
-        self._image.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self._image.setCursor(Qt.CursorShape.ArrowCursor)
         self._caption.setText(caption)
         self.show()

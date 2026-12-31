@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
-from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from threading import RLock
 from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
@@ -19,6 +18,7 @@ from zcu_tools.experiment.stop_signal import (
 )
 from zcu_tools.experiment.workflows import (
     Actor,
+    CommittedRecord,
     Engine,
     EnginePorts,
     HostedLifecycle,
@@ -60,7 +60,6 @@ class PendingQuestion(TypedDict):
     request_id is the exact host question ID required by answer. question_type
     is the authored class name. question contains only authored fields.
     answer_schema is the declared Answer model JSON schema.
-    None, rather than an empty envelope, denotes no currently answerable Ask.
     """
 
     request_id: str
@@ -73,10 +72,10 @@ class PendingQuestion(TypedDict):
 class QuestionExchange:
     """Latest per-run Ask presentation shared by every driving adapter.
 
-    question is the detached question/type/schema envelope. answer contains only
-    an Engine-accepted model's JSON fields, or None before acceptance. state is
-    waiting, answered or cancelled.
-    Invalid native answers return to waiting without retaining their input.
+    question is the detached question/type/schema envelope. Every read returns the
+    same one, so readers must not modify it. answer contains only an Engine-accepted model's JSON
+    fields, or None before acceptance. state is waiting, answered or cancelled;
+    only a waiting question can be answered. A refused answer leaves it waiting.
     """
 
     question: PendingQuestion
@@ -84,27 +83,15 @@ class QuestionExchange:
     state: Literal["waiting", "answered", "cancelled"]
 
 
-def _answer_model[C](
-    engine: Engine[C], run_id: str, value: Answer | JsonValue, *, request_id: str
-) -> Answer:
-    """Decode the carrier; Engine owns exact request matching and field validation."""
-    if isinstance(value, Answer):
-        return value
-    if not isinstance(value, dict):
-        raise TypeError("Workflow answer must be a JSON object or Answer model")
-    return engine.parse_answer(run_id, value, request_id=request_id)
-
-
 @dataclass
 class _Run[F: FormModel, C]:
     """Keep binding, producer ownership and cleanup together for one native run."""
 
     binding: TunablesHost[F, C]
-    phase: Literal["starting", "producing", "settling", "terminal"] = "starting"
+    terminal: bool = False  # Set once delivery has released the lease.
     stop: StopSignal = field(default_factory=StopSignal)
     token: int | None = None
     engine: Engine[C] | None = None
-    settle: SettleFn | None = None
     native_error: Exception | None = None
     last_exchange: QuestionExchange | None = None
 
@@ -114,7 +101,7 @@ def _hosted_lifecycle[F: FormModel, C](
 ) -> HostedLifecycle:
     """Read an ended script as finishing until terminal delivery releases the run."""
     ended = lifecycle in {"done", "cancelled", "failed"}
-    return "finishing" if ended and run.phase != "terminal" else lifecycle
+    return "finishing" if ended and not run.terminal else lifecycle
 
 
 class WorkflowStartInputs[P: BaseModel, T: BaseModel, F: FormModel, C](TypedDict):
@@ -175,12 +162,6 @@ class WorkflowController[F: FormModel, C]:
         return None if self._run is None else self._run.binding
 
     @property
-    def engine(self) -> Engine[C] | None:
-        """Return current native Engine, or None before startup acceptance."""
-        with self._lock:
-            return None if self._run is None else self._run.engine
-
-    @property
     def run_id(self) -> str | None:
         """Return current native target, including pending/terminal, or None.
 
@@ -194,16 +175,40 @@ class WorkflowController[F: FormModel, C]:
     def operation_id(self) -> int | None:
         """Return the one live run token, retained during Ask; None at terminal."""
         run = self._run
-        return None if run is None or run.phase == "terminal" else run.token
+        return None if run is None or run.terminal else run.token
 
     @property
     def last_exchange(self) -> QuestionExchange | None:
-        """Read detached latest question/accepted answer facts, or None before Ask."""
+        """Read this run's latest question, answer and state, or None before an Ask.
+
+        The Engine reports no event when a question appears or ends, so each read
+        first catches up with it. The answer schema is built once per question.
+        """
         with self._lock:
-            if self._run is None:
+            run = self._run
+            if run is None:
                 return None
-            self.pending_question(self._run.binding.run_id)
-            return deepcopy(self._run.last_exchange)
+            self._observe_question(run)
+            return run.last_exchange
+
+    def _observe_question(self, run: _Run[F, C]) -> None:
+        # The caller holds the lock.
+        if run.engine is None:
+            return
+        pending = run.engine.pending_question(run.binding.run_id)
+        last = run.last_exchange
+        if pending is None:
+            if last is not None and last.state == "waiting":
+                # answer() marks accepted Asks; any other ending is a cancel.
+                run.last_exchange = replace(last, state="cancelled")
+        elif last is None or last.question["request_id"] != pending.request_id:
+            question = PendingQuestion(
+                request_id=pending.request_id,
+                question_type=type(pending.question).__name__,
+                question=pending.question.model_dump(mode="json"),
+                answer_schema=pending.answer_type.model_json_schema(),
+            )
+            run.last_exchange = QuestionExchange(question, None, "waiting")
 
     @property
     def has_pending_segment(self) -> bool:
@@ -213,7 +218,7 @@ class WorkflowController[F: FormModel, C]:
         to finish author cleanup and deliver its terminal result.
         """
         run = self._run
-        return run is not None and run.phase != "terminal"
+        return run is not None and not run.terminal
 
     def start[P: BaseModel, T: BaseModel, Summary: BaseModel | None](
         self,
@@ -240,7 +245,7 @@ class WorkflowController[F: FormModel, C]:
         paths, identity = inputs["paths"], inputs["identity"]
         ports, binding = inputs["ports"], inputs["binding"]
         with self._lock:
-            if self._run is not None and self._run.phase != "terminal":
+            if self.has_pending_segment:
                 status = self.status()
                 raise InvalidRunState(
                     "start", "running" if status is None else status.lifecycle
@@ -270,10 +275,10 @@ class WorkflowController[F: FormModel, C]:
             return engine.execute(status.run_id)
 
         def cancel() -> None:
-            self.stop(identity.run_id)
+            self.stop()
 
         try:
-            token = self._runner.begin(
+            return self._runner.begin(
                 OperationSpec(
                     kind=OperationKind.WORKFLOW.value,
                     note=f"workflow {workflow_definition(script).name} (tab {self._tab_id})",
@@ -291,15 +296,6 @@ class WorkflowController[F: FormModel, C]:
         except Exception:
             self._run = previous
             raise
-        if run.phase == "starting":
-            run.phase = "producing"
-        return token
-
-    def _notify(self, status: RunStatus | None, error: BackgroundError | None) -> None:
-        try:
-            self._on_finished(status, error)
-        except Exception:
-            logger.exception("Workflow view notification failed")
 
     def _record_native_failure(self, run: _Run[F, C], error: Exception) -> None:
         status = None if run.engine is None else run.engine.status()
@@ -312,12 +308,9 @@ class WorkflowController[F: FormModel, C]:
         ):
             run.native_error = error
 
-    def _finish(self, run: _Run[F, C], error: BackgroundError | None) -> None:
-        if run.phase in {"settling", "terminal"}:
-            return
+    def _delivered(self, run: _Run[F, C], bg: BgResult, settle: SettleFn) -> None:
         status = None if run.engine is None else run.engine.status()
-        if run.native_error is not None:
-            error = run.native_error
+        error = bg.error if run.native_error is None else run.native_error
         if status is not None and status.lifecycle == "failed":
             outcome = OperationOutcome("failed", status.reason)
         elif error is not None:
@@ -326,16 +319,12 @@ class WorkflowController[F: FormModel, C]:
             outcome = OperationOutcome("cancelled")
         else:
             outcome = OperationOutcome("finished")
-        if run.settle is None:
-            raise RuntimeError("Terminal delivery requires Runner ownership")
-        run.phase = "settling"
-        run.settle(outcome)
-        run.phase = "terminal"
-        self._notify(status, error)
-
-    def _delivered(self, run: _Run[F, C], bg: BgResult, settle: SettleFn) -> None:
-        run.settle = settle
-        self._finish(run, bg.error)
+        settle(outcome)
+        run.terminal = True
+        try:
+            self._on_finished(status, error)
+        except Exception:
+            logger.exception("Workflow view notification failed")
 
     def status(self) -> RunStatus | None:
         """Return the current run's status; None means no native acceptance.
@@ -352,48 +341,14 @@ class WorkflowController[F: FormModel, C]:
             return None
         return replace(status, lifecycle=_hosted_lifecycle(run, status.lifecycle))
 
-    def require_run_id(self, run_id: str) -> None:
-        """Reject absent/stale target with RunMismatch before any side effect."""
-        if run_id != self.run_id:
-            raise RunMismatch(run_id, self.run_id)
+    def records(self, since: int) -> tuple[CommittedRecord, ...]:
+        """Read commits after since; raise RuntimeError before native acceptance."""
+        run = self._run
+        if run is None or run.engine is None:
+            raise RuntimeError("Records require native acceptance")
+        return run.engine.records(run.binding.run_id, since=since)
 
-    def pending_question(self, run_id: str) -> PendingQuestion | None:
-        """Read the retained worker's current Ask, including its unique request ID.
-
-        Reads update the detached presentation exchange, not execution. Pending
-        acceptance or no native Ask returns None. Stale targets raise RunMismatch.
-        Engine owns question evidence and answer schema inference.
-        """
-        with self._lock:
-            self.require_run_id(run_id)
-            run = self._run
-            if run is None or run.engine is None:
-                return None
-            pending = run.engine.pending_question(run_id)
-            if pending is None:
-                if (
-                    run.last_exchange is not None
-                    and run.last_exchange.state == "waiting"
-                ):
-                    # answer() marks accepted Asks; any other ending is a cancel.
-                    run.last_exchange = replace(run.last_exchange, state="cancelled")
-                return None
-            question = PendingQuestion(
-                request_id=pending.request_id,
-                question_type=type(pending.question).__name__,
-                question=pending.question.model_dump(mode="json"),
-                answer_schema=pending.answer_type.model_json_schema(),
-            )
-            if (
-                run.last_exchange is None
-                or run.last_exchange.question["request_id"] != pending.request_id
-            ):
-                run.last_exchange = QuestionExchange(question, None, "waiting")
-            return question
-
-    def answer(
-        self, run_id: str, answer: Answer | JsonValue, *, request_id: str
-    ) -> int:
+    def answer(self, answer: Answer | JsonValue, *, request_id: str) -> int:
         """Deliver this question ID through Engine and return the original run token.
 
         Engine owns ID matching, model/schema validation and loop delivery.
@@ -402,45 +357,49 @@ class WorkflowController[F: FormModel, C]:
         delivery. Author code never runs on this calling thread.
         """
         with self._lock:
-            self.require_run_id(run_id)
             run = self._run
             if run is None or run.engine is None or run.token is None:
                 raise RuntimeError("Answer requires an accepted workflow run")
-            self.pending_question(run_id)
-            validated = _answer_model(run.engine, run_id, answer, request_id=request_id)
-            run.engine.answer(run_id, validated, request_id=request_id)
+            self._observe_question(run)
+            run_id = run.binding.run_id
+            if isinstance(answer, dict):
+                # Engine owns exact request matching and field validation.
+                answer = run.engine.parse_answer(run_id, answer, request_id=request_id)
+            elif not isinstance(answer, Answer):
+                raise TypeError("Workflow answer must be a JSON object or Answer model")
+            run.engine.answer(run_id, answer, request_id=request_id)
             if run.last_exchange is not None:
                 run.last_exchange = replace(
                     run.last_exchange,
-                    answer=validated.model_dump(mode="json"),
+                    answer=answer.model_dump(mode="json"),
                     state="answered",
                 )
             return run.token
 
     def cancel(
-        self, run_id: str, scope: str = "workflow", *, expected: int | None = None
+        self, scope: str = "workflow", *, expected: int | None = None
     ) -> CancelResult:
         """Cancel a matching native scope without releasing the run's ownership.
 
-        Run mismatch raises RunMismatch; pending acceptance refuses the request.
+        Pending acceptance refuses the request.
         Script acceptance records the same explicit Stop intent as the GUI.
         """
         label, _sequence = parse_cancel_scope(scope, expected)
-        self.require_run_id(run_id)
-        engine = self.engine
-        if engine is None:
-            return CancelResult(False, "scope not active")
-        # Keep the Ask before cancelling: the worker then clears it at any time.
-        self.pending_question(run_id)
-        result = engine.cancel(run_id, scope, expected=expected)
+        with self._lock:
+            run = self._run
+            if run is None or run.engine is None:
+                return CancelResult(False, "scope not active")
+            # Keep the Ask before cancelling: the worker then clears it at any time.
+            self._observe_question(run)
+            engine = run.engine
+        result = engine.cancel(run.binding.run_id, scope, expected=expected)
         if result.accepted and label == "workflow":
-            self.stop(run_id)
+            self.stop()
         return result
 
-    def stop(self, run_id: str) -> RunStatus | None:
+    def stop(self) -> RunStatus | None:
         """Stop the original worker cooperatively without cancelling its author.
 
-        run_id must identify the current run; a mismatch raises RunMismatch.
         Before native acceptance, record intent and return None. Otherwise return
         the same RunStatus as status(). A waiting Ask raises ScriptCancelled in the author
         on the existing worker; it does not receive an answer. The token, progress
@@ -448,18 +407,17 @@ class WorkflowController[F: FormModel, C]:
         errors propagate without releasing those resources. No hardware rollback occurs.
         """
         with self._lock:
-            self.require_run_id(run_id)
             run = self._run
             if run is None:
                 raise RuntimeError("Stop requires a current run")
-            self.pending_question(run_id)
+            self._observe_question(run)
             run.stop.set()
             if run.last_exchange is not None and run.last_exchange.state == "waiting":
                 run.last_exchange = replace(run.last_exchange, state="cancelled")
             if run.engine is None:
                 return None
             try:
-                run.engine.stop(run_id)
+                run.engine.stop(run.binding.run_id)
             except Exception as error:
                 self._record_native_failure(run, error)
                 raise
@@ -467,7 +425,6 @@ class WorkflowController[F: FormModel, C]:
 
     def apply_tunables(
         self,
-        run_id: str,
         batch: Sequence[DraftOp] | None = None,
         *,
         actor: Actor,
@@ -475,16 +432,14 @@ class WorkflowController[F: FormModel, C]:
     ) -> TunablesSnapshot | FormErrors:
         """Submit GUI draft or external batch through the current unique Host.
 
-        Target checks precede draft writes. None submits GUI input, with optional
-        local_errors; a sequence applies logical ops then submits complete input.
-        Pending acceptance raises RuntimeError without writes. FormErrors retains
-        invalid draft; native exceptions propagate unchanged, except that
-        InvalidRunState names the lifecycle status() reports. A native failure
-        ends idle ownership immediately, or waits for active producer delivery.
-        Success accepts expression input/base; no revision guard or retry.
+        None submits GUI input, with optional local_errors; a sequence applies
+        logical ops then submits complete input. Pending acceptance raises
+        RuntimeError without writes. FormErrors retains invalid draft; native
+        exceptions propagate unchanged, except that InvalidRunState names the
+        lifecycle status() reports. A native failure ends idle ownership at once or
+        after active producer delivery. Success accepts input/base; no guard or retry.
         """
         with self._lock:
-            self.require_run_id(run_id)
             run = self._run
             if run is None:
                 raise RuntimeError("Apply requires a current workflow run")

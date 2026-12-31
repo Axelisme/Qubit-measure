@@ -292,10 +292,14 @@ class RunService:
             )
         )
 
+    def ensure_can_start(self) -> None:
+        """Raise OperationConflictError if busy hardware refuses a Run now."""
+        self._gate.ensure_can_start(OperationKind.RUN)
+
     def _prepare_tab_for_run(self, tab_id: str) -> None:
         # Reject conflicts before reserving State or clearing results. Runner
         # checks the same gate again when opening the operation.
-        self._gate.ensure_can_start(OperationKind.RUN)
+        self.ensure_can_start()
         # Reserve State's existing busy flag before cleanup or synchronous gate
         # notifications can reenter tab editing and closing.
         self._state.set_tab_running(tab_id, running=True)

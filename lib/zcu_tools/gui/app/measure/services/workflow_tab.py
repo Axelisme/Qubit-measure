@@ -44,7 +44,7 @@ from .guard import (
 from .operation_gate import OperationKind
 from .workflow_attachment import Attachment
 from .workflow_devices import SessionDevices
-from .workflow_run import PendingQuestion, QuestionExchange, WorkflowController
+from .workflow_run import QuestionExchange, WorkflowController
 
 FormKind = Literal["plan", "tunables"]
 
@@ -58,21 +58,15 @@ class WorkflowRunPort(Protocol):
     def operation_id(self) -> int | None: ...
     @property
     def last_exchange(self) -> QuestionExchange | None: ...
-    @property
-    def has_pending_segment(self) -> bool: ...
     def status(self) -> RunStatus | None: ...
-    def require_run_id(self, run_id: str) -> None: ...
-    def stop(self, run_id: str) -> RunStatus | None: ...
+    def records(self, since: int) -> tuple[CommittedRecord, ...]: ...
+    def stop(self) -> RunStatus | None: ...
     def cancel(
-        self, run_id: str, scope: str = "workflow", *, expected: int | None = None
+        self, scope: str = "workflow", *, expected: int | None = None
     ) -> CancelResult: ...
-    def pending_question(self, run_id: str) -> PendingQuestion | None: ...
-    def answer(
-        self, run_id: str, answer: Answer | JsonValue, *, request_id: str
-    ) -> int: ...
+    def answer(self, answer: Answer | JsonValue, *, request_id: str) -> int: ...
     def apply_tunables(
         self,
-        run_id: str,
         batch: Sequence[DraftOp] | None = None,
         *,
         actor: Actor,
@@ -111,8 +105,6 @@ class WorkflowTabPort(Protocol):
         tunables_errors: FormErrors | None = None,
         before_submit: Callable[[], None] | None = None,
     ) -> int | FormErrors: ...
-    def records(self, run_id: str, since: int) -> tuple[CommittedRecord, ...]: ...
-    def tunables(self, run_id: str) -> TunablesSnapshot: ...
     def release(self) -> None: ...
 
 
@@ -158,7 +150,7 @@ class WorkflowTab[C]:
     @property
     def busy(self) -> bool:
         """True until terminal owner delivery, including Ask waits."""
-        return self.run.has_pending_segment or self.run.operation_id is not None
+        return self.run.has_pending_segment
 
     def _ensure_idle(self, action: str) -> None:
         if self.busy:
@@ -220,12 +212,11 @@ class WorkflowTab[C]:
         capture in place. No active context is needed.
         """
         env = self._read_form_sources("refresh sources")
-        tunables = FormState(self.form_state("tunables").input)
-        self._env = env
-        self._tunables = tunables
-        self._forms_from_run = False
-        # The historical binding stays available to explicit run-id queries.
-        self._changed()
+        draft, binding = self.form_state("tunables"), self.run.binding
+        if binding is not None:
+            # The ended run can still be named by Apply, which must not edit this draft.
+            binding.state = FormState(draft.input)
+        self._install(env, self._plan, draft)
 
     def reset_forms(self) -> None:
         """Read devices and replace both idle drafts with fresh captured defaults.
@@ -235,10 +226,14 @@ class WorkflowTab[C]:
         """
         env = self._read_form_sources("reset defaults")
         plan = FormState(self._attachment.plan_model.default_input(env))
-        tunables = FormState(self._attachment.knobs_model.default_input(env))
-        self._env = env
-        self._plan = plan
-        self._tunables = tunables
+        knobs = FormState(self._attachment.knobs_model.default_input(env))
+        self._install(env, plan, knobs)
+
+    def _install(
+        self, env: FormEnv, plan: FormState[FormModel], tunables: FormState[FormModel]
+    ) -> None:
+        self._env, self._plan, self._tunables = env, plan, tunables
+        # The last run's binding stays available to its run-id queries.
         self._forms_from_run = False
         self._changed()
 
@@ -302,10 +297,10 @@ class WorkflowTab[C]:
         errors that block submission. Blockers are reported in Run's order: a
         missing entry as GuardError, invalid drafts as returned FormErrors, a
         missing SoC as GuardError. InvalidRunState reports a busy tab first.
-        before_submit runs once all of these pass, and its failure prevents the
-        run. Then gate conflicts propagate. A rejection accepts no draft and keeps
-        the last run with its edited tunables; a gate conflict also keeps its
-        figures. The operation token is not native acceptance.
+        A busy board then raises OperationConflictError. before_submit runs after
+        these checks, and its failure prevents the run. Any failure accepts no draft
+        and keeps the last run with its edited tunables; all but a failed submission
+        also keep its figures. The operation token is not native acceptance.
         """
         self._ensure_idle("start")
         source = self._start_source()
@@ -325,10 +320,10 @@ class WorkflowTab[C]:
         if isinstance(prepared, FormErrors):
             return prepared
         soc, soccfg = self._start_board()
+        # Refuse a busy board while the view and the last run's figures are untouched.
+        self._services.runner.ensure_can_start(OperationKind.WORKFLOW)
         if before_submit is not None:
             before_submit()
-        # Refuse a busy board while the last run's figures are still held.
-        self._services.runner.ensure_can_start(OperationKind.WORKFLOW)
         run_id = uuid4().hex
         roots = workflow_roots(
             result_path=storage.result_path,
@@ -392,22 +387,6 @@ class WorkflowTab[C]:
         finally:
             # The workflow handle and hardware lease have already settled.
             self._services.device.refresh_connected_device_info()
-
-    def records(self, run_id: str, since: int) -> tuple[CommittedRecord, ...]:
-        """Read native committed summaries after target and acceptance validation."""
-        self.run.require_run_id(run_id)
-        engine = self.run.engine
-        if engine is None:
-            raise RuntimeError("Records require native acceptance")
-        return engine.records(run_id, since=since)
-
-    def tunables(self, run_id: str) -> TunablesSnapshot:
-        """Read current detached values/revision; reject pending native acceptance."""
-        self.run.require_run_id(run_id)
-        engine = self.run.engine
-        if engine is None:
-            raise RuntimeError("Tunables require native acceptance")
-        return engine.tunables(run_id)
 
     def release(self) -> None:
         """Release retained plot presentation only; never disconnect or drain session."""

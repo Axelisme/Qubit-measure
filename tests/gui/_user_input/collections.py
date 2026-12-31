@@ -3,9 +3,10 @@
 from PyQt6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRect, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QLineEdit,
-    QTableView,
+    QListView,
     QTableWidget,
     QTableWidgetItem,
     QTreeWidget,
@@ -73,16 +74,18 @@ def _cell_caption(index: QModelIndex, role: Qt.ItemDataRole) -> str:
     return "" if value is None else str(value)
 
 
-def table_rows(table: QTableView) -> tuple[TableRowObservation, ...]:
+def table_rows(table: QAbstractItemView) -> tuple[TableRowObservation, ...]:
     """Read rows intersecting the already-visible table viewport."""
     viewport = table.viewport()
     model = table.model()
     selection = table.selectionModel()
     assert viewport is not None and model is not None and selection is not None
     region = viewport.visibleRegion()
+    # PyQt hides columnCount on list models, which have one column.
+    columns = 1 if isinstance(table, QListView) else model.columnCount()
     rows = []
     for row in range(model.rowCount()):
-        cells = [model.index(row, col) for col in range(model.columnCount())]
+        cells = [model.index(row, col) for col in range(columns)]
         shown = [cell for cell in cells if region.intersects(table.visualRect(cell))]
         if shown:
             rows.append(
@@ -106,7 +109,7 @@ def table_rows(table: QTableView) -> tuple[TableRowObservation, ...]:
 
 
 def click_table_cell(
-    table: QTableView, row: int, column: int, *, double_click: bool = False
+    table: QAbstractItemView, row: int, column: int, *, double_click: bool = False
 ) -> None:
     """Deliver a mouse click to a fully visible cell of an interactable table."""
     if not can_interact(table):
@@ -161,54 +164,6 @@ def select_table_row(
                     Qt.KeyboardModifier.NoModifier,
                 ),
             )
-    QApplication.processEvents()
-
-
-def drag_column(table: QTableWidget | QTreeWidget, column: int, delta: int) -> None:
-    """Drag a table/tree header boundary by delta logical pixels.
-
-    Out-of-range column raises IndexError. Unusable or clipped handles are no-ops."""
-    if not 0 <= column < table.columnCount():
-        raise IndexError(column)
-    header = (
-        table.header() if isinstance(table, QTreeWidget) else table.horizontalHeader()
-    )
-    if header is None:
-        raise RuntimeError("Table has no header")
-    viewport = header.viewport()
-    assert viewport is not None
-    start = QPoint(
-        header.sectionViewportPosition(column) + header.sectionSize(column) - 1,
-        viewport.height() // 2,
-    )
-    end = start + QPoint(delta, 0)
-    if not can_interact(viewport) or not all(
-        viewport.visibleRegion().contains(point) for point in (start, end)
-    ):
-        return
-    left = Qt.MouseButton.LeftButton
-    for kind, point, button, buttons in (
-        (
-            QEvent.Type.MouseMove,
-            start,
-            Qt.MouseButton.NoButton,
-            Qt.MouseButton.NoButton,
-        ),
-        (QEvent.Type.MouseButtonPress, start, left, left),
-        (QEvent.Type.MouseMove, end, Qt.MouseButton.NoButton, left),
-        (QEvent.Type.MouseButtonRelease, end, left, Qt.MouseButton.NoButton),
-    ):
-        QApplication.sendEvent(
-            viewport,
-            QMouseEvent(
-                kind,
-                QPointF(point),
-                QPointF(viewport.mapToGlobal(point)),
-                button,
-                buttons,
-                Qt.KeyboardModifier.NoModifier,
-            ),
-        )
     QApplication.processEvents()
 
 

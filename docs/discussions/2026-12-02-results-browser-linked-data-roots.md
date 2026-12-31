@@ -25,4 +25,4 @@ basis:
 
 ## 驗證與邊界
 
-固定的是實體目錄，不凍結檔案；檢查與開檔間仍可能變更。不改 Save、直接 Load、格式或同步工具。Linux 的 ComponentDriver 情境驗目錄 symlink；NTFS junction 仍在支援範圍，當時沒有 Windows 環境，使用者選擇先提交、日後自行實測。[索引改指與讀取案例](../../tests/gui/app/measure/services/test_results_index.py)與[視窗改指及縮圖重驗情境](../../tests/gui/app/measure/ui/test_results_browser_actions.py)驗改指拒絕、Open 移交及縮圖重用檢查。討論未入庫。
+固定的是實體目錄，不凍結檔案；檢查與開檔間仍可能變更。不改 Save、直接 Load、格式或同步工具。Linux 的 ComponentDriver 情境驗目錄 symlink；NTFS junction 仍在支援範圍，當時沒有 Windows 環境，使用者選擇先提交、日後自行實測。[索引改指與讀取案例](../../tests/gui/app/measure/services/test_results_index.py)與[視窗改指及縮圖重驗情境](../../tests/gui/app/measure/ui/test_results_browser.py)驗改指拒絕、Open 移交及縮圖重用檢查。討論未入庫。

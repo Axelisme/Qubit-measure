@@ -30,7 +30,6 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
-from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapter
 from zcu_tools.gui.app.measure.services.results_comparison import build_comparison
 from zcu_tools.gui.app.measure.services.results_index import scan_results
 from zcu_tools.gui.app.measure.ui.results_details import ResultsDetailsTree
@@ -46,7 +45,7 @@ from tests.gui.app.measure._native_save_support import (
 from tests.gui.app.measure._offline_app import experiment
 from tests.program._profiles import load_soccfg
 
-from ._form_rpc import FormRpc, ImmediateScheduler
+from ._form_rpc import FormRpc
 from ._helpers import make_view
 
 STAGES = ("analysis", "post_analysis")
@@ -170,16 +169,8 @@ def open_gui(qapp: QApplication, tmp_path: Path) -> Iterator[Callable[..., _Gui]
             gui.controller.session_services.soc_connection.install_soc(
                 MagicMock(), load_soccfg()
             )
-            remote = RemoteControlAdapter(
-                gui.controller,
-                ControlOptions(port=0),
-                ImmediateScheduler(),
-                render_view=gui.view,
-            )
-            gui.client = FormRpc(remote)
-            stack.callback(
-                remote.on_client_close, gui.client.link, on_owner_thread=True
-            )
+            gui.client = FormRpc(gui.controller, gui.view)
+            stack.callback(gui.client.close)
             return gui
 
         yield create
@@ -381,7 +372,7 @@ def test_a_saved_summary_reads_the_same_everywhere(
     index = scan_results(tmp_path)
     [run] = [run for run in index.runs if run.analysis_paths]
     table = build_comparison(index, (run.key,))
-    cells = dict(zip(table.columns, table.rows[0].cells, strict=True))
+    cells = dict(zip(table.columns, table.rows[0], strict=True))
     shown = {key: cells[key] for key in ("threshold", "errors", "center.imag")}
     assert shown == {"threshold": "0.5", "errors": "[0.0, null]", "center.imag": "2.0"}
 

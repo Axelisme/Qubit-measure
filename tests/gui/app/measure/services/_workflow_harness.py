@@ -1,9 +1,11 @@
 """Recording operation boundaries shared by workflow startup contract tests."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from threading import Event, Thread
 from time import monotonic
+from typing import Any
 
 from zcu_tools.device import DeviceManager, FakeDevice
 from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
@@ -31,6 +33,33 @@ def start_run(control: WorkflowControlFacet, tab: str) -> tuple[str, int]:
     run_id = next(item.run_id for item in control.tabs() if item.tab_id == tab)
     assert run_id is not None
     return run_id, token
+
+
+def run_tab(control: WorkflowControlFacet, run_id: str) -> Any:
+    """Read the WorkflowTabSnapshot that holds run_id; StopIteration if none does."""
+    return next(tab for tab in control.tabs() if tab.run_id == run_id)
+
+
+@contextmanager
+def asking_run(
+    harness: "StartHarness", control: WorkflowControlFacet, tab: str
+) -> Generator[tuple[str, int]]:
+    """Hold a run at its question on a real worker, which never outlives the block.
+
+    Yield what start_run returns. A case may end the worker itself.
+    """
+    run_id, token = start_run(control, tab)
+    harness.background.start()
+    try:
+        harness.wait_for(
+            lambda: run_tab(control, run_id).pending_question is not None,
+            label="pending question",
+        )
+        yield run_id, token
+    finally:
+        if harness.background.worker is not None:
+            control.stop(run_id)
+            harness.finish_worker()
 
 
 class DeferredBackground:
